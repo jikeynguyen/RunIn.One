@@ -201,7 +201,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           Tài liệu &amp; Phân tích
                         </div>
                         {[
-                          { id: 'overview' as TabId, label: 'Toàn cảnh & Đồ thị D3' },
+                          { id: 'overview' as TabId, label: 'Bản đồ Kết nối 6 Phần mềm' },
                           { id: 'workday' as TabId, label: 'Một ngày vận hành (08:00–17:30)' },
                           { id: 'how-it-works' as TabId, label: 'Kiến trúc & Mac Mini M4' },
                           { id: 'roi' as TabId, label: 'Hiệu quả & Công cụ tính ROI' },
@@ -226,7 +226,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                       <div className="pt-1.5 border-t border-[#edf2f8]">
                         <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8da5c4]">
-                          Hệ thống quản trị (NocoBase)
+                          Giao diện theo phòng ban
                         </div>
                         {ROLES.map((r) => (
                           <button

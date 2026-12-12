@@ -17,11 +17,11 @@ import { AiCoworkerWorkspace } from './AiCoworkerWorkspace';
 import type { RoleId, TabId } from '../types';
 
 const SLIDES = [
-  { id: 'slide-1', num: '01', label: 'Tổng quan', dark: true },
+  { id: 'slide-1', num: '01', label: 'Bản đồ Kết nối', dark: true },
   { id: 'slide-2', num: '02', label: 'Trước & Sau', dark: false },
-  { id: 'slide-3', num: '03', label: 'Đồ thị D3', dark: true },
+  { id: 'slide-3', num: '03', label: 'Tổng quan', dark: true },
   { id: 'slide-4', num: '04', label: 'Không gian AI', dark: false },
-  { id: 'slide-5', num: '05', label: 'Trí tuệ & Chốt hẹn', dark: true },
+  { id: 'slide-5', num: '05', label: 'Trí tuệ & Liên hệ', dark: true },
 ];
 
 export const OverviewPage: React.FC = () => {
@@ -140,28 +140,44 @@ export const OverviewPage: React.FC = () => {
         className="h-full w-full overflow-y-auto snap-y snap-mandatory scroll-smooth"
       >
         {/* ============================================================
-            SLIDE 01: FULL-BLEED DARK SAPPHIRE HERO + LIVE TELEMETRY
+            SLIDE 01: INTERACTIVE 6-SYSTEM CONNECTION MAP (IMMEDIATE VIEW)
            ============================================================ */}
         <section
           id="slide-1"
-          className="snap-start min-h-[calc(100vh-4rem)] w-full bg-[#0a1836] flex flex-col justify-center relative px-4 sm:px-8 lg:px-12 py-8"
+          className="snap-start min-h-[calc(100vh-4rem)] w-full bg-[#07132c] flex flex-col justify-center px-4 sm:px-8 lg:px-12 py-8 relative overflow-hidden"
         >
-          <div className="max-w-[1320px] w-full mx-auto">
-            <LiveFlexHero
-              onStartWorkday={() => setActiveTab('workday')}
-              onStartApp={() => setActiveRole('bidding')}
-              onJump={(tab, role) => {
-                if (tab === 'workspace') setActiveTab('workspace');
-                else handleJump(tab, role);
-              }}
-            />
+          <div
+            className="ri-blueprint-grid pointer-events-none absolute -right-12 -top-20 bottom-[-80px] w-[55%] opacity-25"
+            aria-hidden="true"
+          />
+          <div className="max-w-[1280px] w-full mx-auto relative z-10 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono font-bold text-sky-300 mb-1">01 / 05 · BẢN ĐỒ KẾT NỐI</div>
+                <h2 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-white leading-tight">
+                  Bản đồ kết nối 6 phần mềm — Mọi dữ liệu quy về một mối.
+                </h2>
+                <p className="text-sm text-blue-200/85 mt-1.5">
+                  Bấm hoặc kéo từng nút tròn bên dưới (MISA, eShop, Zalo OA, Đấu thầu, OneOffice, Kho tài liệu) để xem cách RunIn.One kết nối.
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveTab('how-it-works')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-semibold text-white cursor-pointer self-start md:self-end shrink-0"
+              >
+                Xem kiến trúc &amp; Mac Mini M4
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <EnterpriseGraphD3 onNavigate={handleJump} variant="dark" />
           </div>
 
           <button
             onClick={() => scrollToSlide(1)}
-            className="mt-5 mx-auto inline-flex items-center gap-2 text-xs font-medium text-blue-200/80 hover:text-white transition-colors cursor-pointer"
+            className="mt-5 mx-auto inline-flex items-center gap-2 text-xs font-medium text-blue-200/80 hover:text-white transition-colors cursor-pointer relative z-10"
           >
-            <span>Cuộn xuống để xem sự khác biệt Trước &amp; Sau</span>
+            <span>Cuộn xuống để xem so sánh Trước &amp; Sau</span>
             <ArrowDown className="h-3.5 w-3.5 animate-bounce" />
           </button>
         </section>
@@ -200,34 +216,21 @@ export const OverviewPage: React.FC = () => {
         </section>
 
         {/* ============================================================
-            SLIDE 03: FULL-VIEWPORT DARK D3.JS ENTERPRISE GRAPH
+            SLIDE 03: FULL-BLEED DARK SAPPHIRE HERO + LIVE TELEMETRY
            ============================================================ */}
         <section
           id="slide-3"
-          className="snap-start min-h-[calc(100vh-4rem)] w-full bg-[#07132c] flex flex-col justify-center px-4 sm:px-8 lg:px-12 py-10 relative overflow-hidden"
+          className="snap-start min-h-[calc(100vh-4rem)] w-full bg-[#0a1836] flex flex-col justify-center relative px-4 sm:px-8 lg:px-12 py-8"
         >
-          <div
-            className="ri-blueprint-grid pointer-events-none absolute -right-12 -top-20 bottom-[-80px] w-[55%] opacity-25"
-            aria-hidden="true"
-          />
-          <div className="max-w-[1280px] w-full mx-auto relative z-10 space-y-5">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-mono font-bold text-sky-300 mb-1">03 / 05</div>
-                <h2 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-white leading-tight">
-                  Đồ thị Doanh nghiệp — Kết nối sống toàn bộ dữ liệu.
-                </h2>
-              </div>
-              <button
-                onClick={() => setActiveTab('how-it-works')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-semibold text-white cursor-pointer self-start md:self-end shrink-0"
-              >
-                Xem kiến trúc &amp; Mac Mini M4
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <EnterpriseGraphD3 onNavigate={handleJump} variant="dark" />
+          <div className="max-w-[1320px] w-full mx-auto">
+            <LiveFlexHero
+              onStartWorkday={() => setActiveTab('workday')}
+              onStartApp={() => setActiveRole('bidding')}
+              onJump={(tab, role) => {
+                if (tab === 'workspace') setActiveTab('workspace');
+                else handleJump(tab, role);
+              }}
+            />
           </div>
         </section>
 
