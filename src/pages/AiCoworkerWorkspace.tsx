@@ -113,8 +113,10 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
   const [centerMode, setCenterMode] = useState<'new' | 'thread' | 'bots' | 'connections'>('thread');
   const [activeThreadId, setActiveThreadId] = useState<string>(INITIAL_THREADS[0].id);
 
-  // Computer panel states
-  const [computerOpen, setComputerOpen] = useState<boolean>(true);
+  // Computer panel states (auto-open on desktop >= 1024px, slide-over on mobile/tablet)
+  const [computerOpen, setComputerOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
   const [computerTab, setComputerTab] = useState<'screen' | 'terminal'>('screen');
   const [userHasControl, setUserHasControl] = useState<boolean>(false);
   const [screenFilter, setScreenFilter] = useState<'all' | 'issue' | 'ready'>('all');
@@ -838,7 +840,7 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
                 </div>
               </>
             ) : centerMode === 'bots' ? (
-              <div className="text-xs font-bold text-[#193c83]">Đội ngũ Trợ lý AI &amp; Kết nối Agent (AG-UI)</div>
+              <div className="text-xs font-bold text-[#193c83]">Đội ngũ Trợ lý AI &amp; Kết nối Agent</div>
             ) : centerMode === 'connections' ? (
               <div className="text-xs font-bold text-[#193c83]">Kết nối 6 phần mềm hiện hữu qua MCP</div>
             ) : (
@@ -1001,7 +1003,7 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
               <div>
                 <h2 className="text-lg font-bold text-[#193c83]">Đội ngũ Trợ lý AI</h2>
                 <p className="text-xs text-[#556579] mt-0.5">
-                  Mỗi trợ lý có phạm vi phân quyền, kết nối phần mềm và máy tính cô lập riêng. Hỗ trợ nối Agent bên ngoài qua chuẩn AG-UI.
+                  Mỗi trợ lý có phạm vi phân quyền, kết nối phần mềm và máy tính cô lập riêng. Hỗ trợ nối thêm Agent bên ngoài.
                 </p>
               </div>
               <button
@@ -1422,7 +1424,12 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
           PANE 3: RIGHT-SIDE "MÁY TÍNH AI" DRAWER (Screen | Terminal + Activity)
          ===================================================================== */}
       {centerMode === 'thread' && activeThread && computerOpen && (
-        <aside className="hidden xl:flex w-[430px] shrink-0 bg-white border-l border-[#dce5f0] flex-col">
+        <>
+          <div
+            className="fixed inset-0 z-20 bg-[#0a1836]/35 backdrop-blur-[1px] lg:hidden"
+            onClick={() => setComputerOpen(false)}
+          />
+          <aside className="fixed lg:static inset-y-0 right-0 z-30 flex w-[92vw] max-w-[420px] lg:w-[390px] xl:w-[430px] shrink-0 bg-white border-l border-[#dce5f0] flex-col shadow-2xl lg:shadow-none">
           {/* Header: Computer + Screen/Terminal Switcher */}
           <div className="h-12 px-3.5 border-b border-[#dce5f0] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2">
@@ -1430,30 +1437,40 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
               <span className="text-xs font-bold text-[#1d2d42]">Máy tính AI</span>
             </div>
 
-            <div className="flex items-center gap-1 bg-[#f5f7fb] p-0.5 rounded-lg border border-[#dce5f0]">
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 bg-[#f5f7fb] p-0.5 rounded-lg border border-[#dce5f0]">
+                <button
+                  type="button"
+                  onClick={() => setComputerTab('screen')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all ${
+                    computerTab === 'screen'
+                      ? 'bg-white text-[#193c83] shadow-2xs'
+                      : 'text-[#556579] hover:text-[#193c83]'
+                  }`}
+                >
+                  <Monitor className="h-3 w-3" />
+                  Màn hình
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComputerTab('terminal')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all ${
+                    computerTab === 'terminal'
+                      ? 'bg-white text-[#193c83] shadow-2xs'
+                      : 'text-[#556579] hover:text-[#193c83]'
+                  }`}
+                >
+                  <TerminalIcon className="h-3 w-3" />
+                  Terminal
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setComputerTab('screen')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all ${
-                  computerTab === 'screen'
-                    ? 'bg-white text-[#193c83] shadow-2xs'
-                    : 'text-[#556579] hover:text-[#193c83]'
-                }`}
+                onClick={() => setComputerOpen(false)}
+                className="lg:hidden p-1.5 rounded-lg text-[#556579] hover:bg-[#f5f7fb] cursor-pointer"
+                title="Đóng Máy tính AI"
               >
-                <Monitor className="h-3 w-3" />
-                Màn hình
-              </button>
-              <button
-                type="button"
-                onClick={() => setComputerTab('terminal')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all ${
-                  computerTab === 'terminal'
-                    ? 'bg-white text-[#193c83] shadow-2xs'
-                    : 'text-[#556579] hover:text-[#193c83]'
-                }`}
-              >
-                <TerminalIcon className="h-3 w-3" />
-                Terminal
+                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -1505,7 +1522,7 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
             ) : (
               <div className="h-full min-h-[260px] rounded-xl bg-[#0b1528] text-slate-200 p-3.5 font-mono text-[11px] leading-relaxed overflow-y-auto border border-[#1e3154]">
                 <div className="flex items-center justify-between text-[10px] text-slate-400 pb-2 mb-2 border-b border-white/10">
-                  <span>runin-sandbox · isolated-vm</span>
+                  <span>runin.one · phiên cô lập</span>
                   <span className="text-emerald-400">CONNECTED</span>
                 </div>
                 {activeThread.terminalLines.map((line, i) => (
@@ -1562,6 +1579,7 @@ export const AiCoworkerWorkspace: React.FC<AiCoworkerWorkspaceProps> = ({
             </div>
           </div>
         </aside>
+        </>
       )}
 
       {/* =====================================================================

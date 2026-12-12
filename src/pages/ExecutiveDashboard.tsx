@@ -71,7 +71,7 @@ export const ExecutiveDashboard: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold tracking-[-0.02em] text-[#193c83]">Dashboard Điều hành Hợp nhất — Ban Giám đốc</h1>
           <p className="text-sm text-[#556579] mt-0.5">
-            Theo dõi toàn bộ hoạt động kinh doanh từ 6 phần mềm trên một giao diện, phê duyệt (HITL) và giao việc tức thì.
+            Theo dõi toàn bộ hoạt động kinh doanh từ 6 phần mềm trên một giao diện, phê duyệt và giao việc tức thì.
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg self-start">

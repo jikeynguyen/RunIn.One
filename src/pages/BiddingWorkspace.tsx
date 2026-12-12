@@ -107,7 +107,7 @@ export const BiddingWorkspace: React.FC = () => {
           </div>
           <p className="text-sm text-slate-600 mt-0.5">
             Tự động đọc hồ sơ mời thầu, kiểm tra thông số + tồn kho realtime từ <strong>eShop</strong> và giá vốn từ{' '}
-            <strong>MISA AMIS</strong>, sau đó trình Ban Giám đốc phê duyệt (HITL).
+            <strong>MISA AMIS</strong>, sau đó trình Ban Giám đốc phê duyệt trực tiếp.
           </p>
         </div>
 
@@ -419,7 +419,7 @@ export const BiddingWorkspace: React.FC = () => {
                     className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#1B365D] hover:bg-blue-950 text-white text-sm font-semibold shadow-xs cursor-pointer shrink-0"
                   >
                     <Send className="h-4 w-4" />
-                    Gửi Ban Giám đốc phê duyệt (HITL)
+                    Gửi Ban Giám đốc phê duyệt
                   </button>
                 )}
 

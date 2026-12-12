@@ -22,7 +22,7 @@ import type { RoleId, TabId } from '../../types';
 
 interface CmdItem {
   id: string;
-  group: 'Trải nghiệm nhanh' | 'Chuyển vai trò (RBAC)' | 'Tổng quan & Giải pháp';
+  group: 'Trải nghiệm nhanh' | 'Giao diện theo phòng ban' | 'Tài liệu & Phân tích';
   label: string;
   hint: string;
   icon: React.ReactNode;
@@ -103,7 +103,7 @@ export const CommandPalette: React.FC<{
       },
       {
         id: 'role-ceo',
-        group: 'Chuyển vai trò (RBAC)',
+        group: 'Giao diện theo phòng ban',
         label: 'Góc nhìn Ban Giám đốc (CEO) — Duyệt 1 click',
         hint: 'Toàn quyền',
         icon: <BarChart3 className="h-4 w-4 text-[#193c83]" />,
@@ -111,7 +111,7 @@ export const CommandPalette: React.FC<{
       },
       {
         id: 'role-sales',
-        group: 'Chuyển vai trò (RBAC)',
+        group: 'Giao diện theo phòng ban',
         label: 'Góc nhìn Kinh doanh & Zalo OA Copilot',
         hint: 'Ẩn giá vốn MISA',
         icon: <MessageSquare className="h-4 w-4 text-emerald-600" />,
@@ -119,7 +119,7 @@ export const CommandPalette: React.FC<{
       },
       {
         id: 'role-acc',
-        group: 'Chuyển vai trò (RBAC)',
+        group: 'Giao diện theo phòng ban',
         label: 'Góc nhìn Kế toán MISA & Xuất HĐĐT tự động',
         hint: 'Đối soát eShop',
         icon: <Calculator className="h-4 w-4 text-amber-600" />,
@@ -127,7 +127,7 @@ export const CommandPalette: React.FC<{
       },
       {
         id: 'tab-catalog',
-        group: 'Chuyển vai trò (RBAC)',
+        group: 'Giao diện theo phòng ban',
         label: 'Tra cứu Kho 1.240 SKU Hợp nhất (Master SKU)',
         hint: 'eShop ↔ MISA',
         icon: <Package className="h-4 w-4 text-blue-700" />,
@@ -135,7 +135,7 @@ export const CommandPalette: React.FC<{
       },
       {
         id: 'tab-kb',
-        group: 'Chuyển vai trò (RBAC)',
+        group: 'Giao diện theo phòng ban',
         label: 'Mở Kho Tài liệu & RAG (OCR bản scan)',
         hint: 'Hồ sơ năng lực',
         icon: <FolderOpen className="h-4 w-4 text-indigo-600" />,
@@ -143,32 +143,32 @@ export const CommandPalette: React.FC<{
       },
       {
         id: 'pitch-1',
-        group: 'Tổng quan & Giải pháp',
-        label: 'Chương 01: Toàn cảnh & 5 Trụ cột RunIn.One',
+        group: 'Tài liệu & Phân tích',
+        label: 'Bản đồ Kết nối 6 Phần mềm & Tổng quan RunIn.One',
         hint: 'Tổng quan',
         icon: <Compass className="h-4 w-4 text-[#193c83]" />,
         action: () => setActiveTab('overview'),
       },
       {
         id: 'pitch-3',
-        group: 'Tổng quan & Giải pháp',
-        label: 'Chương 03: Cách chạy & Tư vấn Hạ tầng Mac Mini M4',
+        group: 'Tài liệu & Phân tích',
+        label: 'Kiến trúc vận hành & Hạ tầng Mac Mini M4',
         hint: '150–300 nhân sự',
         icon: <PlayCircle className="h-4 w-4 text-blue-600" />,
         action: () => setActiveTab('how-it-works'),
       },
       {
         id: 'pitch-4',
-        group: 'Tổng quan & Giải pháp',
-        label: 'Chương 04: Công cụ tính ROI & Điểm hòa vốn 12 tháng',
+        group: 'Tài liệu & Phân tích',
+        label: 'Công cụ tính ROI & Điểm hòa vốn 12 tháng',
         hint: 'Hiệu quả đầu tư',
         icon: <TrendingUp className="h-4 w-4 text-emerald-600" />,
         action: () => setActiveTab('roi'),
       },
       {
         id: 'pitch-5',
-        group: 'Tổng quan & Giải pháp',
-        label: 'Chương 05: Dự án liên quan, Kế hoạch 6 tuần & FAQ',
+        group: 'Tài liệu & Phân tích',
+        label: 'Dự án liên quan, Kế hoạch 6 tuần & FAQ',
         hint: 'Hồ sơ năng lực',
         icon: <Award className="h-4 w-4 text-slate-600" />,
         action: () => setActiveTab('capabilities'),

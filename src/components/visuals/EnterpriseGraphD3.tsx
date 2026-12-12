@@ -147,7 +147,7 @@ const INITIAL_NODES: GraphNode[] = [
     sub: 'Duyệt 1 click',
     group: 'role',
     radius: 24,
-    metric: 'HITL Approval',
+    metric: 'Duyệt 1 chạm',
     detail: 'Xem toàn cảnh 6 hệ thống trên 1 giao diện, phê duyệt phương án thầu & chiết khấu kèm biên lợi nhuận thực và giao việc tự động.',
     ctaLabel: 'Mở góc nhìn CEO',
     ctaRole: 'ceo',
@@ -158,7 +158,7 @@ const INITIAL_NODES: GraphNode[] = [
     sub: 'Đấu thầu·Sales·KT',
     group: 'role',
     radius: 23,
-    metric: 'RBAC Chặt chẽ',
+    metric: 'Phân quyền chặt',
     detail: 'Mỗi phòng ban làm việc đúng trong thẩm quyền dữ liệu của mình (Sales không thấy giá vốn MISA), nhận việc tự động sau khi Sếp duyệt.',
     ctaLabel: 'Xem 1 Ngày làm việc',
     ctaTab: 'workday',
@@ -170,12 +170,12 @@ const INITIAL_LINKS: GraphLink[] = [
   { source: 'eshop', target: 'core', label: '1.240 SKU Live' },
   { source: 'misa', target: 'core', label: 'Giá vốn & Sổ' },
   { source: 'zalo', target: 'core', label: 'Webhook OA' },
-  { source: 'hrm', target: 'core', label: 'RBAC & KPI' },
+  { source: 'hrm', target: 'core', label: 'Phân quyền & KPI' },
   { source: 'docs', target: 'core', label: 'RAG Chunks' },
   { source: 'core', target: 'agent-bid', label: 'GraphRAG' },
   { source: 'core', target: 'agent-sales', label: 'Live Stock' },
   { source: 'core', target: 'agent-exec', label: '6-System Sync' },
-  { source: 'agent-bid', target: 'role-ceo', label: 'Trình duyệt HITL' },
+  { source: 'agent-bid', target: 'role-ceo', label: 'Trình Giám đốc duyệt' },
   { source: 'agent-exec', target: 'role-ceo', label: 'Bản tin 08:00' },
   { source: 'agent-sales', target: 'role-staff', label: 'Báo giá Zalo' },
   { source: 'agent-bid', target: 'role-staff', label: 'Bảng chào giá' },
@@ -209,7 +209,7 @@ const GROUP_COLORS: Record<NodeGroup, { fill: string; stroke: string; text: stri
     stroke: '#a7f3d0',
     text: '#ffffff',
     badge: 'bg-emerald-600 text-white',
-    label: 'Con người (HITL)',
+    label: 'Con người phê duyệt',
   },
 };
 
@@ -466,7 +466,7 @@ export const EnterpriseGraphD3: React.FC<{
             }`}
           >
             <MemoryDiamondGlyph className="h-3.5 w-3.5" />
-            ĐỒ THỊ DOANH NGHIỆP TƯƠNG TÁC (ENTERPRISE GRAPH · D3.JS)
+            BẢN ĐỒ KẾT NỐI 6 PHẦN MỀM DOANH NGHIỆP
           </div>
           <h2 className={`text-lg font-bold tracking-[-0.025em] mt-1 ${isDark ? 'text-white' : 'text-[#193c83]'}`}>
             Toàn cảnh mạng lưới kết nối 6 Hệ thống ↔ 3 Tác nhân AI ↔ Con người
@@ -484,7 +484,7 @@ export const EnterpriseGraphD3: React.FC<{
               { id: 'all', label: 'Tất cả' },
               { id: 'source', label: '6 Phần mềm cũ' },
               { id: 'agent', label: '3 Tác nhân AI' },
-              { id: 'role', label: 'Con người (HITL)' },
+              { id: 'role', label: 'Con người phê duyệt' },
             ] as const
           ).map((f) => (
             <button

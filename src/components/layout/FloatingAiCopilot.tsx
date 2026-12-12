@@ -28,7 +28,7 @@ const QUICK_ASKS: {
     question: 'Hôm nay có việc gì quan trọng cần Sếp duyệt?',
     answer:
       'Hiện có phiếu đề xuất chiết khấu đơn B2B (Công ty An Phát — biên gộp 21,4%) và hồ sơ đấu thầu HSMT-2026-084 (giá trị ~1,12 tỷ) đang chờ kiểm tra và phê duyệt.',
-    sources: ['Trung tâm Phê duyệt HITL', 'MISA AMIS T12'],
+    sources: ['Trung tâm Phê duyệt', 'MISA AMIS T12'],
     jump: { label: 'Mở màn hình Ban Giám đốc', role: 'ceo' },
   },
   {

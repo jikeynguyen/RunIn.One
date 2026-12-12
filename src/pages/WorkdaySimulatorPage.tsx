@@ -100,7 +100,7 @@ const ROLE_SIMS: RoleSimConfig[] = [
         threshold: 55,
         beforeShort: 'Gửi Excel qua nhóm chat, Sếp hỏi lại biên lợi nhuận.',
         beforeTag: 'Duyệt rời rạc',
-        afterShort: 'Gửi phiếu HITL đủ nguồn đối chiếu → Sếp duyệt 1 click.',
+        afterShort: 'Gửi phiếu đủ nguồn đối chiếu → Giám đốc duyệt 1 chạm.',
         afterTag: 'Duyệt 1 click',
       },
       {

@@ -41,7 +41,7 @@ const BEFORE_AFTER_ROWS = [
   {
     process: 'Phê duyệt & theo dõi giao việc liên phòng ban',
     before: 'Rời rạc qua tin nhắn Zalo cá nhân, dễ sót đầu việc',
-    after: 'Duyệt 1 click (HITL) → tự sinh task & theo dõi tiến độ tập trung',
+    after: 'Duyệt 1 chạm → tự giao việc & theo dõi tiến độ tập trung',
     gain: 'Minh bạch 100% trách nhiệm',
   },
 ];

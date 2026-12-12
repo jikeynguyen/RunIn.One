@@ -13,7 +13,6 @@ import {
   FileSearch,
   FolderOpen,
   Layers,
-  LayoutGrid,
   Lock,
   Menu,
   MessageSquare,
@@ -38,15 +37,6 @@ const ROLE_ICONS: Record<RoleId, React.ReactNode> = {
   sales: <MessageSquare className="h-3.5 w-3.5" />,
   accounting: <Calculator className="h-3.5 w-3.5" />,
 };
-
-const PITCH_CHAPTERS: { id: TabId; num: string; label: string }[] = [
-  { id: 'overview', num: '01', label: 'Toàn cảnh' },
-  { id: 'workspace', num: '02', label: 'Không gian AI' },
-  { id: 'workday', num: '03', label: '1 Ngày làm việc' },
-  { id: 'how-it-works', num: '04', label: 'Vận hành & Mac Mini' },
-  { id: 'roi', num: '05', label: 'Hiệu quả & ROI' },
-  { id: 'capabilities', num: '06', label: 'Dự án & FAQ' },
-];
 
 const ROLE_ALLOWED_TABS: Record<RoleId, TabId[]> = {
   ceo: ['executive', 'bidding', 'sales', 'accounting', 'catalog', 'knowledge', 'integration'],
@@ -121,7 +111,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const allowedTabs = ROLE_ALLOWED_TABS[activeRole];
   const visibleAppModules = allAppModules.filter((m) => allowedTabs.includes(m.id));
   const hiddenCount = allAppModules.length - visibleAppModules.length;
-  const currentPitchIdx = PITCH_CHAPTERS.findIndex((c) => c.id === activeTab);
 
   const isExploreTab = ['overview', 'workday', 'how-it-works', 'roi', 'capabilities'].includes(activeTab);
 
@@ -272,38 +261,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <main className="flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-6 lg:py-8">
             {children}
 
-            {/* Clean Chapter Pagination Footer */}
+            {/* Clean Contextual Footer */}
             <div className="mt-8 pt-5 border-t border-[#dce5f0] flex items-center justify-between gap-4">
               <button
-                disabled={currentPitchIdx <= 0}
-                onClick={() => currentPitchIdx > 0 && setActiveTab(PITCH_CHAPTERS[currentPitchIdx - 1].id)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#dce5f0] text-xs font-semibold text-[#1d2d42] hover:border-[#193c83] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                onClick={() => setActiveTab('presentation')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#dce5f0] text-xs font-semibold text-[#1d2d42] hover:border-[#193c83] cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                {currentPitchIdx > 0 ? `Chương ${PITCH_CHAPTERS[currentPitchIdx - 1].num}: ${PITCH_CHAPTERS[currentPitchIdx - 1].label}` : 'Đầu trang'}
+                Quay lại Bài trình bày
               </button>
 
-              <span className="text-xs font-mono text-[#556579] hidden sm:inline">
-                {currentPitchIdx >= 0 ? `0${currentPitchIdx + 1} / 0${PITCH_CHAPTERS.length}` : '01 / 06'}
-              </span>
-
-              {currentPitchIdx < PITCH_CHAPTERS.length - 1 ? (
-                <button
-                  onClick={() => setActiveTab(PITCH_CHAPTERS[currentPitchIdx + 1].id)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#193c83] hover:bg-[#14316b] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Tiếp: {PITCH_CHAPTERS[currentPitchIdx + 1].label}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              ) : (
-                <button
-                  onClick={() => setActiveRole('bidding')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#244ccb] hover:bg-[#193c83] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Mở Hệ thống Thực tế
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                onClick={() => setActiveTab('workspace')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#193c83] hover:bg-[#14316b] text-white text-xs font-semibold cursor-pointer"
+              >
+                Mở Không gian AI
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           </main>
         )}
@@ -557,7 +531,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <button
               onClick={resetDemo}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#556579] bg-white border border-[#dce5f0] hover:bg-[#f5f7fb] cursor-pointer"
-              title="Khôi phục dữ liệu mẫu"
+              title="Đặt lại phiên làm việc"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>

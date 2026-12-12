@@ -421,7 +421,7 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAppModeState('pitch');
     setActiveRoleState('ceo');
     setActiveTabState('presentation');
-    showToast('Đã khôi phục dữ liệu mẫu về trạng thái ban đầu.');
+    showToast('Đã đặt lại phiên làm việc về trạng thái ban đầu.');
   };
 
   return (
