@@ -1,0 +1,94 @@
+/* Scoped to the sample system and organization screens. */
+#connect34{--cxline:#e2e3e7;--cxsub:#63666f;--cxink:#24252a;font-size:13px;line-height:1.5;letter-spacing:-.008em;color:var(--cxink);min-width:0;container:cx34/inline-size}
+#connect34 :is(button,select){font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer}
+#connect34 :is(button,select,input):focus-visible{outline:2px solid #6493dd;outline-offset:1px}
+#connect34 .ico{width:16px;height:16px;stroke-width:1.7;flex:none}
+#connect34 h1,#connect34 h2{margin:0;line-height:1.4;letter-spacing:-.025em;color:inherit}
+#connect34 h1{font-weight:640;font-size:20px}
+#connect34 h2{font-weight:590;font-size:14px}
+#connect34 b{font-weight:560}
+#connect34 :is(.cxtitle,.cxrow,.cxmode,.cxbar,.cxtabs,.cxroles,.cxtick,.cxcap,.cxmember,.cxnote,.cxempty){display:flex;align-items:center;gap:10px;min-width:0}
+#connect34 .cxtitle{justify-content:space-between;flex-wrap:wrap;min-height:34px}
+#connect34 .cxpill{display:inline-flex;align-items:center;gap:5px;flex:none;white-space:nowrap;line-height:1.4;font-size:12px;font-weight:500;background:#f2f3f5;color:#50545b;padding:3px 8px;border-radius:7px}
+#connect34 .cxpill.green{background:#e8f6f0;color:#196a53}
+#connect34 .cxpill.amber{background:#fff3df;color:#8d5306}
+#connect34 .cxpill.blue{background:#ebf1fb;color:#2b5493}
+#connect34 .cxtabs{gap:18px;overflow-x:auto;border-bottom:1px solid var(--cxline);margin:13px 0 20px}
+#connect34 .cxtabs button{background:none;display:inline-flex;flex:none;align-items:center;gap:7px;min-height:43px;padding:6px 2px;color:var(--cxsub);border-radius:0;border-bottom:2px solid transparent;white-space:nowrap}
+#connect34 .cxtabs button[aria-pressed=true]{color:var(--cxink);border-color:var(--cxink);font-weight:580}
+#connect34 .cxtabs button:hover{color:var(--cxink)}
+#connect34 .cxsplit{display:grid;grid-template-columns:clamp(228px,25%,300px) minmax(0,1fr);gap:22px;align-items:start}
+#connect34 .cxsplit.cxsync{grid-template-columns:minmax(0,1.6fr) minmax(250px,1fr)}
+#connect34 .cxsystems{display:grid;gap:4px;min-width:0}
+#connect34 .cxsystems button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:11px;background:none;min-width:0;padding:12px;border-radius:10px}
+#connect34 .cxsystems button:hover{background:#f6f6f7}
+#connect34 .cxsystems button[aria-pressed=true]{background:#f0f1f4}
+#connect34 .cxpair{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+#connect34 :is(.cxpair b,.cxpair small,.cxcompare small,.cxcompare b,.cxclock){display:block}
+#connect34 :is(small,.cxclock,.cxcap,.cxcase){font-size:12px;font-weight:400;color:var(--cxsub)}
+#connect34 .cxpair small{margin-top:1px}
+#connect34 .cxsystems small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#connect34 :is(.cxinitial,.cxlogo){width:34px;height:34px;border-radius:10px;display:inline-grid;place-items:center;background:#eef0f2;color:#4c5260;flex:none}
+#connect34 .cxinitial{border-radius:50%;background:#e7ecf5;color:#465f85;font-weight:580;font-size:12px}
+#connect34 .cxlogo .ico{width:18px;height:18px}
+#connect34 .cxlogo.blue{background:#e5eeff;color:#285cae}
+#connect34 .cxlogo.sand{background:#f7ecdb;color:#8d572b}
+#connect34 .cxlogo.mint{background:#dcf3eb;color:#206352}
+#connect34 .cxlogo.lilac{background:#eee9ff;color:#65429a}
+#connect34 .cxdot{display:inline-block;flex:none;background:#2c906e;height:6px;width:6px;border-radius:50%}
+#connect34 .cxdot.inactive{background:#979aa4}
+#connect34 .cxbox{border-radius:12px;border:1px solid var(--cxline);background:#fff;padding:19px 21px;min-width:0}
+#connect34 .cxrow{flex-wrap:wrap;margin:0 0 13px}
+#connect34 .cxrow .cxpair{min-width:150px}
+#connect34 .cxrow b{font-size:15px}
+#connect34 .cxcap{gap:7px;padding:11px 0;line-height:1.5}
+#connect34 :is(.cxmember,.cxmode){border-top:1px solid #ededf0;padding:14px 0;gap:14px}
+#connect34 .cxmember:first-of-type{margin-top:14px}
+#connect34 .cxmode>.ico{color:#606672}
+#connect34 .cxbar{gap:8px;flex-wrap:wrap;margin-top:16px}
+#connect34 .cxbar:empty{display:none}
+#connect34 .cxbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:34px;background:#fff;border:1px solid #dfdfe4;padding:6px 11px;color:#2e3037;border-radius:8px;font-weight:510;white-space:normal}
+#connect34 .cxbtn:hover{background:#f4f4f7}
+#connect34 .cxbtn.dark{color:#fff;background:#26272b;border-color:#26272b}
+#connect34 .cxbtn.dark:hover{background:#111216}
+#connect34 .cxnote{gap:8px;align-items:flex-start;line-height:1.6;margin-top:16px;padding:11px 12px;background:#f6f7f9;border-radius:9px;color:#545863}
+#connect34 .cxnote .ico{margin-top:2px}
+#connect34 .cxnote.amber{color:#815311;background:#fff6e6}
+#connect34 .cxnote.green{color:#17634e;background:#ecf8f2}
+#connect34 :is(.cxcompare,.cxform){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:14px;padding-block:18px 6px;border-top:1px solid var(--cxline);margin-top:18px}
+#connect34 .cxcompare{grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:10px}
+#connect34 .cxcompare>div{background:#f6f6f8;border-radius:9px;padding:13px}
+#connect34 .cxcompare>div:last-child{background:#f0f5fc}
+#connect34 .cxcompare b{margin-block:5px;font-size:14px}
+#connect34 .cxform label{display:grid;gap:7px;min-width:0;font-weight:510}
+#connect34 select{border:1px solid #dcdde2;border-radius:8px;min-width:0;width:100%;background:#fafafb;padding:8px;font-weight:400}
+#connect34 .cxevents>div{display:grid;gap:4px;grid-template-columns:155px minmax(0,1fr);align-items:baseline;border-bottom:1px solid #eeeef0;padding:13px 0}
+#connect34 aside .cxevents>div{grid-template-columns:minmax(0,1fr)}
+#connect34 .cxempty{color:var(--cxsub);padding:25px 0;line-height:1.6}
+#connect34 .cxroles{gap:3px;flex-wrap:wrap;padding-block:5px 7px}
+#connect34 .cxroles button{background:none;color:var(--cxsub);border-radius:7px;padding:6px 10px;line-height:1.5}
+#connect34 .cxroles button:hover,#connect34 .cxroles button[aria-pressed=true]{background:#efeff2;color:#25262c}
+#connect34 .cxroles button[aria-pressed=true]{font-weight:580}
+#connect34 .cxtick{gap:6px;cursor:pointer}
+#connect34 .cxtick input{margin:0;width:16px;height:16px;accent-color:#225ac1;cursor:pointer}
+@container cx34 (max-width:785px){
+ #connect34 .cxsplit,#connect34 .cxsplit.cxsync{grid-template-columns:minmax(0,1fr);gap:13px}
+ #connect34 .cxsystems{display:flex;overflow-x:auto;scrollbar-width:thin;gap:5px;padding-block:2px}
+ #connect34 .cxsystems button{padding:7px 10px;flex:none;gap:7px}
+ #connect34 .cxsystems small{display:none}
+ #connect34 .cxsystems .cxlogo{width:26px;height:26px;border-radius:7px}
+ #connect34 .cxsystems .cxlogo .ico{width:15px;height:15px}
+}
+@container cx34 (max-width:540px){
+ #connect34 .cxbox{padding:14px}
+ #connect34 .cxform,#connect34 .cxevents>div{grid-template-columns:minmax(0,1fr)}
+ #connect34 .cxmode{gap:9px}
+ #connect34 .cxmember{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:6px 10px}
+ #connect34 .cxmember .cxpair:nth-child(3){grid-column:2;grid-row:2}
+ #connect34 .cxmember>.cxbtn{grid-row:1/3;grid-column:3}
+ #connect34 .cxcompare{gap:4px}
+ #connect34 .cxcompare>div{padding:10px}
+ #connect34 .cxcompare b{font-size:13px}
+ #connect34 .cxtabs{gap:13px}
+ #connect34 .cxroles button{padding:6px 7px}
+}

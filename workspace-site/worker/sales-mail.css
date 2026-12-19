@@ -1,0 +1,241 @@
+/* Employee inbox. The menu remains the existing workspace rail. */
+body[data-role=sales][data-page=work][data-wview=mail] #page{
+ display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;background:#fff
+}
+body[data-role=sales][data-page=work][data-wview=mail] #page>.top{flex:none}
+body[data-role=sales][data-page=work][data-wview=mail] #desk{
+ flex:1;min-height:0;display:flex;flex-direction:column;max-width:none;margin:0;padding:0;width:100%
+}
+body[data-role=sales][data-wview=mail] #desk>footer{display:none}
+body[data-role=sales][data-wview=mail] #deskContent{flex:1;min-height:0}
+@media(min-width:1001px){
+ body[data-role=sales][data-page=work][data-wview=mail] #page>.top{display:none}
+}
+#mail32{
+ --m32border:#e5e5e9;--m32sub:#65676f;--m32ink:#202126;--m32blue:#225dc5;
+ height:100%;min-width:0;display:grid;grid-template-columns:clamp(298px,25vw,370px) minmax(0,1fr);
+ grid-template-rows:minmax(0,1fr);color:var(--m32ink);font-size:13px;line-height:1.48;letter-spacing:-.008em
+}
+#mail32 :is(button,input){font:inherit;color:inherit;letter-spacing:inherit;border:0;box-shadow:none;background:transparent;margin:0;padding:0;min-width:0}
+#mail32 button{cursor:pointer;border-radius:7px;display:inline-flex;align-items:center;gap:7px;justify-content:center}
+#mail32 button:focus-visible{outline:2px solid #4981d7;outline-offset:-2px}
+#mail32 button:disabled{color:#b4b6bd;cursor:default}
+#mail32 .ico{width:16px;height:16px;flex:none;stroke-width:1.7}
+#mail32 :is(h1,h2,h3,p){color:inherit;margin:0;padding:0}
+#mail32 b{font-weight:600}
+#mail32 small{font-size:12px;font-weight:400;color:var(--m32sub)}
+#mail32 .m32rail,#mailReader32{min-width:0;min-height:0;display:flex;flex-direction:column}
+#mail32 .m32rail{background:#fafafb;border-right:1px solid var(--m32border)}
+#mail32 :is(.m32heading,.m32search,.m32tools,.m32sender,.m32actions,.m32line),#mailTabs32{
+ display:flex;align-items:center;gap:8px;flex:none
+}
+#mail32 .m32heading{justify-content:space-between;min-height:59px;padding:4px 13px 0 19px}
+#mail32 .m32heading h1{font-size:16px;line-height:1.3;letter-spacing:-.022em;font-weight:640}
+#mail32 .m32heading button{padding:6px 8px;color:#4f525c}
+#mail32 .m32heading button:hover,#mail32 .m32tools button:not(:disabled):hover{background:#eeeef1;color:#1b1c20}
+#mail32 .m32search{height:35px;margin:0 15px;padding:0 10px;border-radius:8px;border:1px solid #dedee3;background:white;color:#71737c}
+#mail32 .m32search:focus-within{border-color:#6595df;box-shadow:0 0 0 2px #e2edff}
+#mail32 .m32search input{outline:none;width:100%;height:100%;color:var(--m32ink)}
+#mail32 input::placeholder{color:#747781}
+#mailTabs32{border-bottom:1px solid var(--m32border);gap:18px;padding:6px 18px 0}
+#mail32 #mailTabs32 button{position:relative;min-height:39px;gap:5px;border-radius:0;white-space:nowrap;color:var(--m32sub)}
+#mail32 #mailTabs32 button[aria-pressed=true]{font-weight:580;color:var(--m32ink);box-shadow:inset 0 -2px var(--m32ink)}
+#mail32 #mailTabs32 button:hover{color:var(--m32ink)}
+#mail32 #mailTabs32 span{font-size:11px;font-weight:600;min-width:16px;height:16px;line-height:16px;padding:0 4px;border-radius:8px;background:#e4edff;color:#174fae}
+#mailList32,#mail32 .m32body{overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+#mailList32{padding:9px 8px;flex:1}
+#mail32 .m32item{display:flex;width:100%;align-items:flex-start;justify-content:flex-start;gap:10px;text-align:left;padding:13px 11px;margin:0 0 3px;border-radius:9px}
+#mail32 .m32item:hover{background:#f0f0f3}
+#mail32 .m32item[aria-current]{background:#e8effc}
+#mail32 .m32avatar{
+ display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;font-size:13px;
+ font-weight:600;background:#e1dcfa;color:#59418c
+}
+#mail32 .m32-khao-sat{background:#d0eee9;color:#206356}
+#mail32 .m32-bien-ban{background:#fbe1cf;color:#8a5029}
+#mail32 .m32copy{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+#mail32 .m32line{gap:6px}
+#mail32 .m32line b{font-weight:500}
+#mail32 .m32line small{margin-left:auto;font-size:11.5px;font-variant-numeric:tabular-nums}
+#mail32 .m32line i{width:7px;height:7px;background:var(--m32blue);border-radius:100%}
+#mail32 .m32line .ico{width:13px;height:13px;vertical-align:middle;color:#636974}
+#mail32 .m32subject,#mail32 .m32excerpt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mail32 .m32excerpt{color:var(--m32sub);font-size:12.5px}
+#mail32 .fresh :is(.m32line b,.m32subject){font-weight:600}
+#mail32 .fresh .m32line small{color:var(--m32blue);font-weight:500}
+#mail32 .m32tools{height:56px;border-bottom:1px solid var(--m32border);gap:4px;padding:0 clamp(14px,2vw,30px);color:#4b4d55}
+#mail32 .m32tools button{height:32px;min-width:32px;padding:0 8px}
+#mail32 .m32tools .marked{color:var(--m32blue)}
+#mail32 .m32tools .m32back{display:none}
+#mail32 .m32tools small{margin:0 5px 0 auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+#mail32 .m32body{flex:1;padding:clamp(24px,2.5vw,42px) clamp(24px,3.2vw,60px) 48px}
+#mail32 article{max-width:820px;margin-inline:auto}
+#mail32 article h2{font-size:20px;line-height:1.38;font-weight:630;letter-spacing:-.026em;outline:none}
+#mail32 .m32sender{margin:22px 0;align-items:center;gap:11px;color:var(--m32sub)}
+#mail32 .m32sender .m32avatar{width:38px;height:38px;font-size:15px}
+#mail32 .m32sender b{color:var(--m32ink)}
+#mail32 .m32sender small{display:block}
+#mail32 .m32sender>small{margin-left:auto;white-space:nowrap}
+#mail32 .m32body p{line-height:1.75;font-size:13px;overflow-wrap:anywhere}
+#mail32 .m32related{border-top:1px solid var(--m32border);margin-top:28px;padding-top:21px}
+#mail32 .m32related h3{color:var(--m32sub);font-size:13px;font-weight:510;margin-bottom:9px}
+#mail32 .m32link{display:flex;gap:12px;width:100%;padding:14px 15px;text-align:left;border:1px solid #e1e2e6;border-radius:10px}
+#mail32 .m32link:hover,#mail32 .m32light:hover{background:#f8f9fb;border-color:#ced2da}
+#mail32 .m32link>.ico:first-child{width:33px;height:33px;padding:8px;background:#edf2fd;border-radius:8px;color:#2c5da9}
+#mail32 .m32link>.ico:last-child{margin-left:auto;color:var(--m32sub)}
+#mail32 .m32link small{display:block;margin-top:3px}
+#mail32 .m32actions{flex-wrap:wrap;margin-top:16px}
+#mail32 .m32actions button{min-height:35px;padding:7px 13px;line-height:1.4;font-weight:510;border-radius:8px}
+#mail32 .m32actions .m32primary{color:#fff;background:#252629}
+#mail32 .m32actions .m32primary:hover{background:#111216}
+#mail32 .m32actions .m32light{border:1px solid #dddfe4}
+#mail32 .m32empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:var(--m32sub);margin-block:60px}
+#mailReader32>.m32empty{flex:1}
+#mail32 .m32empty .ico{width:23px;height:23px;stroke-width:1.4}
+#mail32 .m32empty button{color:var(--m32blue);padding:6px}
+@media(max-width:1000px){
+ body[data-role=sales][data-wview=mail] #wsTitle{display:none}
+ body[data-role=sales][data-wview=mail] #wsTop::after{content:"RunIn.One";font-weight:600;letter-spacing:-.02em}
+}
+@container salesdesk (max-width:800px){
+ #mail32 .m32tools button:not(.m32back) span{display:none}
+ #mail32 .m32tools button{width:auto;padding:0 6px;min-width:34px;min-height:36px}
+}
+@container salesdesk (max-width:720px){
+ #mail32{grid-template-columns:minmax(0,1fr)}
+ #mail32[data-detail=true] .m32rail,#mail32[data-detail=false] #mailReader32{display:none}
+ #mail32 .m32rail{border:0;background:#fff}
+ #mail32 .m32item[aria-current]:not(:hover){background:transparent}
+ #mail32 .m32tools{height:48px;gap:1px;padding-inline:8px}
+ #mail32 .m32tools .m32back{display:inline-flex;gap:4px;margin-right:auto}
+ #mail32 .m32body{padding:20px 18px 32px}
+ #mail32 article h2{font-size:18px}
+ #mail32 .m32sender{gap:8px;margin:17px 0;align-items:flex-start}
+ #mail32 .m32sender .m32avatar{width:34px;height:34px}
+ #mail32 .m32actions button{min-height:40px}
+ #mail32 .m32search input{font-size:16px}
+ #mail32 .m32search input::placeholder{font-size:13px}
+}
+@container salesdesk (max-width:350px){
+ #mail32 .m32tools small{display:none}
+ #mail32 .m32heading,#mail32 .m32item{padding-inline:9px}
+ #mailTabs32{gap:12px;padding-inline:12px}
+}
+
+/* Unified Inbox — compact source filters and one reader for the selected item. */
+#mail32{--m32border:#e1e7ef;--m32ink:#1b2a41;--m32sub:#5a697e;--m32blue:#2556ba}
+@container salesdesk (min-width:721px){
+ #mail32{grid-template-columns:clamp(315px,27vw,380px) minmax(0,1fr)}
+ #mail32 .m32rail{background:#f8fafe}
+}
+#mail32 .m32heading{padding:0 14px 0 18px;min-height:56px}
+#mail32 .m32heading h1{font-size:17px}
+#mail32 .m32heading button{color:#2a559b;font-weight:510}
+#mail32 .m32heading button:hover{background:#eaf1ff;color:#16449d}
+#mail32 .m32search{margin-inline:14px;border-color:#dae2ee}
+#mail32 .m32search input{font-size:13px}
+#mail32 #filters40{display:flex;align-items:center;gap:7px;padding:10px 14px 0}
+#mail32 #filters40 label,#mail32 #filters40 button{min-width:0;display:flex;position:relative;align-items:center;gap:6px;height:32px;border:1px solid #dce4ef;box-sizing:border-box;border-radius:8px;background:white;color:#43546a;font-size:12.5px}
+#mail32 #filters40 label{flex:1}
+#mail32 #filters40 label .ico{width:15px;position:absolute;left:9px;pointer-events:none}
+#mail32 #filters40 label .ico:last-child{left:auto;right:8px;width:13px}
+#mail32 #filters40 select{appearance:none;width:100%;height:100%;min-height:0;max-width:none;min-width:0;box-shadow:none;border:0;background:transparent;border-radius:7px;padding:0 24px 0 30px;font:inherit;color:inherit;text-overflow:ellipsis;cursor:pointer}
+#mail32 #filters40 select:focus-visible{outline:2px solid #6496db}
+#mail32 #filters40 button{padding:0 12px;font-weight:515}
+#mail32 #filters40 button .ico{color:#ac650d;width:14px}
+#mail32 #filters40 button[aria-pressed=true]{background:#fff3d8;color:#844a05;border-color:#eac27c}
+#mail32 #filters40 :is(button,label):hover{border-color:#9db6d8}
+#mail32 #mailTabs32{padding-top:3px;gap:18px}
+#mail32 #mailTabs32 button[aria-pressed=true]{color:#184da8;box-shadow:inset 0 -2px #295abe}
+#mail32 #mailTabs32 span{color:white;background:#285ac1;font-size:11px;height:17px;line-height:17px}
+:is(#mail32,#mailDigest40) .m40-email{--mail-ink:#225bb6;--mail-tint:#e0ecff}
+:is(#mail32,#mailDigest40) .m40-internal{--mail-ink:#167165;--mail-tint:#daf3ed}
+:is(#mail32,#mailDigest40) .m40-agent{--mail-ink:#6e45ae;--mail-tint:#f0eaff}
+:is(#mail32,#mailDigest40) .m40-system{--mail-ink:#95530a;--mail-tint:#fff0da}
+:is(#mail32,#mailDigest40) .m40-listening{--mail-ink:#325886;--mail-tint:#eaf2ff}
+:is(#mail32,#mailDigest40) .m32avatar{background:var(--mail-tint);color:var(--mail-ink);border-radius:10px;width:32px;height:32px;flex:none;display:inline-grid;place-items:center;font-weight:600}
+:is(#mail32,#mailDigest40) .m32avatar.m40-internal{border-radius:50%}
+:is(#mail32,#mailDigest40) .m32avatar.m40-listening{background:transparent}
+:is(#mail32,#mailDigest40) .m32avatar .ico{width:18px;height:18px}
+:is(#mail32,#mailDigest40) .m32avatar .lsLogo{width:27px;height:27px;display:block}
+:is(#mail32,#mailDigest40) .m32avatar .s29face{width:29px;height:29px}
+#mail32 .m32item{padding:11px 10px;gap:9px;margin-bottom:2px;line-height:1.4}
+#mail32 .m32item[aria-current]{background:#e7efff;box-shadow:inset 3px 0 #4374d3}
+#mail32 .m32item:hover{background:#edf2fa}
+#mail32 .m32item[aria-current]:hover{background:#e3edfd}
+#mail32 .m32line b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#mail32 .m32line :is(small,span,i){flex:none;white-space:nowrap}
+#mail32 .m32line .m40flag .ico{width:12px;height:12px;stroke-width:2;color:#bb6a08;fill:#ffe8bc}
+#mail32 .m32excerpt{font-size:12px}
+#mail32 .m32excerpt>span{font-weight:540;color:var(--mail-ink)}
+#mail32 .m32tools{color:#465975}
+#mail32 .m32tools :is(button.marked,button:hover){color:#214fa4}
+#mail32 .m32body{padding:clamp(20px,2.2vw,36px) clamp(22px,3vw,52px) 35px}
+#mail32 .m32body article{max-width:744px;overflow-wrap:anywhere}
+#mail32 .m32body .m40content{white-space:pre-line;font-size:13px;line-height:1.62;color:#263852}
+#mail32 .m40trail,#mail32 .m40trail>:is(span,small),#mail32 .m40next small,#mail32 .m40topline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#mail32 .m40trail{margin-bottom:12px;gap:8px}
+#mail32 .m40trail span{color:var(--mail-ink);font-weight:555}
+#mail32 .m40trail small:last-child{margin-left:auto;color:#66768c}
+#mail32 .m40trail .m40important{color:#955508;background:#fff0d5;border-radius:6px;font-size:11.5px;font-weight:525;gap:4px;padding:3px 7px}
+#mail32 .m40important .ico{width:12px;height:12px}
+#mail32 .m32sender{margin:17px 0 20px;line-height:1.6}
+#mail32 .m32sender>div{min-width:0;overflow-wrap:anywhere}
+#mail32 .m40next{margin-top:21px;padding:14px 15px;display:flex;gap:10px;align-items:flex-start;color:#244675;background:#f4f8ff;border:1px solid #dce7fb;border-radius:10px}
+#mail32 .m40next>div{flex:1;min-width:0}
+#mail32 .m40next>.ico{color:#2759b6;width:18px;height:18px}
+#mail32 .m40next p{margin-top:3px;color:#354d71;line-height:1.55}
+#mail32 .m40next small{font-weight:555;gap:4px;color:#2853a3;font-variant-numeric:tabular-nums}
+#mail32 .m40next small .ico{width:14px;height:14px}
+#mail32 .m40excerpts{margin-top:21px;padding:15px 0 0;border-top:1px solid var(--m32border)}
+#mail32 .m40topline{justify-content:space-between}
+#mail32 .m40excerpts>div+div{margin:13px 0;padding:0 0 0 12px;border-left:2px solid #cad9ee}
+#mail32 .m40excerpts p{margin-top:3px;line-height:1.55}
+#mail32 .m40origin{color:var(--m32blue);flex-direction:row-reverse;font-weight:500}
+#mail32 .m40origin:hover{text-decoration:underline}
+#mail32 .m40work{margin-top:16px}
+#mail32 .m32related{border-top:0;margin-top:18px;padding-top:0}
+#mail32 .m32related .m32link{padding:12px;text-align:left;justify-content:flex-start}
+#mail32 .m32related .m32link .ico{box-sizing:border-box}
+#mail32 .m32related .m32link>span{min-width:0;overflow-wrap:anywhere}
+#mail32 .m32related .m32actions button,#mail32 .m40work .lw37panel button{min-height:35px;font-size:13px}
+#mail32 .m32related .m32actions .m32primary,#mail32 .m40work .lw37panel button.lw37main{background:#2757b8;border:1px solid #2757b8;color:white}
+#mail32 .m32related .m32actions .m32primary:hover,#mail32 .m40work .lw37panel button.lw37main:hover{background:#1f489d}
+#mail32 .m40editor{margin-top:18px;border-top:1px solid var(--m32border);padding-top:18px;scroll-margin-bottom:20px}
+#mail32 .m40editor label small{display:block;margin:3px 0 10px}
+#mail32 .m40editor textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid #d5deeb;border-radius:9px;padding:11px;resize:vertical;line-height:1.55;margin-bottom:6px;color:var(--m32ink)}
+#mail32 .m40editor textarea:focus{outline:2px solid #dbe7ff;border-color:#5476b4}
+#mail32 .m40editor .m32actions{margin-top:10px;justify-content:flex-end}
+#mail32 .m32empty{padding:0 12px;text-align:center}
+#mailDigest40{font-size:13px;background:#fff;color:#192941;inset:0;width:min(560px,calc(100vw - 24px));height:max-content;max-height:calc(100dvh - 32px);border:1px solid #dce3ef;border-radius:14px;margin:auto;padding:20px;box-sizing:border-box;animation:none;overflow:auto;box-shadow:0 14px 70px #142f5326}
+#mailDigest40 button,#mailDigest40 header,#mailDigest40 .m40groups{display:flex;align-items:center;gap:8px}
+#mailDigest40 button{background:transparent;color:inherit;border:0;box-shadow:none;border-radius:8px;min-height:30px;padding:5px;font:inherit;text-align:left;cursor:pointer}
+#mailDigest40 .ico{width:16px;height:16px;stroke-width:1.7;flex:none}
+#mailDigest40 header>.ico{width:21px;height:21px;color:#2556b6}
+#mailDigest40 header button{margin-left:auto}
+#mailDigest40 h2{font-size:17px;letter-spacing:-.015em;margin:0}
+#mailDigest40 h3{font-size:13px;font-weight:600;margin:18px 0 4px}
+#mailDigest40 p,#mailDigest40 footer{margin:8px 0;font-size:13px;color:#556880}
+#mailDigest40 footer{border-top:1px solid #e3e8f1;font-size:12px;padding:10px 0 0;margin:7px 0 0;display:flex;align-items:center;gap:5px 12px;justify-content:space-between;flex-wrap:wrap}
+#mailDigest40 footer button{color:#2356ac;gap:5px}
+#mailDigest40 .m40groups{flex-wrap:wrap;margin-top:14px}
+#mailDigest40 .m40groups button{color:var(--mail-ink);background:var(--mail-tint);padding:5px 8px;font-size:12px;gap:6px}
+#mailDigest40 .m40summaryRow{width:100%;padding:10px 7px;gap:12px}
+#mailDigest40 .m40summaryRow>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+#mailDigest40 .m40summaryRow small{display:block;line-height:1.5;font-size:12px;color:#57667a;margin-top:3px}
+#mailDigest40 .m40summaryRow time{color:#935209;font-size:12px}
+#mailDigest40 .m40summaryRow>.ico{color:#7589a6}
+#mailDigest40 button:hover{background:#f1f5fc}
+@container salesdesk (width < 885px){
+ #mail32 .m32tools button:not(.m32back) span{display:none}
+}
+@container salesdesk (max-width:720px){
+ #mail32 .m32item[aria-current]:not(:hover){background:transparent;box-shadow:none}
+ #mail32 .m32body{padding:18px 16px 32px}
+ #mail32 .m32sender{flex-wrap:wrap;align-items:center;gap:7px;margin-block:15px}
+ #mail32 .m32sender>div{flex:1}
+ #mail32 .m40next{flex-wrap:wrap;padding:12px;gap:8px}
+ #mail32 .m40next small{flex-wrap:nowrap}
+ #mail32 .m32search input{font-size:16px}
+ #mail32 .m32related .m32actions button{min-height:39px}
+}

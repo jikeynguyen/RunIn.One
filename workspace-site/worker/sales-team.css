@@ -1,0 +1,162 @@
+/* Employee chat. Keep the same neutral shell and 13 px type as Today and Mail. */
+body[data-role=sales] :is(.thread33,.start33,.compose33,.progress33){font-size:13px;line-height:1.5;letter-spacing:-.008em;color:#26272d;min-width:0}
+body[data-role=sales] .compose33 .aComposer{
+ display:block;min-width:0;padding:12px 13px 10px;background:#fff;border:1px solid #dcdde1;border-radius:16px;
+ box-shadow:0 2px 5px #15162305,0 5px 22px #16172a06
+}
+body[data-role=sales] .compose33 .aComposer:focus-within{border-color:#aebbd0;box-shadow:0 1px 3px #20467c09,0 5px 25px #193f770a}
+body[data-role=sales] #wsAsk{display:block;font:inherit;font-size:13px;padding:3px 4px;line-height:1.6;outline:0;border:0;
+ background:transparent;color:#23242b;resize:none;min-width:0;width:100%;min-height:48px;max-height:174px;box-shadow:none;margin:0}
+body[data-role=sales] #wsAsk::placeholder{color:#70727b}
+.tools33,#chips33,.pickerTitle33,.heading33,.title33,#participants33,.stack33,.from33,.buttons33,.assign33,.status33,.state33,.previous33 summary,.job33 summary{
+ display:flex;align-items:center;gap:8px;min-width:0
+}
+.tools33{gap:4px;margin-top:6px}
+body[data-role=sales] .tools33 .aPick,body[data-role=sales] .tools33 .aAt{
+ order:initial;display:inline-flex;align-items:center;gap:6px;flex:none;padding:6px 9px;min-height:31px;margin:0;
+ border-radius:8px;font-size:13px;background:#f3f3f5;color:#373840;font-weight:510;max-width:none
+}
+body[data-role=sales] .tools33 .aAt{background:transparent;color:#61646e}
+body[data-role=sales] .tools33 .aPick>.ico{width:16px;height:16px}
+body[data-role=sales] .tools33 :is(.aPick,.aAt):hover{background:#e9ebef;color:#20232a}
+.tools33 .mode33{margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#686a73}
+body[data-role=sales] .tools33 .aSend{order:initial;display:inline-flex;align-items:center;justify-content:center;
+ background:#232428;color:white;border-radius:50%;width:33px;height:33px;margin-left:6px;flex:none;padding:0}
+body[data-role=sales] .tools33 .aSend:hover{background:#111}
+#chips33:empty{display:none}
+#chips33{flex-wrap:wrap;gap:6px;margin:0 0 8px;max-height:103px;overflow:auto}
+#chips33 .chip33{padding:4px 7px 4px 5px;border-radius:8px;color:#292a31;background:#f4f4f6;display:inline-flex;font-size:13px;
+ gap:6px;align-items:center;min-width:0;max-width:100%}
+#chips33 .chip33:hover{background:#e8ebf2}
+#chips33 .chip33>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chips33 .chip33 .ico{width:13px;height:13px;color:#606572;flex:none}
+body[data-role=sales] :is(.stack33,.chip33,.word33) .s29face{width:20px;height:20px;gap:3px}
+body[data-role=sales] :is(.stack33,.chip33,.word33) .s29face i{width:2px;height:5px}
+.stack33{gap:0;display:inline-flex;flex:none}
+.stack33>span{display:inline-flex;box-shadow:0 0 0 2px #fff;border-radius:50%}
+.stack33>span+span{margin-left:-4px}
+.stack33 small{font-size:11px;color:#646673;margin:0 3px}
+body[data-role=sales] #aPicker{background:white;padding:0 5px 5px;border:1px solid #e2e3e7;box-shadow:0 10px 40px #1b20301c;border-radius:12px;overscroll-behavior:contain}
+.pickerTitle33{position:sticky;top:0;padding:8px 10px;color:#626571;justify-content:space-between;background:white;border-bottom:1px solid #eeeef0;z-index:1}
+.pickerTitle33 button{padding:4px;color:#245dc0;font-weight:550}
+body[data-role=sales] #aPicker .aOption{display:flex;align-items:center;text-align:left;gap:10px;font-size:13px;border-radius:8px;color:#202226}
+body[data-role=sales] #aPicker .aOption[aria-pressed=true]{background:#f1f5fc}
+#aPicker .aOption[aria-pressed=true]>.ico{color:#2560ba}
+#aPicker .aOption b{font-weight:560}
+#aPicker .aOption small{color:#686b76}
+body[data-role=sales] #aPicker .aOption:is(:hover,:focus-visible){background:#e9effb}
+body[data-role=sales] .start33{min-height:calc(100dvh - 174px)}
+body[data-role=sales] .heading33{justify-content:space-between;gap:12px;min-height:38px}
+.heading33>b{font-size:14px;font-weight:570}
+#participants33{color:#696c76;font-size:12px;flex:none}
+#participants33:empty{display:none}
+.intro33{margin:auto;width:min(720px,100%);padding:30px 0 44px}
+body[data-role=sales] .intro33 h1{font-size:23px;font-weight:620;letter-spacing:-.03em;line-height:1.4;margin:0}
+body[data-role=sales] .intro33>p{color:#686974;margin:7px 0 22px}
+body[data-role=sales] .intro33 .aQuick{gap:2px 9px}
+body[data-role=sales] .intro33 .aQuick button{color:#575964}
+.samples33{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:22px 0 0}
+body[data-role=sales] .samples33 button{display:flex;align-items:flex-start;flex-direction:column;gap:10px;min-width:0;position:relative;
+ padding:15px 16px 16px;border:1px solid #e5e6e9;border-radius:12px;text-align:left;color:#212228;white-space:normal;line-height:1.5}
+.samples33 b{font-weight:580;font-size:13px;display:block}
+.samples33 small{display:block;color:#696a74;font-size:12px;margin-top:3px}
+.samples33 button>.ico:first-child{width:20px;height:20px;color:#646b7c}
+.samples33 button>.ico:last-child{position:absolute;right:14px;top:15px;width:15px;height:15px;color:#686b77}
+body[data-role=sales] .samples33 button:hover{border-color:#c4cfdf;background:#fafbfe}
+body[data-role=sales][data-wview=thread] #page{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+body[data-role=sales][data-wview=thread] #page>.top{flex:none}
+body[data-role=sales][data-page=work][data-wview=thread] #desk{padding-block:0;min-height:0;flex:1;width:100%}
+body[data-role=sales][data-wview=thread] #desk>footer{display:none}
+body[data-role=sales][data-wview=thread] #deskContent,body[data-role=sales][data-wview=thread] .salesSingle{height:100%;min-width:0;display:block}
+.thread33{display:flex;flex-direction:column;height:100%;min-height:0}
+.thread33 .heading33{padding:14px 0;border-bottom:1px solid #e7e8ec;flex:none}
+.thread33 .title33{align-items:flex-start;flex-direction:column;gap:6px}
+body[data-role=sales] .thread33 .title33 h1{font-size:16px;line-height:1.35;letter-spacing:-.018em;max-width:100%;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#feed33{flex:1;overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;padding:16px 3px}
+.dock33{flex:none;padding-bottom:16px}
+body[data-role=sales] :is(.again33,.back33,.word33){display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:6px 9px;font-size:13px;color:#40454f;border-radius:8px}
+body[data-role=sales] .back33{width:fit-content;border:1px solid #e3e3e7;background:white}
+body[data-role=sales] .again33{font-size:12px;margin:2px 0 6px}
+body[data-role=sales] .word33{border:1px solid #e3e3e7}
+body[data-role=sales] :is(.again33,.back33,.word33):hover{background:#f2f3f5}
+body[data-role=sales] .mini33{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;font-size:12px;
+ color:#494d59;font-weight:500;min-height:30px;padding:5px 8px;border-radius:7px}
+body[data-role=sales] .mini33 .ico{width:14px;height:14px}
+body[data-role=sales] .mini33:hover{background:#eeeef2;color:#1d2028}
+body[data-role=sales] .heading33>.mini33{background:#f4f4f6;font-size:13px;padding-inline:11px}
+.previous33{border-bottom:1px solid #eeeef1;color:#555862}
+.previous33 summary,.job33 summary{cursor:pointer;list-style:none}
+.previous33 summary::-webkit-details-marker,.job33 summary::-webkit-details-marker{display:none}
+.previous33 summary{padding:10px 4px;gap:10px}
+.previous33 summary>span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.previous33 summary>small{font-size:12px;color:#646673}
+.previous33>div{padding:4px 12px 14px;line-height:1.65;white-space:pre-line;overflow-wrap:anywhere}
+.previous33>div p{margin:4px 0}
+.time33{font-size:12px;color:#676977;text-align:right;margin:8px 0}
+body[data-role=sales] .turn33 .salesQuestion{background:#f2f2f4;color:#24252a;white-space:pre-line;line-height:1.6}
+.from33{margin:23px 0 12px}
+.from33 small,.time33{color:#6a6d78;font-weight:400;font-size:12px}
+.progress33{border:1px solid #e3e4e8;border-radius:12px;padding:0 14px;margin-bottom:15px}
+.status33{min-height:43px;gap:2px}
+.status33 strong{font-weight:560;margin-right:auto}
+.job33{border-top:1px solid #eeeef1}
+.job33 summary{gap:10px;padding:12px 0;line-height:1.44}
+.job33 summary>.ico,.previous33 summary>.ico{width:15px;height:15px;color:#6d707a;margin-inline:2px;flex:none}
+.job33[open]>summary>.ico,.previous33[open]>summary>.ico{transform:rotate(180deg)}
+.job33 .name33{min-width:0;flex:1}
+.job33 .name33 b{display:block;font-weight:580}
+.job33 .name33>span{display:block;color:#616570;font-size:12px;margin-top:1px;overflow-wrap:anywhere}
+.state33{font-size:12px;white-space:nowrap;color:#60646d;gap:6px}
+.state33 i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.job33.running .state33{color:#235bc6}
+.job33.paused .state33,.job33.blocked .state33{color:#a75a05}
+.job33.done .state33{color:#187658}
+.extra33{padding:0 0 14px 38px;overflow-wrap:anywhere}
+.extra33>p{margin:0 0 7px;line-height:1.6}
+.extra33>small{color:#686b77;font-size:12px;display:flex;align-items:center;gap:6px}
+.extra33>small .ico{width:14px;height:14px}
+.extra33 .needs33{font-size:12px;color:#676a76}
+.buttons33{flex-wrap:wrap;gap:4px;margin-top:9px}
+.assign33{gap:2px}
+.assign33 select{max-width:185px;font:inherit;font-size:12px;color:#343740;background:white;padding:5px;border-radius:7px;border:1px solid #d9dbe0}
+body[data-role=sales] .turn33 .aAnswer{border:0;padding:4px 0;background:white;font-size:13px;color:#292b31}
+body[data-role=sales] .turn33 .aAnswer h2{font-size:15px;font-weight:610}
+body[data-role=sales] .turn33 .aAnswer p{margin:5px 0}
+@media(min-width:1001px){
+ body[data-role=sales][data-page=work][data-wview=thread] #page>.top{display:none}
+}
+@container salesdesk (max-width:590px){
+ .samples33{grid-template-columns:1fr}
+ .intro33{padding-top:10px}
+ body[data-role=sales] .intro33 h1{font-size:20px}
+ body[data-role=sales] .mini33{padding-inline:5px}
+ .progress33{padding-inline:9px}
+ .extra33{padding-left:0}
+ .job33 summary{gap:7px}
+ .thread33 .heading33{gap:6px}
+ .dock33{padding-bottom:9px}
+ .status33 strong{font-size:12px}
+ body[data-role=sales] .status33 .mini33 .ico{display:none}
+}
+@media(max-width:640px){
+ body[data-role=sales] #wsAsk{font-size:16px;max-height:115px}
+ body[data-role=sales] #wsAsk::placeholder{font-size:13px}
+ body[data-role=sales] .tools33 .aSend{height:37px;width:37px}
+ .tools33 .mode33{font-size:11px}
+}
+@media(max-height:570px){
+ .thread33 .heading33{padding-block:6px}
+ .dock33 .again33{display:none}
+ .dock33 #wsAsk{max-height:72px}
+ .dock33 #chips33{max-height:40px}
+}
+
+@media(min-width:1001px){
+ body[data-role=sales][data-page=work][data-wview=compose] #page>.top{display:none}
+ body[data-role=sales][data-page=work][data-wview=compose] #desk{padding-top:12px}
+ body[data-role=sales] .start33{min-height:calc(100dvh - 114px)}
+}
+@container salesdesk (max-width:490px){
+ #deskContent .start33 .tools33 .mode33{display:none}
+ .start33 .tools33 .aSend{margin-left:auto}
+}

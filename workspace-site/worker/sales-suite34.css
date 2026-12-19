@@ -1,0 +1,205 @@
+/* One employee navigation tree for every workspace surface. */
+body[data-role=sales]{--suite-line:#e2e3e7;--suite-muted:#646872;--suite-ink:#22242a;--suite-accent:#215ab1;--assist-width:348px}
+/* Use the shared RunIn.One palette on every employee route, including the folded rail. */
+body[data-role=sales][data-page] #side.rail9{
+ --sidebar:inherit;--rule:inherit;--nav-color:#273956;--nav-muted:#506481;
+ background:var(--sidebar);border-color:var(--rule);color:var(--ink23)
+}
+body[data-role=sales][data-page] #side.rail9 #r9new{
+ background:var(--accent23);color:#fff;border-color:transparent;box-shadow:0 1px 2px #142b5024;
+ min-height:38px;padding-inline:10px;gap:9px;border-radius:8px;font-size:13px;font-weight:600
+}
+body[data-role=sales][data-page] #side.rail9 #r9new .ico{color:inherit;width:17px;height:17px;stroke-width:1.9;flex:none}
+body[data-role=sales][data-page] #side.rail9 #r9new kbd{color:#e3edff;font-weight:500}
+body[data-role=sales][data-page] #side.rail9 #r9new:is(.active,.isOn){background:#1c48aa}
+body[data-role=sales][data-page] #side.rail9 #r9new:hover{background:#183f9a}
+body[data-role=sales][data-page] #side.rail9 #r9new:active{background:#153683;box-shadow:none}
+body[data-role=sales][data-page] #side.rail9 #r9new:focus-visible{outline:2px solid #17499f;outline-offset:2px}
+body[data-role=sales][data-page].fold #side.rail9 #r9new{justify-content:center;padding:0;gap:0;min-height:36px}
+@media(max-width:1000px){
+ body[data-role=sales][data-page] #side.rail9 #r9new{min-height:44px}
+}
+body[data-role=sales][data-page] #side.rail9 #menu .r9link:not(.active):hover,
+body[data-role=sales] #side.rail9 #pinned31 .pinLink31:hover{background:var(--hover);color:var(--ink23)}
+body[data-role=sales][data-page] #side.rail9 #menu .r9link.active,
+body[data-role=sales][data-page] #side.rail9 #menu .r9link.active:hover,
+body[data-role=sales] #side.rail9 #pinned31 .pinLink31.selected{
+ background:#dfebff;color:#17499f;box-shadow:inset 3px 0 #2a62ce
+}
+body[data-role=sales][data-page] #side.rail9 #menu .r9link.active>.ico:is(:first-child,:last-child){color:var(--accent23)}
+body[data-role=sales][data-page] #side.rail9 #menu .r9link[data-do=agents] .count{background:#e0eafe;color:#234f9b}
+body[data-role=sales] #side.rail9 #menu{scrollbar-width:thin;scrollbar-color:#d8d9de transparent;scroll-padding:9px}
+body[data-role=sales] #side.rail9 #menu .block34{margin:0;padding:0;border:none}
+body[data-role=sales] #side.rail9 #menu .block34+.block34{margin-top:9px}
+body[data-role=sales] #side.rail9 #menu :is(.navHeading34,:where(#pinned31)>summary){
+ display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;
+ min-height:29px;border-radius:7px;color:var(--quiet);font-size:12px;letter-spacing:-.005em;font-weight:540;
+ padding:5px 9px;line-height:1.45;text-align:left;background:transparent;box-shadow:none
+}
+body[data-role=sales] #side.rail9 #menu .navHeading34 .ico{height:14px;width:14px;stroke-width:1.7}
+body[data-role=sales] #side.rail9 #menu .navHeading34[aria-expanded=false] .ico{transform:rotate(-90deg)}
+body[data-role=sales]:not(.fold) #side.rail9 .navHeading34[aria-expanded=false]+.navItems34{display:none}
+body[data-role=sales] #side.rail9 #menu :is(.navHeading34,:where(#pinned31)>summary):hover{color:var(--ink23);background:var(--hover)}
+body[data-role=sales] #side.rail9 #menu .navItems34>.r9link{width:100%;font-size:13px;font-weight:450;min-height:32px;line-height:1.4;margin:0;padding-block:6px}
+body[data-role=sales] #side.rail9 #menu .navItems34>.r9link.active{font-weight:560}
+body[data-role=sales] #side.rail9 #menu .navItems34>.r9link .ico{stroke-width:1.65}
+body[data-role=sales] #side.rail9 #menu #pinned31{border:0;margin:9px 0 0;padding:0}
+body[data-role=sales] #side.rail9 .r9foot{padding-top:6px;display:flex;flex-direction:column;gap:4px}
+body[data-role=sales] #side.rail9 .dock34{display:flex;align-items:center;gap:6px;width:100%}
+body[data-role=sales] #side.rail9 .dock34 button{display:inline-flex;justify-content:center;align-items:center;gap:9px;height:32px;min-width:32px;padding:5px 8px;color:#515560;font-weight:480;font-size:13px;border-radius:7px}
+body[data-role=sales] #side.rail9 .dock34 button:first-child{justify-content:flex-start;flex:1}
+body[data-role=sales] #side.rail9 .dock34 .ico,#user34>.ico{height:16px;width:16px;stroke-width:1.7}
+body[data-role=sales] #side.rail9 .dock34 button:is(.active,:hover,[aria-expanded=true]),body[data-role=sales] #side.rail9 #user34:hover{background:var(--focus23);color:#17499f}
+body[data-role=sales] #side.rail9 #user34{width:100%;text-align:left;gap:9px;color:var(--suite-ink);padding:6px 8px}
+#user34 span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}
+#user34>.ico{flex:none;color:var(--suite-muted)}
+body[data-role=sales].fold #side.rail9 #menu .block34+.block34{border-top:1px solid #dfdfe4;padding-top:5px;margin-top:5px}
+body[data-role=sales].fold #side.rail9 #menu .navHeading34,body[data-role=sales].fold #side.rail9 :is(.dock34 span,#user34>.ico){display:none}
+body[data-role=sales].fold #side.rail9 .dock34{flex-direction:column;gap:1px}
+body[data-role=sales].fold #side.rail9 #user34,body[data-role=sales].fold #side.rail9 .dock34 button{flex:none;padding-inline:0;justify-content:center}
+body[data-role=sales][data-wview=suite] #desk{max-width:1600px;padding:22px clamp(22px,2vw,40px)}
+body[data-role=sales][data-wview=suite] #desk>footer{display:none}
+@media(min-width:1001px){
+ body[data-role=sales][data-page=work][data-wview=suite] #page>.top{display:none}
+}
+@media(max-width:1000px){
+ body[data-role=sales][data-wview=suite] #desk{padding:16px 14px}
+ body[data-role=sales] #side.rail9 #menu .navItems34>.r9link{min-height:38px}
+}
+.suite34{font-size:13px;line-height:1.48;color:var(--suite-ink);min-width:0}
+#assist34[hidden],#account34:not([open]){display:none!important}
+:is(#assist34,#account34,#settings34,#apps34,.reuse34){font-size:13px;line-height:1.5;letter-spacing:-.006em;color:var(--suite-ink)}
+:is(#assist34,#account34,#settings34,#apps34,.reuse34) :is(button,input,textarea){font:inherit;color:inherit;letter-spacing:inherit;min-width:0}
+:is(#assist34,#account34,#settings34,#apps34,.reuse34) button{border:0;box-shadow:none;display:inline-flex;align-items:center;gap:8px;min-height:32px;border-radius:8px;background:transparent;padding:6px 9px;text-align:left;cursor:pointer}
+:is(#assist34,#account34,#settings34,#apps34,.reuse34) button:hover{background:#eff0f3}
+:is(#assist34,#account34,.suite34,.reuse34,#side.rail9) button:focus-visible{outline:2px solid #618bd7;outline-offset:1px}
+:is(#assist34,#account34,#settings34,#apps34,.reuse34) .ico{width:16px;height:16px;stroke-width:1.7;flex:none}
+:is(#assist34,#settings34,#apps34) :is(h1,h2,p){margin:0;color:inherit}
+:is(#assist34,#settings34,#apps34) p{color:var(--suite-muted)}
+:is(#assist34,#account34,#settings34,#apps34) small{display:block;font-size:12px;color:var(--suite-muted);line-height:1.55}
+:is(#assist34,#settings34,#apps34) h2{font-size:14px;letter-spacing:-.012em;font-weight:610}
+:is(#assist34,#settings34,#apps34) button.soft34{border:1px solid #dedfe4;background:#fafafa;font-weight:510;padding:6px 11px;justify-content:center;box-shadow:0 1px 2px #14162708}
+:is(#assist34,#settings34,#apps34) button.soft34:hover{background:#f1f2f4}
+#account34{position:fixed;inset:0;width:min(342px,calc(100vw - 28px));max-height:90dvh;border:1px solid #dedfe4;background:white;padding:0;margin:auto;border-radius:15px;box-shadow:0 14px 55px #10111e27}
+#account34::backdrop{background:#13162238}
+.modalHead34,.assistHead34,.bar34,.helpDock34>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#account34 .modalHead34{padding:16px 15px 14px 20px}
+#account34 .modalHead34 b{font-size:15px;font-weight:600}
+#account34 .modalGroup34{padding:9px;border-top:1px solid var(--suite-line)}
+#account34 .modalGroup34 small{padding:4px 10px 7px}
+#account34 .modalGroup34 button{width:100%;justify-content:flex-start;min-height:36px;gap:10px}
+#account34 .choice34 span{flex:1}
+#account34 button.selected34{background:#eaf1ff;color:#214f9d;font-weight:540}
+#assist34{position:fixed;inset:0 0 0 auto;width:min(100%,var(--assist-width));display:flex;flex-direction:column;z-index:28;background:#fff;border-left:1px solid #dcdee4;box-shadow:-6px 0 26px #2024340c}
+#assist34 .assistHead34{padding:11px 13px 11px 19px;border-bottom:1px solid var(--suite-line)}
+#assist34 .assistHead34 b{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px}
+#assist34 .assistHead34 b .ico{width:19px;height:19px;color:#315ea9}
+#assist34 .helpMain34{flex:1;overflow:auto;padding:22px 18px}
+#assist34 h2{margin:3px 0 7px;font-size:16px}
+#assist34 p{margin-bottom:19px}
+#assist34 .helpLine34{width:100%;padding:10px 4px;border-radius:0;justify-content:start;border-bottom:1px solid #ececf0}
+#assist34 .helpLine34 .ico{color:#5e687a}
+#assist34 .helpLine34 .ico:last-child{margin-left:auto;width:14px;height:14px}
+#assist34 .soft34{margin-top:18px}
+#assist34 .helpDock34{border:1px solid #dcdde3;box-shadow:0 2px 10px #1719240a;margin:12px 14px max(16px,env(safe-area-inset-bottom));padding:10px;border-radius:15px}
+#assist34 .helpDock34:focus-within{border-color:#96a9cb}
+#assist34 .helpDock34 textarea{resize:none;border:0;box-shadow:none;outline:none;width:100%;display:block;padding:2px 3px}
+#assist34 .helpDock34>div{font-size:12px;color:var(--suite-muted);padding-left:4px}
+#assist34 .helpDock34 button{background:#25262b;color:white;padding:0;width:32px;height:32px;border-radius:100%;justify-content:center}
+body[data-role=sales] #salesNotice{z-index:35}
+@media(min-width:1320px){
+ body[data-role=sales].assist34:not(.s29panel):not([data-wview=studio]) #page{margin-right:var(--assist-width)}
+}
+@media(max-width:1319px){#assist34{box-shadow:-8px 0 34px #1b23351a}}
+@media(max-width:600px){#assist34 .helpDock34 textarea{font-size:16px}}
+body[data-role=sales] .reuse34{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 14px}
+body[data-role=sales] .reuse34 button{border:1px solid #e1e3e7;font-size:12px;font-weight:480;color:#474d59;padding:5px 9px}
+body[data-role=sales] .reuse34 button .ico{width:14px;height:14px}
+
+
+/* Application directory and personal shortcuts */
+:is(#apps34,#settings34) h1{font-size:20px;line-height:1.35;font-weight:640;letter-spacing:-.025em}
+:is(#apps34,#settings34) .bar34{flex-wrap:wrap;margin-bottom:23px}
+:is(#apps34,#settings34) .pin34{width:30px;min-height:30px;padding:0;justify-content:center;color:#6f7480;flex:none}
+:is(#apps34,#settings34) .pin34 .ico{width:15px;height:15px}
+:is(#apps34,#settings34) .pin34.pinned34{color:var(--suite-accent);background:#ebf2ff}
+:is(#apps34,#settings34) .pin34:hover{color:#1f4e9a;background:#edf1f8}
+#apps34 .find34{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;align-items:center;border-bottom:1px solid var(--suite-line);margin-bottom:20px;padding-bottom:13px}
+#apps34 .find34 label{display:flex;align-items:center;gap:8px;min-height:34px;width:min(256px,100%);color:var(--suite-muted);padding:6px 10px;border-radius:8px;border:1px solid #dedfe3}
+#apps34 .find34 label:focus-within{border-color:#789bd4}
+#apps34 .find34 input{width:100%;padding:0;box-shadow:none;border:none;outline:0;color:#24252a;background:none}
+#apps34 .find34>div{display:flex;gap:2px;align-items:center;order:-1;max-width:100%;overflow:auto;scrollbar-width:none}
+#apps34 .find34 button{flex:none;font-weight:500;color:#656772}
+#apps34 button.chosen34{background:#efeff2;color:#202126;font-weight:570}
+#appCards34{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#appCards34 article{display:flex;flex-direction:column;border:1px solid #e0e1e5;border-radius:13px;box-shadow:0 2px 4px #1a1c2806;background:white;position:relative}
+#appCards34 article:hover{box-shadow:0 3px 11px #13162709;border-color:#c9ccd3}
+#appCards34 article>div{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 0 18px}
+#appCards34 .pin34{position:relative;z-index:1}
+#appCards34 .appMark34{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px}
+#appCards34 .appMark34 .ico{height:20px;width:20px}
+#appCards34 .blue{background:#e9f0ff;color:#305bac}
+#appCards34 .green{background:#e2f4ed;color:#1e765f}
+#appCards34 .amber{background:#fff2da;color:#976311}
+#appCards34 .purple{background:#f0edff;color:#6451aa}
+#apps34 .appLaunch34{display:flex;flex-direction:column;justify-content:start;align-items:start;gap:5px;padding:13px 18px 15px;flex:1;background:none;position:static}
+#apps34 .appLaunch34:after{content:"";position:absolute;inset:0}
+#apps34 .appLaunch34 b{font-size:14px;font-weight:600;letter-spacing:-.01em}
+#apps34 .appLaunch34 span{flex:1;color:var(--suite-muted)}
+#apps34 .appLaunch34 small{margin-top:15px;width:100%;display:flex;justify-content:space-between;align-items:center}
+#apps34 .appLaunch34 small .ico{height:15px;width:15px}
+#apps34 .auto34,#settings34 .person34{display:flex;align-items:center;gap:14px;border:1px solid var(--suite-line);background:#fafafc;border-radius:12px;padding:17px 18px;margin-top:22px}
+#apps34 .auto34>.ico{height:21px;width:21px;margin-inline:3px;color:#586175}
+#apps34 .auto34 b,#settings34 .person34 b{font-weight:590}
+#apps34 .auto34 p{margin-top:2px}
+#apps34 .auto34 button,#settings34 .person34 button{margin-left:auto;flex:none}
+#apps34 .empty34{grid-column:1/-1;text-align:center;padding:65px 0;color:var(--suite-muted)}
+#apps34 .empty34 button{color:#2053a1}
+#settings34{max-width:980px;margin:0 auto}
+#settings34 h2{margin:25px 0 4px}
+#settings34 .person34{background:white}
+#settings34 .person34 i{border-radius:100%;font-style:normal;font-weight:570;font-size:13px;width:36px;height:36px;background:#dbf2ef;color:#1f655b;display:grid;place-items:center}
+#settings34 .prefBox34,#settings34 .prefGrid34{display:grid;grid-template-columns:minmax(0,1fr);gap:0 30px;margin-top:10px;border-block:1px solid var(--suite-line)}
+#settings34 .prefGrid34{grid-template-columns:repeat(2,minmax(0,1fr))}
+#settings34 .prefBox34 p{padding-block:14px}
+#settings34 .prefRow34{min-height:45px;display:flex;align-items:center;gap:6px;border-bottom:1px solid #eff0f2;padding:6px 3px}
+#settings34 .prefRow34>.ico{color:var(--suite-muted)}
+#settings34 .prefRow34>span:not(.s29face){margin:0 auto 0 4px;font-weight:480}
+#settings34 .prefRow34 .s29face{width:22px;height:22px}
+#settings34 .prefRow34 .s29face i{height:5px;width:2px}
+@container salesdesk (max-width:850px){
+ #appCards34{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #apps34 .find34{flex-direction:column;align-items:start;gap:10px;padding-bottom:4px}
+ #apps34 .find34 label{width:100%}
+ #apps34 .find34>div{order:0}
+}
+@container salesdesk (max-width:600px){
+ #settings34 .prefGrid34{grid-template-columns:minmax(0,1fr)}
+ #settings34 .person34,#apps34 .auto34{flex-wrap:wrap;gap:10px;padding:13px}
+ #apps34 .auto34>.ico{display:none}
+ #settings34 .person34 button,#apps34 .auto34 button{margin-left:0}
+ #apps34 .find34 input{font-size:16px}
+ #apps34 .find34 input::placeholder{font-size:13px}
+ :is(#settings34,#apps34) .bar34{margin-bottom:16px}
+}
+@container salesdesk (max-width:470px){
+ #appCards34{grid-template-columns:minmax(0,1fr);gap:10px}
+ #appCards34 article>div{padding:12px 12px 0}
+ #apps34 .appLaunch34{padding:8px 13px 12px}
+ #apps34 .appLaunch34 small{margin-top:3px}
+ #apps34 .appMark34{width:30px;height:30px}
+}
+
+
+/* Always keep Today, chat, inbox and apps within reach while browsing tools. */
+@media(min-height:501px){
+ body[data-role=sales][data-page] #side.rail9 #menu{display:flex;flex-direction:column;min-height:0;overflow:hidden;gap:0}
+ body[data-role=sales][data-page] #side.rail9 #menu>.block34{flex:none;padding-bottom:5px}
+ #navScroll34{flex:auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#d3d4da transparent;padding-top:4px;border-top:1px solid #e3e4e8}
+}
+@media(min-height:501px) and (max-height:615px){
+ body[data-role=sales][data-page] #side.rail9 #menu{overflow-y:auto}
+ #navScroll34{overflow:visible;flex:none}
+}
+@media(max-width:1000px){#flow34 .flWork{height:max(540px,calc(100dvh - 146px))}}
+@container flstudio (max-width:660px){#flow34 .flWork{height:auto}}

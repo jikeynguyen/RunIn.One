@@ -1,0 +1,116 @@
+#watch45{max-width:1350px;margin:0 auto;min-width:0;line-height:1.52;color:#1c2d48;font-size:13px;letter-spacing:-.006em;--wa-border:#dfe5ef;--wa-muted:#60718b;--wa-blue:#1e57ad}
+#watch45 :is(h1,h2,h3,p,ul,dl,dd){margin:0;padding:0;color:inherit;overflow-wrap:anywhere}
+#watch45 h1{font-size:21px;letter-spacing:-.024em;font-weight:640}
+#watch45 h2{font-size:18px;letter-spacing:-.02em;line-height:1.38;font-weight:640;margin-top:6px}
+#watch45 h3{font-size:13px;font-weight:620}
+#watch45 small{color:var(--wa-muted);font-size:12px;font-weight:450}
+#watch45 .ico{width:16px;height:16px;stroke-width:1.7;flex:none}
+#watch45 :is(header,header small,button,.waFilters,.waKinds,.waSearch,.waSources,.waTop,.waLine,.waHead,.waMeta,.waMeta span,.waTabs,.waVersions,.waAlert,.waActions,.waEffect h3){display:flex;align-items:center;gap:8px}
+#watch45 :is(header,.waFilters,.waTop,.waHead){justify-content:space-between}
+#watch45 :is(header,.waFilters,.waSources,.waMeta,.waHead,.waActions){flex-wrap:wrap}
+#watch45 header{margin-bottom:16px}
+#watch45 :is(button,select,input){border:1px solid var(--wa-border);background:#fff;box-shadow:none;color:inherit;letter-spacing:inherit;min-width:0;min-height:34px;font:inherit;border-radius:8px;padding:6px 11px;max-width:100%}
+#watch45 :is(button,select){cursor:pointer}
+#watch45 button{font-weight:520;text-align:left;line-height:1.4}
+#watch45 button:hover{background:#f6f8fd;border-color:#bacbe7}
+#watch45 :is(select,input):focus-visible{outline:2px solid #6198e5;outline-offset:1px}
+#watch45 .waKinds{border-radius:10px;background:#eff2f7;padding:3px;gap:2px;max-width:100%;overflow:auto;scrollbar-width:thin}
+#watch45 .waKinds button{white-space:nowrap;background:transparent;color:#52637a;border:none;min-height:31px;padding:5px 10px;border-radius:7px}
+#watch45 .waKinds button[aria-pressed=true]{background:#fff;color:var(--wa-blue);box-shadow:0 1px 4px #2335501c;font-weight:610}
+#watch45 .waKinds button:hover{color:var(--wa-blue)}
+#watch45 .waKinds span{background:#e3e8f1;min-width:19px;text-align:center;padding:0 5px;line-height:19px;border-radius:6px;font-size:12px}
+#watch45 .waKinds [aria-pressed=true] span{background:#e9f1ff}
+#watch45 .waSearch{background:white;border:1px solid var(--wa-border);border-radius:8px;padding:0 11px;color:var(--wa-muted);flex:1 1 220px;max-width:365px}
+#watch45 .waSearch:focus-within{border-color:#6899ed}
+#watch45 .waSearch input{outline:none;width:100%;border:none;padding:0;color:#203250}
+#watch45 .waSources{margin:10px 0 16px}
+#watch45 .waSources select{flex:0 1 auto;color:#425370;padding:5px 8px;max-width:24%}
+#watch45 button:is(.waJump,.waClear,.waBack){border:none;min-height:28px;background:transparent;color:var(--wa-blue);padding:3px 5px;gap:5px}
+#watch45 button.waClear{color:var(--wa-muted)}
+#watch45 button:is(.waJump,.waClear,.waBack):hover{background:#ecf3ff;color:#184ba6}
+#watch45 .waSplit{display:grid;grid-template-columns:minmax(275px,32%) minmax(0,1fr);align-items:start;gap:18px}
+#watch45 .waList{display:grid;gap:8px;align-content:start;padding:3px;margin:-3px;max-height:calc(100dvh - 195px);min-height:160px;overflow:auto;scrollbar-width:thin}
+#watch45 button.waItem{width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;border-radius:11px;padding:13px 14px 14px;text-align:left;line-height:1.48;overflow-wrap:anywhere}
+#watch45 button.waItem[aria-current]{background:#f3f7ff;border-color:#9cb9ed;box-shadow:inset 3px 0 #366fcb}
+#watch45 .waItem b{font-size:14px;font-weight:610;margin-top:3px}
+#watch45 .waItem small{margin-left:auto;font-variant-numeric:tabular-nums}
+#watch45 .waDot{flex:none;width:7px;height:7px;border-radius:50%;background:#2d69ce}
+#watch45 .waLine{font-size:12px;color:var(--wa-muted);gap:6px;font-weight:450}
+#watch45 .waLine>.ico{width:14px;height:14px}
+#watch45 .waBell{margin-left:auto;display:flex;color:var(--wa-blue)}
+#watch45 .waBadge{display:inline-flex;padding:3px 8px;font-size:12px;font-weight:540;line-height:1.45;border-radius:7px}
+#watch45 .ok{color:#126b58;background:#dcf4eb}
+#watch45 .soon{color:#5f43a5;background:#eee9fd}
+#watch45 .warn{color:#88510e;background:#fff0d5}
+#watch45 :is(.waDetail,.waEmpty){border:1px solid var(--wa-border);background:white;border-radius:13px;padding:19px clamp(16px,1.6vw,26px);min-width:0;box-shadow:0 1px 4px #10234505}
+#watch45 button.waBack{display:none}
+#watch45 .waHead{gap:12px;align-items:flex-start}
+#watch45 .waHead>div{min-width:0;flex:1 0 min(230px,100%)}
+#watch45 button.waOn{background:#f5f8ff;color:var(--wa-blue);border-color:#d3e2fa}
+#watch45 .waHead .waLine{flex-wrap:wrap;gap:9px}
+#watch45 .waMeta{margin:8px 0 10px;color:#5e708b;gap:6px 15px;font-size:12px}
+#watch45 .waMeta span{gap:6px}
+#watch45 .waMeta .ico{width:15px;height:15px}
+#watch45 .waMeta button{margin-left:auto}
+#watch45 .waAlert{background:#fff7e9;color:#774510;align-items:flex-start;padding:11px 13px;border-radius:8px;font-size:12px;gap:10px;margin:10px 0}
+#watch45 .waAlert>.ico{margin-top:2px}
+#watch45 .waAlert b{font-weight:610;font-size:13px}
+#watch45 .waAlert p{margin-top:3px}
+#watch45 .waTabs{border-bottom:1px solid var(--wa-border);gap:18px}
+#watch45 .waTabs button{border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:#55647c;padding:8px 3px}
+#watch45 .waTabs button[aria-pressed=true]{color:var(--wa-blue);border-color:#2e68c6;font-weight:620}
+#watch45 .waVersions{font-size:12px;color:var(--wa-muted);margin:14px 0 6px}
+#watch45 .waVersions b{color:var(--wa-blue);font-weight:620}
+#watch45 .waVersions small{margin-left:auto}
+#watch45 .waChange{margin:11px 0 16px}
+#watch45 .waChange .waTop{flex-wrap:wrap;margin-bottom:7px}
+#watch45 .waChange .waJump{font-size:12px;min-height:24px}
+#watch45 .waPair{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#watch45 .waPair>div{background:#f3f5f9;padding:11px 13px;border-radius:8px;min-width:0;color:#485770}
+#watch45 .waPair>div+div{background:#eaf7f2;color:#164e44}
+#watch45 .waPair>div+div small{color:#196d5c}
+#watch45 .waPair small{font-weight:560}
+#watch45 .waPair p{line-height:1.65;white-space:pre-line;margin-top:4px}
+#watch45 .waEffect h3{margin:18px 0 6px}
+#watch45 .waEffect h3 .ico{color:var(--wa-blue)}
+#watch45 .waEffect :is(p,ul){margin-left:24px;color:#465973;line-height:1.65}
+#watch45 .waEffect ul{padding-left:17px}
+#watch45 .waEffect li+li{margin-top:6px}
+#watch45 dl{margin:12px 0}
+#watch45 dl>div{display:grid;grid-template-columns:minmax(125px,30%) 1fr;gap:12px;padding:5px 0}
+#watch45 dt{color:var(--wa-muted)}
+#watch45 .waRefs h3{margin-bottom:5px}
+#watch45 .waActions{border-top:1px solid var(--wa-border);padding-top:14px;margin-top:16px}
+#watch45 .waActions .waJump{margin-left:auto;font-size:12px}
+#watch45 button.waPrimary{color:white;background:var(--accent23,#255bc0);border-color:transparent}
+#watch45 button.waPrimary:hover{background:#184ca8}
+#watch45 .waEmpty{display:flex;min-height:225px;align-items:center;justify-content:center;gap:14px;flex-direction:column;color:#526784}
+#watch45 .waEmpty>.ico{width:29px;height:29px}
+#watch45 .waInfo{padding:18px 0;color:var(--wa-muted)}
+@media(max-width:1180px){
+ #watch45 .waSources select{max-width:31%}
+ #watch45 .waMeta button{margin-left:0}
+ #watch45 .waActions .waJump{margin-left:0}
+}
+@media(max-width:840px){
+ #watch45 .waSplit{display:block}
+ #watch45 .waList{max-height:none}
+ #watch45 .waSelected .waList,#watch45 .waSplit:not(.waSelected) .waDetail{display:none}
+ #watch45 button.waBack{display:flex;margin-bottom:10px}
+ #watch45 .waItem[aria-current]{background:white!important;box-shadow:none!important;border-color:var(--wa-border)!important}
+ #watch45 .waSources select{flex:1 1 calc(50% - 6px);max-width:calc(50% - 4px)}
+ #watch45 .waSearch{max-width:none}
+ #watch45:has(.waSelected) :is(.waFilters,.waSources){display:none}
+ #watch45 .waDetail{padding:14px}
+}
+@media(max-width:520px){
+ #watch45 .waKinds{display:grid;grid-template-columns:1fr 1fr;width:100%}
+ #watch45 .waKinds button{justify-content:space-between;padding:6px 8px}
+ #watch45 .waPair{grid-template-columns:minmax(0,1fr)}
+ #watch45 .waHead>div{flex-basis:100%}
+ #watch45 .waTabs{gap:13px}
+ #watch45 .waSearch input,#watch45 .waSources select{font-size:16px}
+ #watch45 .waSources{gap:7px}
+ #watch45 .waActions button{min-height:39px;justify-content:center;flex:1 1 100%}
+ #watch45 dl>div{grid-template-columns:1fr;gap:1px}
+}

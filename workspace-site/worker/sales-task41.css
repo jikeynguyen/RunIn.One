@@ -1,0 +1,128 @@
+/* Task workspace. Keep project navigation in the existing top bar. */
+body[data-role=sales][data-wview=task] #desk{max-width:1300px;padding-block:23px}
+body[data-role=sales][data-wview=task] #desk .salesSingle{max-width:none;display:block}
+body[data-wview=task] #wsTitle{display:flex;min-width:0;align-items:center;gap:9px}
+body[data-wview=task] #wsTitle>.ico{width:13px;height:13px;color:#74839b;flex:none}
+body[data-wview=task] #wsTitle .t41back{font-size:13px;color:#465670;padding:4px 0;flex:none}
+body[data-wview=task] #wsTitle .t41back:hover{color:#1e56bd}
+body[data-wview=task] #wsTitle .w38mark{display:none}
+body[data-wview=task] #wsTitle .w38project{min-width:0}
+body[data-wview=task] #wsTitle .w38project span{display:block;overflow:hidden;text-overflow:ellipsis;min-width:0}
+body[data-wview=task] #wsTitle .w38change{padding:1px;width:24px;flex:none;color:#6b7a91}
+.task41.w29detail{--fg:#17253c;--dim:#55647a;--line:#e1e6ee;--active:#2158c5;font-size:13px;color:var(--fg);gap:0;line-height:1.55;container:task41 / inline-size}
+.task41 #state29{scroll-margin-top:68px}
+.task41 .t41title,.task41 .t41meta,.task41 .t41meta>span,.task41 .t41tabs,.task41 .t41actions,.task41 .t41source,.task41 .t41answer>div:first-child,.task41 .t41agent b,.task41 .t41compose>small,.task41 .t41hint{display:flex;align-items:center;min-width:0;gap:7px;flex-wrap:wrap}
+body[data-role=sales] .task41 .t41title h1{font-size:22px;font-weight:640;color:#132039;line-height:1.36;margin:0;letter-spacing:-.028em;min-width:0;overflow-wrap:anywhere}
+.task41 .t41title{gap:7px 12px}
+.task41 .t41state{font-size:12px;font-weight:550;padding:3px 9px;border-radius:7px;background:#eef2f7;color:#49566a}
+.task41 .t41state.mine{background:#fff2d9;color:#945708}
+.task41 .t41state.wait{background:#f1ecfe;color:#6942a2}
+.task41 .t41state.agent{color:#2157ac;background:#eaf2ff}
+.task41 .t41state.done{color:#107054;background:#ddf6ec}
+.task41 .t41meta{margin-top:10px;color:var(--dim);gap:8px 15px}
+.task41 .t41meta>span+span{border-left:1px solid #dce1ea;padding-left:15px}
+.task41 .t41meta .ico{width:15px;height:15px}
+.task41 .t41tabs{margin:17px 0 22px;gap:25px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
+body[data-role=sales] .task41 .t41tabs button{background:none;margin:0 0 -1px;padding:10px 2px 12px;display:flex;align-items:center;justify-content:center;white-space:nowrap;gap:7px;min-height:41px;line-height:1.55;color:#46566e;font-size:13px;font-weight:500;border:0;border-radius:0;border-bottom:2px solid transparent;box-shadow:none}
+body[data-role=sales] .task41 .t41tabs button:is([aria-selected=true],:hover){color:var(--active)}
+body[data-role=sales] .task41 .t41tabs button[aria-selected=true]{border-bottom-color:var(--active);font-weight:600}
+.task41 :is(button,summary):focus-visible{outline:2px solid #376ddd;outline-offset:2px}
+.task41 [role=tabpanel][hidden],.task41[data-pane=chat] #agents41{display:none!important}
+.task41 .t41layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(286px,34%,360px);gap:clamp(23px,3cqi,42px);align-items:start}
+.task41 :is(.t41main,.t41aside,.t41decision>div,.t41agent>div){min-width:0;overflow-wrap:anywhere}
+.task41 .t41aside,.task41 #results29{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start}
+.task41 .t41aside>section{padding:17px 18px;border:1px solid var(--line);border-radius:12px;background:#fff}
+body[data-role=sales] .task41 :is(.t41aside,.t41decision,.t41result,.t41quote,.t41intro) h2{font-size:15px;font-weight:620;margin:0;color:var(--fg);line-height:1.42;letter-spacing:-.012em}
+.task41 .t41agent{display:flex;gap:10px;align-items:flex-start;margin-top:15px}
+.task41 .t41agent .s29face{width:29px;height:29px;flex:none;margin-top:2px}
+.task41 .t41agent b{font-size:13px;font-weight:600;gap:6px}
+.task41 .t41agent p{font-size:13px;line-height:1.5;color:var(--dim);margin:2px 0 0}
+.task41 .t41phase{display:inline-flex;align-items:center;font-size:12px;font-weight:450;gap:4px;color:#83530d}
+.task41 .t41phase .ico{height:14px;width:14px}
+.task41 .t41phase.ok{color:#12845e}
+.task41 .t41phase.live{color:var(--active)}
+.task41 .t41phase.ok span{position:absolute;clip-path:inset(50%);width:1px;height:1px}
+.task41 #agents41>small,.task41 .t41fine,.task41 .t41source,.task41 .t41doc small,.task41 .t41compose>small,.task41 .t41question small,.task41 .t41answer small{font-size:12px;color:var(--dim);margin:9px 0 0;line-height:1.55}
+.task41 #agents41>small{display:block;margin-top:13px}
+body[data-role=sales] .task41 :is(.t41help,.t41primary,.t41outline,.t41link,.t41chip,.t41doclink){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;font-size:13px;padding:7px 12px;line-height:1.45;font-weight:530;border:1px solid #d3dbe6;color:var(--fg);background:white;box-shadow:0 1px 1px #16264106;border-radius:8px;white-space:normal}
+body[data-role=sales] .task41 .t41help{margin-top:14px;width:100%}
+body[data-role=sales] .task41 .t41primary{background:#153567;color:#fff;border-color:#153567}
+body[data-role=sales] .task41 .t41link,body[data-role=sales] .task41 .t41doclink{box-shadow:none;background:none;border-color:transparent;color:var(--active);padding-inline:5px}
+body[data-role=sales] .task41 .t41doclink{padding:7px 0;justify-content:flex-start}
+body[data-role=sales] .task41 :is(.t41link,.t41doclink):hover{text-decoration:underline;text-underline-offset:3px}
+body[data-role=sales] .task41 :is(.t41help,.t41chip,.t41outline):hover{background:#f2f6ff;border-color:#bdd0ef;color:#1f54ad}
+body[data-role=sales] .task41 .t41primary:hover{background:#214d94}
+body[data-role=sales] .task41 details:is(.t41doc,.t41earlier,.t41more,.t41stock){background:none;border:0;box-shadow:none;margin:0;padding:0;border-radius:0;color:var(--dim)}
+body[data-role=sales] .task41 :is(.t41doc,.t41earlier,.t41more,.t41stock)>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font:inherit;font-size:13px;color:#304766;background:none;min-height:30px;line-height:1.45;list-style:none;padding:7px 0;margin:0;font-weight:470;white-space:normal}
+body[data-role=sales] .task41 :is(.t41doc,.t41earlier,.t41more,.t41stock)>summary:hover{color:var(--active)}
+body[data-role=sales] .task41 details>summary:after,.task41 summary::-webkit-details-marker{display:none}
+.task41 .t41doc>summary>.ico:first-child{color:#3568ba}
+.task41 .t41doc>summary>.ico:last-child{margin-left:auto;width:14px;color:#77859b}
+.task41 .t41doc[open]>summary>.ico:last-child,.task41 :is(.t41more,.t41earlier,.t41stock)[open]>summary>.ico{transform:rotate(180deg)}
+.task41 :is(.t41doc,.t41stock) p{font-size:13px;color:#45546a;margin:0 0 6px;line-height:1.58}
+.task41 .t41doc small{display:block;margin:0 0 10px}
+.task41 .t41docs h2{margin-bottom:9px!important}
+body[data-role=sales] .task41 details.t41more{margin:7px 0 0 37px}
+body[data-role=sales] .task41 details.t41more>summary{font-size:12px;padding-block:4px}
+body[data-role=sales] .task41 .t41more .t41agent{margin:10px 0 0 -37px}
+body[data-role=sales] .task41 .t41docs .vtRelated35{border:0;border-top:1px solid var(--line);padding:9px 0 0;margin:8px 0 0}
+body[data-role=sales] .task41 .t41docs .vtRelated35 button{background:none;border:0;box-shadow:none;padding:5px 0;line-height:1.4;min-height:0;text-align:left;color:#365476;white-space:normal}
+body[data-role=sales] .task41 .t41docs .lw37back{font-size:12px;margin:4px 0 0;line-height:1.45;padding:9px 0;border:0;gap:8px;color:#345a98}
+.task41 .t41decision{display:flex;align-items:flex-start;gap:11px;padding:17px 19px;border-left:3px solid #4c78dc;border-radius:10px;background:#f2f6ff;--accent41:#3567be}
+.task41 .t41decision.amber{background:#fff8eb;border-color:#e0a12e;--accent41:#ac6d07}
+.task41 .t41decision.violet{background:#f6f3ff;border-color:#8c6dca;--accent41:#7152af}
+.task41 .t41decision.green{background:#eefaf5;border-color:#37a581;--accent41:#17795c}
+.task41 .t41decision>.ico{color:var(--accent41);margin-top:2px;flex:none;width:18px;height:18px}
+.task41 .t41decision p,.task41 .t41intro p{margin:5px 0 0;font-size:13px;color:#3a4659;line-height:1.6}
+.task41 .t41actions{gap:8px 10px;margin-top:13px}
+.task41 .t41quote h2{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.task41 .t41quote h2 small{font-size:12px;font-weight:500;color:#42536c;border-radius:6px;background:#f0f3f9;padding:3px 8px;letter-spacing:0}
+.task41 .t41quote dl{margin:7px 0 0}
+.task41 .t41quote dl div{display:grid;grid-template-columns:minmax(95px,32%) minmax(0,1fr);gap:12px;padding:9px 0;line-height:1.5;border-bottom:1px solid #ebeff4}
+.task41 .t41quote dt{color:#53627a;font-size:13px}
+.task41 .t41quote dd{font-size:13px;font-weight:520;margin:0;text-align:right;white-space:pre-wrap;color:var(--fg)}
+.task41 .t41source{display:flex;flex-wrap:nowrap}
+.task41 .t41source .ico{height:14px;width:14px}
+.task41 .t41hint{margin:10px 0;background:#fff8eb;border-radius:8px;padding:6px 12px}
+.task41 .editing #b28warn{margin:12px 0}
+.task41 .editing .b28amount{flex-wrap:wrap}
+.task41 .editing .b28amount strong{font-size:18px}
+.task41 .editing>.t41actions{padding-top:16px;border-top:1px solid var(--line)}
+.task41 .t41result p{padding:10px 0;line-height:1.62;border-bottom:1px solid #ebeff4;margin:0;white-space:pre-line}
+.task41 .t41question{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-bottom:20px}
+.task41 .t41question>span{max-width:88%;padding:10px 14px;background:#eef3fc;color:#152d53;border-radius:13px 13px 3px 13px;white-space:pre-wrap}
+.task41 .t41answer>div:first-child{gap:9px}
+.task41 .t41answer small,.task41 .t41question small{margin:0}
+.task41 .t41answer p{margin:7px 0;white-space:pre-wrap}
+.task41 .t41answer .t41actions{margin:6px 0}
+.task41 .t41compose{margin-top:20px;padding-top:10px;border-top:1px solid var(--line)}
+.task41 .t41compose .aWrap{position:relative;margin:8px 0 0}
+body[data-role=sales] .task41 .t41compose .t41chip{padding:5px 9px;font-size:12px;min-height:31px}
+.task41 .t41earlier{margin-bottom:15px!important}
+@container task41 (max-width:795px){
+ .task41 .t41layout{grid-template-columns:minmax(0,1fr);gap:21px}
+ .task41 .t41aside{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+ .task41[data-pane=chat] .t41aside{display:none}
+}
+@container task41 (max-width:550px){
+ .task41 .t41aside{grid-template-columns:minmax(0,1fr)}
+ .task41 .t41layout{gap:17px}
+ .task41 .t41tabs{margin:13px 0 16px;justify-content:space-between;gap:5px}
+ body[data-role=sales] .task41 .t41tabs button{font-size:13px;padding-inline:1px;gap:5px;min-height:42px}
+ body[data-role=sales] .task41 .t41title h1{font-size:19px}
+ .task41 .t41meta{gap:7px 11px}
+ .task41 .t41meta>span+span{padding-left:11px}
+ .task41 .t41decision{padding:14px 12px;gap:8px}
+ .task41 :is(.t41actions,.t41title){gap:7px}
+ .task41 .t41quote dl div{grid-template-columns:34% minmax(0,1fr);gap:8px}
+ body[data-role=sales] .task41 :is(.t41help,.t41primary,.t41outline,.t41link){min-height:39px}
+}
+@container task41 (max-width:355px){
+ .task41 .t41tabs .ico{display:none}
+}
+@media(max-width:720px){
+ body[data-role=sales][data-wview=task] #desk{padding:16px 14px}
+ body[data-wview=task] #page>.top .salesName{display:none}
+ body[data-wview=task] #wsTitle{gap:6px}
+ body[data-wview=task] .leftTop{max-width:100%;min-width:0}
+}

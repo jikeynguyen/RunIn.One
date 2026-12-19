@@ -1,0 +1,518 @@
+body[data-role=sales] {font-size:13px}
+body[data-role=sales] #desk {max-width:1400px;padding-block:24px;outline:0}
+body[data-role=sales] .r9user small {display:block;margin-top:1px;color:var(--sub);font-size:12px;font-weight:400}
+body[data-role=sales] .wsDayColumns {grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr)}
+body[data-role=sales] .wsIllustration {right:4%}
+body[data-role=sales] .wsIntro {max-width:65%;font-size:13px}
+body[data-role=sales] .wsInput {width:100%;margin-block:16px 8px;padding-left:13px}
+body[data-role=sales] .wsInput input {flex:1;min-width:0;font-size:13px}
+body[data-role=sales] .wsInput:focus-within {outline:2px solid #bbd3ff}
+body[data-role=sales] .salesName {color:var(--sub);padding:6px}
+body[data-role=sales] .wsStack {display:flex;flex-direction:column;gap:16px}
+body[data-role=sales] :is(.salesRow,.salesInline) {display:flex;align-items:center;gap:11px;min-width:0}
+body[data-role=sales] .salesRow {width:100%;padding:13px 18px;border-top:1px solid #ebeff5;text-align:left;justify-content:flex-start;min-height:61px;font-size:13px}
+body[data-role=sales] button.salesRow:hover {background:#f6f9ff}
+body[data-role=sales] .salesRow:last-child {border-radius:0 0 12px 12px}
+body[data-role=sales] .salesRow>.salesRowText {flex:1;min-width:0;overflow-wrap:anywhere}
+body[data-role=sales] .salesRow b {font-weight:520;color:#172e4e}
+body[data-role=sales] .salesRow small {display:block;font-size:12px;color:var(--sub);margin-top:3px;line-height:1.45}
+body[data-role=sales] .salesRow>.ico {flex:none;color:#526b91;width:17px;height:17px}
+body[data-role=sales] .salesRow.isNew>.ico {color:var(--accent23)}
+body[data-role=sales] .salesRow.isNew b {font-weight:620}
+body[data-role=sales] .salesInline {flex-wrap:wrap}
+body[data-role=sales] .salesInline button {gap:6px;min-height:34px;padding:6px 10px;border-radius:7px;font-size:13px}
+body[data-role=sales] .salesInline .ico {width:16px}
+body[data-role=sales] .salesInline button:not(.primary):hover {background:#eef4ff}
+body[data-role=sales] .salesSingle {max-width:920px;margin:0 auto;display:grid;gap:16px}
+body[data-role=sales] .salesSingle h1 {font-size:21px;font-weight:600;letter-spacing:-.02em}
+body[data-role=sales] .salesBody {padding:18px 20px;line-height:1.65;overflow-wrap:anywhere}
+body[data-role=sales] .salesBody p+p {margin-top:8px}
+body[data-role=sales] .salesBody .salesInline {margin-top:14px}
+body[data-role=sales] .salesQuestion {margin:4px 0 12px auto;width:fit-content;max-width:85%;padding:9px 15px;background:#edf4ff;border-radius:15px;overflow-wrap:anywhere}
+body[data-role=sales] footer {font-size:12px;color:var(--sub);display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;margin:22px 0}
+body[data-role=sales] footer button {color:var(--accent23)}
+@media(max-width:865px){body[data-role=sales] .wsDayColumns {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ body[data-role=sales] .wsIntro {max-width:100%;margin-top:16px}
+ body[data-role=sales] .wsHero .wsIllustration {right:0;top:-3px;height:52px;width:28%}
+ body[data-role=sales] .wsInput input {font-size:16px}
+ body[data-role=sales] .salesInline {gap:3px}
+ body[data-role=sales] .salesRow {padding:12px;gap:8px}
+ body[data-role=sales] #desk {padding:16px 13px}
+}
+
+
+/* Sales workspace. Keep the shell's type scale and read/unread conventions. */
+body[data-role=sales]{--arule:#e2e8f1;--alight:#f5f8ff;--afg:#152b4a;--amute:#586b85;--alink:#1e54b9;--acard:#fff}
+body[data-role=sales] #desk .salesSingle.wide{max-width:1200px}
+body[data-role=sales] .wsDayColumns{grid-template-columns:minmax(0,1.21fr) minmax(340px,1fr);gap:18px;margin-top:20px}
+body[data-role=sales] #deskContent .w7box{border-color:var(--arule);border-radius:12px;box-shadow:0 1px 2px #182f5703}
+body[data-role=sales] .wsRowHead{min-height:47px;padding:10px 16px 8px}
+body[data-role=sales] .wsRowHead h2,body[data-role=sales] .aSpot h2,body[data-role=sales] .aDual h2{font-size:15px;font-weight:600;letter-spacing:-.018em;color:var(--afg)}
+body[data-role=sales] .wsLink,body[data-role=sales] .aLink{font-size:13px;display:inline-flex;gap:3px;color:var(--alink);line-height:1.4;font-weight:500;padding:4px 1px}
+body[data-role=sales] .aLink .ico{width:15px;height:15px}
+body[data-role=sales] .aLink:hover,body[data-role=sales] .wsLink:hover{text-decoration:underline}
+body[data-role=sales] :is(.aSoft,.aPin,.aAt){padding:7px;color:#435a78;min-height:30px}
+body[data-role=sales] :is(.aSoft,.aPin,.aAt,.aPick):hover{color:var(--alink);background:var(--alight)}
+.aBetween,.aSpot header,.aTitle,.aRunTitle,.aFilter,.aMini,.aProfile,.aTabs,.aQuick,.aComposer,.aOption,.aTraceCard header,.aFilter label{display:flex;align-items:center}
+.aBetween,.aSpot header,.aTitle,.aFilter{justify-content:space-between;gap:10px}
+.a-blue{--acol:#235bc3;--abg:#e6efff}
+.aBadge{width:36px;height:36px;display:inline-grid;place-items:center;flex:none;border-radius:10px;background:var(--abg);color:var(--acol)}
+.aBadge.lg{width:42px;height:42px;border-radius:12px}
+.aBadge.sm{width:30px;height:30px;border-radius:9px}
+.aBadge.xs{width:23px;height:23px;border-radius:6px}
+.aBadge.sm .ico{width:17px;height:17px}
+body[data-role=sales] .aWrap{position:relative;min-width:0;margin:0}
+body[data-role=sales] .wsDay>.aWrap{margin-top:18px}
+.aComposer{width:100%;border:1px solid #bdcee9;padding:8px 10px;gap:8px;border-radius:13px;min-height:57px;background:#fff;box-shadow:0 2px 5px #18396609}
+.aComposer:focus-within{border-color:#719be8;box-shadow:0 0 0 3px #2666d510}
+.aComposer input,.aFilter input{background:transparent;color:var(--afg);font-size:13px;line-height:1.5;flex:1;padding:7px 5px;outline:none;border:none;min-width:0}
+.aComposer input::placeholder,.aFilter input::placeholder{color:#6a7a91}
+.aComposer .aPick{min-height:36px;min-width:0;max-width:35%;padding:3px 9px 3px 4px;gap:7px;background:var(--alight);color:#1e4279;font-weight:550}
+.aPick>span:nth-child(2){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.aPick>.ico{width:14px;height:14px}
+.aComposer .aSend{width:34px;height:34px;background:#2059c7;color:white;border-radius:10px;flex:none}
+.aComposer .aSend:hover{background:#1949ab}
+.aAt .ico{width:18px;height:18px}
+.aDrop{position:absolute;top:calc(100% + 5px);left:0;width:min(370px,100%);max-height:min(392px,48vh);overflow:auto;border:1px solid var(--arule);box-shadow:0 9px 32px #142f591e;border-radius:13px;background:#fff;padding:6px;z-index:7}
+.aOption{justify-content:flex-start;padding:8px;gap:10px;width:100%}
+.aOption:hover,.aOption:focus-visible{background:var(--alight);outline-offset:-2px}
+.aOption .aBadge+span{flex:1;min-width:0}
+.aOption small,.aTile small,.aSummary small,.aRunTitle small{display:block;color:var(--amute);font-size:12px;font-weight:400;line-height:1.45;margin-top:2px}
+.aQuick{flex-wrap:wrap;gap:3px 12px;margin:7px -3px 0}
+.aQuick button{font-size:13px;color:#405778;min-height:32px;padding:6px;gap:7px}
+.aQuick .ico,.aSoft .ico,.aPin .ico{width:16px;height:16px}
+.aQuick button:hover{background:var(--alight);color:var(--alink)}
+.aSpot{margin-top:16px}
+.aSpot header{margin-bottom:9px}
+.aStrip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px}
+.aTile{border:1px solid #dee6f2;min-width:0;background:white;justify-content:flex-start;gap:10px;padding:12px 11px;min-height:68px;border-radius:11px;box-shadow:0 1px 2px #19346004}
+.aTile:hover,.aGallery article:hover{border-color:#a7bee6;background:#fcfdff;box-shadow:0 3px 9px #214fa10a}
+.aTile span:last-child,.aSummary{min-width:0}
+.aTile b,.aSummary b,.aProfile h1,.aName b{font-weight:570;color:var(--afg)}
+.aTile b,.aTile small,.aSummary b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aTitle p,.aText,.aProfile p,.aNote{color:var(--amute);line-height:1.55}
+.aTitle p,.aProfile p{margin-top:5px}
+.aTitle .primary,.aComposer .primary{flex:none;border-radius:8px;font-size:13px}
+.aFilter{flex-wrap:wrap}
+.aFilter label,.aRename input{padding:0 9px;border:1px solid #d6dfed;border-radius:9px;gap:4px;min-width:0}
+.aFilter label{flex:0 1 252px}
+.aFilter label .ico{width:16px;color:var(--amute)}
+.aTabs{gap:6px;flex-wrap:wrap}
+.aTabs button{padding:7px 11px;color:var(--amute);border-radius:8px;gap:6px}
+.aTabs .on,.aTabs button:hover,.aPin.aPinned{background:#eaf1ff;color:#1b51b5}
+.aTabs .on{font-weight:550}
+.aTabs span{font-size:12px}
+.aGallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.aGallery article{display:flex;flex-direction:column;min-width:0;gap:11px;padding:18px;border:1px solid var(--arule);border-radius:13px;overflow-wrap:anywhere}
+.aGallery .aBadge+span{flex:1;color:var(--amute);font-size:12px}
+.aGallery article p{line-height:1.55;color:#425873;min-height:40px}
+.aGallery .aName{justify-content:flex-start;flex-wrap:wrap}
+.aName b{font-size:15px}
+.aName span{color:#57749a;font-size:12px}
+.aMini{flex-wrap:wrap;gap:6px;margin-bottom:5px}
+.aMini span{font-size:12px;background:#f1f5fb;color:#466181;padding:4px 8px;border-radius:5px}
+.aGallery article>.aBetween:last-child{margin-top:auto;padding-top:9px;border-top:1px solid #ebeff4}
+.aProfile,.aRunTitle{gap:12px}
+.aDual{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:30px}
+.aDual h2{margin:21px 0 11px}
+.aDual h2:first-child{margin-top:10px}
+.aExamples{display:grid;gap:9px}
+.aExamples button{display:flex;justify-content:flex-start;gap:12px;font-size:13px;padding:14px;border:1px solid var(--arule);color:var(--afg);line-height:1.55;border-radius:10px}
+.aExamples button:hover{background:var(--alight);border-color:#b8cae8}
+.aExamples .ico,.aInfo .ico{width:16px;height:16px;color:var(--alink)}
+.aExamples .ico:last-child:not(:first-child){margin-left:auto}
+.aInfo{background:#f6f8fc;border-radius:12px;padding:12px 20px 20px;color:#41546f;line-height:1.55}
+.aInfo p{display:flex;align-items:center;gap:9px;margin:7px 0}
+.aRename{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:13px}
+.aRename input{padding:8px 11px;flex:1}
+.aRunRow{display:flex;align-items:center;width:100%;min-width:0;justify-content:flex-start;text-align:left;padding:12px 16px;gap:11px;min-height:62px;border-radius:0;border-top:1px solid #ebeff5}
+.aRunRow:last-child{border-radius:0 0 12px 12px}
+.aRunRow:first-child{border-top:none;border-radius:12px 12px 0 0}
+.aRunRow:hover{background:#f7faff}
+.aSummary,.aRunTitle>div{flex:1}
+.aState{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;border-radius:6px;padding:3px 7px;white-space:nowrap}
+.t-running{color:#184eb1;background:#e8f1ff}
+.t-blocked{color:#a12846;background:#ffeff4}
+.t-waiting,.t-paused{color:#954905;background:#fff1da}
+.t-done{color:#116650;background:#e3f6ef}
+.t-cancelled{color:#47566d;background:#eef2f6}
+.aNote{margin-top:12px;font-size:12px}
+body[data-role=sales] .salesQuestion{margin:0 0 0 auto}
+.aTraceCard,.aAnswer{border:1px solid var(--arule);border-radius:12px;padding:14px 19px}
+.aTraceCard header{gap:10px;flex-wrap:wrap;color:var(--amute);font-size:12px}
+.aTraceCard header .salesInline{margin-left:auto}
+.aTrack{height:3px;background:#edf1f8;border-radius:3px;margin:9px 0 7px}
+.aTrack i{display:block;height:100%;background:#487bd2;border-radius:3px;transition:width .25s}
+.aStep>div,.aStep summary{display:flex;align-items:center;gap:10px;padding:9px 1px;list-style:none}
+.aStep summary::-webkit-details-marker{display:none}
+.aStep summary{cursor:pointer}
+.aStep b{min-width:140px}
+.aStep span{color:var(--amute)}
+.aStep summary>.ico{margin-left:auto;color:var(--amute)}
+.aStep[open] summary>.ico{transform:rotate(180deg)}
+.aStep .ico{width:16px;height:16px}
+.aStep.checked .aStepIcon{color:#138368}
+.aStep.later,.aStep.later span{color:#7a899d}
+.aStep.doing b,.aStep.doing span{color:var(--alink)}
+.aStep.doing .ico{animation:aTurn 1.3s linear infinite}
+@keyframes aTurn{to{transform:rotate(360deg)}}
+.aStep p,.aStep .aSource{margin:2px 0 6px 27px}
+.aSource{display:inline-flex;align-items:center;gap:4px;color:#375c8e;border:1px solid var(--arule);font-size:12px;border-radius:7px;padding:5px 8px;background:#f9fbff}
+.aSource:hover{background:#eaf1ff}
+.aSource .ico{width:14px;height:14px}
+.aSources{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 14px}
+.aAnswer{margin-top:15px;line-height:1.6;background:#fbfcfe}
+.aAnswer h2{font-size:16px;font-weight:600;margin:0 0 9px}
+.aAnswer p{margin-top:5px}
+#salesNotice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:20;background:#182e52;color:#fff;max-width:90vw;width:max-content;padding:12px 18px;box-shadow:0 4px 20px #193d6522;border-radius:10px;line-height:1.45}
+#salesNotice button{margin-left:13px;color:#d0e7ff;text-decoration:underline}
+@media(min-width:1001px) and (max-width:1210px),(min-width:866px) and (max-width:950px){
+ .aTile{padding:9px;gap:7px}
+ .aStrip{gap:7px}
+ .aTile .aBadge{width:29px;height:29px}
+ .aTile .aBadge .ico{width:17px;height:17px}
+ .aTile small{font-size:11px}
+}
+@media(max-width:1110px){.aGallery{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:865px){
+ body[data-role=sales] .wsDayColumns,.aDual{grid-template-columns:minmax(0,1fr)}
+ .aStrip{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .aTile b{font-size:13px}
+ .aDual{gap:10px}
+ body[data-role=sales] .wsDayColumns{display:flex;flex-direction:column;align-items:stretch;gap:14px}
+ body[data-role=sales] .wsDayColumns .wsStack{display:contents}
+ .aHistory{order:-1}
+}
+@media(max-width:625px){
+ .aGallery{grid-template-columns:1fr}
+ .aComposer{padding:6px;gap:5px;flex-wrap:wrap}
+ .aComposer .aPick{order:2;max-width:72%;font-size:13px}
+ .aComposer .aAt{order:3;margin-left:auto}
+ .aComposer input{font-size:16px;flex:1 0 100%;padding:8px}
+ .aComposer .aSend{order:4}
+ .aComposer .primary{margin-left:auto}
+ .aQuick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 0;margin:6px 0 0}
+ .aQuick button{justify-content:flex-start;gap:6px;padding:6px 3px;font-size:12px}
+ .aStrip{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .aTile{padding:8px;gap:8px;min-height:58px}
+ .aTile:nth-child(5){display:none}
+ .aTile .aBadge{width:29px;height:29px}
+ .aTile .ico{width:17px;height:17px}
+ .aTile small{font-size:11px}
+ .aTitle{flex-wrap:wrap}
+ .aTitle h1{overflow-wrap:anywhere}
+ .aFilter label{flex:1 1 100%}
+ .aTabs{gap:2px}.aTabs button{padding:6px 7px}
+ .aTraceCard,.aAnswer{padding:12px}
+ .aTraceCard header .salesInline{margin-left:0}
+ .aStep>div,.aStep summary{display:grid;grid-template-columns:16px minmax(0,1fr) 18px;gap:3px 8px}
+ .aStep>div>span:nth-child(3),.aStep summary>span:nth-child(3){grid-column:2}
+ .aStep summary>.ico{grid-column:3;grid-row:1}
+ .aRunRow{padding:12px 10px;gap:8px}
+ .aSummary b{white-space:normal}
+ .aRunTitle .aLink{max-width:108px}
+ .aStep b{min-width:0}
+}
+@media(prefers-reduced-motion:reduce){.aStep.doing .ico{animation:none}}
+body[data-role=sales] #aTrace .aSteps details{border:0;padding:0;margin:0;border-bottom:1px solid #edf0f5;border-radius:0;background:transparent}
+body[data-role=sales] #aTrace .aSteps summary{min-height:38px;line-height:1.5;padding:7px 0;margin:0;list-style:none}
+body[data-role=sales] .aAnswer{margin:0 0 15px}
+body[data-role=sales] .aStep summary::after{display:none}
+body[data-role=sales] .aTile{overflow:hidden}
+body[data-role=sales] .aTile b{font-size:13px}
+body[data-role=sales] .aGallery .aPin.aPinned,body[data-role=sales] .aPin.aPinned:hover{display:flex}
+body[data-role=sales] .aStep[open] summary{color:var(--alink)}
+body[data-role=sales] .aPick span{min-width:0}
+body[data-role=sales] .aTile .aBadge{flex-shrink:0}
+body[data-role=sales] .aWrap:has(.aDrop:not([hidden])){z-index:6}
+body[data-role=sales] .aWrap .aDrop.above{top:auto;bottom:calc(100% + 6px)}
+body[data-role=sales] .aPin.aPinned{display:inline-flex}
+body[data-role=sales] .aRunTitle>div{min-width:0;overflow-wrap:anywhere}
+body[data-role=sales] .aSources{font-size:12px}
+body[data-role=sales] [data-wview=sales] .aBetween .aPin{flex:none}
+
+/* Compact employee workspace. Colors flag data provenance and decisions. */
+body[data-role=sales] :is(.b28top,.b28src,.b28amount,.b28search,.b28info,.b28upload,.b28path){display:flex;align-items:center;gap:10px;font-size:13px;min-width:0}
+body[data-role=sales] .b28top{justify-content:space-between;flex-wrap:wrap;color:var(--sub);overflow-wrap:anywhere}
+body[data-role=sales] .b28src{border:1px solid #d6e2f5;background:#f5f8ff;padding:9px 12px;border-radius:8px;color:#2259a4;font-weight:550}
+body[data-role=sales] :is(.b28top,.b28info,.b28search,.b28upload) .ico{width:16px;height:16px;flex:none}
+body[data-role=sales] .b28src:hover{background:#eaf2ff}
+body[data-role=sales] .b28info{background:#f2f7fe;color:#294f80;border:1px solid #d8e7f9;padding:12px 14px;line-height:1.6;border-radius:9px;align-items:flex-start;overflow-wrap:anywhere}
+body[data-role=sales] .b28info .ico{margin-top:2px}
+body[data-role=sales] .b28warning{background:#fff8ec;color:#89500e;border-color:#f3e1bc}
+body[data-role=sales] .b28search{margin:12px 17px 0;padding:0 12px;color:#647792;border:1px solid #d6e0ec;border-radius:8px}
+body[data-role=sales] .b28search input{flex:1;min-width:0;padding:11px 0;background:none;border:0;color:#172e4e;outline:none}
+body[data-role=sales] .b28search:focus-within{outline:2px solid #94bdfa}
+body[data-role=sales] .b28count{padding:12px 18px;color:var(--sub);font-size:12px}
+body[data-role=sales] .b28form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin:15px 0}
+body[data-role=sales] :is(.b28form,#b28import) label,body[data-role=sales] label.b28note{display:grid;gap:6px;font-size:13px;color:#304660;min-width:0;font-weight:520}
+body[data-role=sales] :is(.b28form,#b28import,.b28note) :is(input,select,textarea){display:block;font:inherit;font-weight:400;font-size:13px;width:100%;min-width:0;padding:9px 12px;line-height:1.5;background:white;color:#173253;border:1px solid #cfdae9;border-radius:7px;resize:vertical}
+body[data-role=sales] .b28form input:read-only{background:#f7f9fc}
+body[data-role=sales] #b28import select{appearance:none;padding-right:34px;background:white url("data:image/svg+xml,%3Csvg width='14' height='14' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 5l5 5 5-5' fill='none' stroke='%23405a79' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center}
+body[data-role=sales] .b28upload{border:1px dashed #98b1d1;border-radius:10px;padding:18px;color:#224c88;background:#f7faff;position:relative;margin:16px 0;cursor:pointer}
+body[data-role=sales] .b28upload small{color:#556e88;display:block;font-size:12px}
+body[data-role=sales] .b28upload input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+body[data-role=sales] .b28upload:focus-within{outline:2px solid #7cadf3}
+body[data-role=sales] #b28error:not(:empty){padding:10px 12px;background:#fff2ee;color:#9d3022;margin-top:10px;border-radius:7px}
+body[data-role=sales] .b28path{margin:0;list-style:none;gap:4px;padding:0}
+body[data-role=sales] .b28path li{flex:1;text-align:left;padding:0 0 8px;border-bottom:3px solid #e7ecf2;color:#637187}
+body[data-role=sales] .b28path .b28on{color:#235eab;font-weight:550;border-color:#3475ca}
+body[data-role=sales] .b28top :is(.aTabs){flex-wrap:wrap}
+body[data-role=sales] .b28amount{justify-content:space-between;padding:15px 0 5px;flex-wrap:wrap;color:#425670}
+body[data-role=sales] .b28amount strong{font-weight:600;font-size:19px;color:#194679}
+body[data-role=sales] .b28muted{color:#586a7e;font-size:12px}
+body[data-role=sales] .b28code{font-weight:600;color:#233e68}
+body[data-role=sales] :is(#b28warn,label.b28note,.aAnswer .b28info,.b28choices,.b28top+p){margin-top:14px}
+body[data-role=sales] .b28choices{border:1px solid #dce4ee;border-radius:9px}
+body[data-role=sales] .b28choices .salesRow:first-child{border-top:0}
+body[data-role=sales] .b28choices .salesRow{padding:14px;border-radius:8px}
+body[data-role=sales] .b28choices button:hover{background:#f1f6ff}
+body[data-role=sales] .aAnswer .aSoft{white-space:normal}
+body[data-role=sales] .salesSingle>*{min-width:0}
+@media(max-width:625px){
+ body[data-role=sales] .b28form{grid-template-columns:minmax(0,1fr)}
+ body[data-role=sales] .b28path{align-items:stretch;font-size:12px}
+ body[data-role=sales] .salesRow{padding:12px;gap:8px}
+ body[data-role=sales] :is(.b28form,#b28import,.b28note) :is(input,textarea,select),body[data-role=sales] .b28search input{font-size:16px}
+ body[data-role=sales] .b28top .aTabs{overflow:visible}
+ body[data-role=sales] .salesBody{padding:15px}
+}
+
+/* Work list and single-task layout, scoped to the employee shell. */
+.w29board,.w29detail{--ink:#1b304b;--mut:#596e85;--rule:#e3e9f1;--blue:#1b59b9;font-size:13px;line-height:1.5;min-width:0;color:var(--ink);text-align:left}
+.w29board{margin:14px 0 19px}
+.w29board header,.w29line,.w29heading,.w29row,.w29buttons,.w29label,.w29who,.w29source,.w29docs,.w29receipt,.w29line b,.w29line span{display:flex;align-items:center;gap:8px;min-width:0}
+.w29board header,.w29heading,.w29line{justify-content:space-between;flex-wrap:wrap}
+.w29board header,.w29heading{margin-bottom:14px}
+.w29board h2,.w29heading h1,.w29log h2{font-size:19px;line-height:1.4;letter-spacing:-.025em;font-weight:630;margin:0;color:#152b48}
+.w29heading h1{font-size:22px;overflow-wrap:anywhere}
+.w29board .ico,.w29detail .ico{width:16px;height:16px;flex:none}
+.w29board button,.w29detail button{font-size:13px}
+.w29group{border-top:1px solid var(--rule);--tone:#55667d;--wash:#f1f4f8}
+.w29group:last-child{border-bottom:1px solid var(--rule)}
+.w29group.g-mine{--tone:#a5540e;--wash:#fff0d8}
+.w29group.g-agent{--tone:#265fbd;--wash:#eaf2ff}
+.w29group.g-wait{--tone:#7453ac;--wash:#f1edfc}
+.w29group.g-done{--tone:#147456;--wash:#e5f5ec}
+.w29label{padding:12px 4px;color:var(--tone);flex-wrap:wrap}
+.w29label h3,.w29decision h3{margin:0;font-weight:620;font-size:14px;letter-spacing:-.01em;color:var(--ink)}
+.w29label span{background:var(--wash);border-radius:6px;min-width:21px;text-align:center;font-size:12px;line-height:20px;font-weight:650}
+.w29label small{font-size:13px;color:var(--mut);margin-left:10px}
+.w29row{position:relative;display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(155px,1.35fr) minmax(64px,.48fr) minmax(78px,.57fr) minmax(130px,.7fr);padding:12px 6px 12px 26px;gap:18px;border-top:1px solid #eff2f7;overflow-wrap:anywhere}
+.w29row::before{position:absolute;content:"";left:8px;top:22px;width:6px;height:6px;background:var(--tone);border-radius:50%}
+.w29row:hover{background:#f8faff}
+.w29board button.w29title{display:block;width:100%;text-align:left;white-space:normal;padding:0;line-height:1.46;min-height:0;overflow-wrap:anywhere;color:var(--ink)}
+.w29title b,.w29title small{display:block}
+.w29title b{font-weight:580}
+.w29title small{color:var(--mut);font-size:12px;margin-top:3px}
+.w29title:hover b{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.w29next{color:#425772}
+.w29who,.w29time{color:var(--mut);gap:5px;font-variant-numeric:tabular-nums}
+.w29who .ico{width:14px}
+.w29time.red{color:#ad3d34}.w29time.gold{color:#98500d}
+.w29buttons{justify-content:flex-end;flex-direction:column;align-items:stretch;gap:3px}
+body[data-role=sales] .w29help,.w29help{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;white-space:nowrap;padding:6px 10px;border:1px solid #d4e2f7;color:var(--blue);background:#f2f7ff;border-radius:7px;font-weight:540}
+.w29help:hover{background:#e8f0ff!important}
+.w29board .w29open{color:var(--blue);padding:4px 5px;line-height:1.4;border-radius:6px;min-height:27px}
+.w29open:hover{background:#edf4ff}
+.w29detail{display:grid;gap:13px}
+.w29detail>*{min-width:0;overflow-wrap:anywhere}
+.w29detail .w29heading{margin:0}
+.w29brief{background:#f7f9fc;border:1px solid #e1e9f4;border-radius:11px;padding:15px 17px}
+.w29brief p,.w29decision p,.w29chat p{margin:8px 0 0;line-height:1.6}
+.w29brief p>span,.w29line span,.w29chat p,.w29brief small,.w29source,.w29receipt small{color:var(--mut)}
+.w29brief p>span{margin-right:7px}
+.w29docs{margin-top:10px;flex-wrap:wrap;align-items:flex-start}
+body[data-role=sales] .w29docs details,.w29docs details{border:1px solid #dce5f0;padding:0;background:white;border-radius:7px;font-size:13px;min-width:0;margin:0;max-width:100%}
+.w29docs details[open]{flex:1 0 100%}
+body[data-role=sales] .w29docs summary,.w29docs summary{display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 10px;color:#375d93;font-size:13px;list-style:none;min-height:0;font-weight:500}
+.w29docs summary .ico:last-child{width:13px}
+.w29docs details[open] summary .ico:last-child{transform:rotate(180deg)}
+.w29docs p,.w29docs small{display:block;margin:0;padding:3px 12px 10px}
+.w29detail .w29chat{padding:12px 0 0;overflow:visible}
+.w29chat .aWrap{margin-top:8px}
+.w29chat p{font-size:13px}
+.w29detail #chat29:empty{display:none}
+.w29detail .w29source{font-size:12px;margin-top:12px;line-height:1.55}
+.w29receipt{flex-wrap:wrap;gap:8px 18px;border-block:1px solid var(--rule);padding:13px 0;margin:14px 0}
+.w29receipt b{font-weight:580;white-space:normal;overflow-wrap:anywhere}
+.w29receipt span{display:inline-flex;gap:5px;align-items:center}
+.w29receipt small{margin-left:auto;font-size:12px}
+.w29decision h3{font-size:14px}
+.w29detail .w29log{padding-top:6px}
+.w29log h2{font-size:15px;margin-bottom:9px}
+.w29log>div{display:grid;grid-template-columns:150px minmax(0,1fr);border-top:1px solid var(--rule);padding:11px 0;gap:14px}
+.w29log time,.w29log small{font-size:12px;color:var(--mut)}
+body[data-role=sales] .w29log details,.w29log details{margin:0;padding:0;background:none;border:0}
+body[data-role=sales] .w29log summary,.w29log summary{font-size:13px;min-height:0;cursor:pointer;font-weight:520;padding:0;color:#355e96;overflow-wrap:anywhere}
+.w29log small{margin-left:14px}
+.w29log p,.w29log ul{margin:7px 0;color:var(--mut)}
+.w29log ul{padding-left:17px}
+body[data-role=sales] .wsDay .wsHero.w29hero{min-height:86px;padding:14px 23px;margin:0 0 19px}
+body[data-role=sales] .wsHero.w29hero .wsGreet h2{font-size:20px;line-height:1.45;margin:1px 0;font-weight:600}
+body[data-role=sales] .wsHero.w29hero .wsIntro{margin:0;font-size:13px}
+body[data-role=sales] .wsHero.w29hero .wsIllustration{max-height:106px;bottom:0}
+.w29board,.w29detail{container:workspace / inline-size}
+@container workspace (max-width:900px){
+ .w29row{grid-template-columns:minmax(0,1fr) minmax(90px,.42fr) 145px;gap:6px 14px;padding:12px 5px 12px 23px}
+ .w29next{grid-row:2;grid-column:1}
+ .w29who{grid-row:2;grid-column:2}
+ .w29time{grid-row:1;grid-column:2}
+ .w29buttons{grid-column:3;grid-row:1/3}
+}
+@container workspace (max-width:580px){
+ .w29row{grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:14px 4px}
+ .w29row::before{display:none}
+ .w29time{grid-column:2;grid-row:1;max-width:88px;text-align:right}
+ .w29who{grid-column:2;grid-row:2;justify-content:flex-end}
+ .w29next{grid-column:1;grid-row:2}
+ .w29buttons{grid-column:1/-1;grid-row:3;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}
+ .w29label small{margin:0;width:100%}
+ .w29log>div{grid-template-columns:minmax(0,1fr);gap:4px}
+ .w29receipt small{margin-left:0}
+ .w29heading h1{font-size:19px}
+ .w29source{align-items:flex-start}
+}
+
+
+/* The navigation and conversation columns share a stable frame on every sales route. */
+body[data-role=sales]{--thread-width:clamp(244px,19vw,288px)}
+body[data-role=sales] #side.rail9{--nav-type:13px}
+body[data-role=sales] #side.rail9 :is(.r9brand,.r9foot){flex:none}
+body[data-role=sales] #side.rail9 #menu .r9link[data-do=agents] .count{background:#e0eafe;color:#234f9b}
+body[data-role=sales] #side.rail9 #menu .r9link[data-do=requests] .count{background:#a44b05}
+body[data-role=sales] #side.rail9 #menu .r9link[data-do=requests]:not(.active):has(.count)>.ico:first-child{color:#a44b05}
+body[data-role=sales] #side.rail9 #menu .r9link[data-do=agents]:not(.active)>.ico:first-child{color:var(--nav-muted)}
+body[data-role=sales] #side.rail9 :is(#r9new,.r9user,.r9brand button).active{
+ background:#dfebff;color:#17499f;font-weight:600;box-shadow:inset 3px 0 #2a62ce
+}
+body[data-role=sales] #side.rail9 #menu .r9link.active:hover{background:#dfebff}
+body[data-role=sales][data-page=work] #page>.top{display:flex}
+body[data-role=sales] #wsTop{font-size:13px}
+body[data-role=sales] #stream29[hidden],body[data-role=sales] #s29open[hidden]{display:none!important}
+#stream29{
+ position:fixed;left:var(--side);inset-block:0;width:var(--thread-width);z-index:6;padding:7px 10px 0;
+ display:flex;flex-direction:column;background:#f8f9fc;border-right:1px solid #dbe3ef;
+ color:#20324f;line-height:1.45;font-size:13px
+}
+@media(min-width:1001px){
+ body[data-role=sales].s29panel #page{margin-left:calc(var(--side) + var(--thread-width))}
+ body[data-role=sales][data-page] .top .navTrigger{display:none}
+ body[data-role=sales] #desk,body[data-role=sales] #page>.top{padding-inline:clamp(18px,2.3vw,44px)}
+ body[data-role=sales][data-page].fold #side.rail9 .r9brand .r9logo,
+ body[data-role=sales][data-page].fold #side.rail9 button.r9org{
+  display:flex!important;justify-content:center;align-items:center;padding:0;gap:0;margin-inline:auto
+ }
+ body[data-role=sales].fold #side.rail9 .r9brand .r9logo{width:33px;height:33px}
+ body[data-role=sales].fold #side.rail9 :is(.r9logo>span,.r9org>span,.r9org>.ico){display:none}
+ body[data-role=sales].fold #side.rail9 .r9brand{padding:5px 0;gap:1px}
+}
+@media(max-width:1000px){
+ body[data-role=sales] #stream29{left:0;z-index:9;width:min(324px,90vw);box-shadow:0 10px 48px #1c233329}
+ body[data-role=sales] #shade:not([hidden]){display:block;position:fixed;inset:0;z-index:8;background:#10213c3a}
+ body[data-role=sales]:has(#page[inert]){overflow:hidden}
+ body[data-role=sales] #page .top .navTrigger{display:inline-flex}
+ body[data-role=sales] .top :is(.navTrigger,#s29open){height:38px;width:38px;flex:none}
+}
+@media(max-height:500px){
+ body[data-role=sales][data-page] #side.rail9{overflow-y:auto}
+ body[data-role=sales][data-page] #side.rail9 #menu{flex:none;overflow:visible}
+}
+/* Keep the content readable when both columns are open on a laptop. */
+body[data-role=sales] #deskContent{container:salesdesk / inline-size;min-width:0}
+body[data-role=sales] .salesSingle{grid-template-columns:minmax(0,1fr)}
+@container salesdesk (max-width:820px){
+ body[data-role=sales] .wsDayColumns,.aDual{grid-template-columns:minmax(0,1fr);gap:14px}
+ .aGallery{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container salesdesk (max-width:590px){
+ .aGallery{grid-template-columns:minmax(0,1fr)}
+ .aTitle,.aComposer,.aRunTitle{flex-wrap:wrap}
+ .aComposer input{flex-basis:100%}
+ .aComposer .aPick{order:2;max-width:68%}
+ .aComposer .aAt{order:3;margin-left:auto}
+ .aComposer .aSend{order:4}
+ body[data-role=sales] .wsHero.w29hero .wsIntro{max-width:100%;margin-top:12px}
+ body[data-role=sales] .wsHero.w29hero .wsIllustration{right:1%;top:1px;height:52px;width:25%}
+ body[data-role=sales] .wsHero.w29hero .wsGreet h2{max-width:76%}
+}
+#stream29 .ico,body[data-role=sales] .s29trigger .ico{width:16px;height:16px;flex:none}
+#stream29 .s29hd,#stream29 .s29label,#stream29 .s29search,.s29bar,.s29from{display:flex;gap:7px;align-items:center}
+#stream29 .s29hd{min-height:43px;padding:0 2px 0 7px;gap:3px}
+.s29hd strong{font-size:15px;font-weight:600;letter-spacing:-.02em;flex:1}
+#stream29 .s29tool,.s29trigger{padding:6px;width:30px;height:30px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center}
+#stream29 .s29tool:hover,#stream29 .s29entry:hover,.s29trigger:hover{background:#ecf0f5}
+#stream29 .s29entry.s29on,#stream29 .s29tool[aria-pressed=true]{background:#e1ebfc;color:#17499f}
+#stream29 .s29on .s29name b{color:#17499f;font-weight:600}
+#stream29 .s29hd,#stream29 .s29search{flex:none}
+#stream29 .s29search{background:white;border:1px solid #dfe4eb;border-radius:8px;margin:4px 4px 0;padding:0 9px;color:#5e7087}
+#stream29 .s29search:focus-within{outline:2px solid #afc9ef}
+#stream29 input{height:33px;min-width:0;flex:1;background:none;border:0;outline:none;padding:0;font-size:13px;color:#14283f}
+#s29list{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#cdd4df transparent;padding:0 0 16px;overscroll-behavior:contain}
+#stream29 .s29label{line-height:19px;justify-content:space-between;margin-top:9px;padding:5px 9px;color:#556379;font-size:13px;font-weight:510}
+#stream29 .s29manage{font-size:12px;padding:3px;color:#295ca5}
+#stream29 .s29entry{width:100%;display:flex;padding:8px 10px;gap:12px;align-items:center;text-align:left;justify-content:flex-start;border-radius:8px;font-size:13px}
+.s29name{display:block;flex:1;min-width:0}
+.s29name b{display:flex;align-items:center;gap:6px;font-weight:550;color:#1c2838;line-height:1.45}
+.s29name em{flex:none;font-style:normal;font-size:12px;font-weight:490;background:#17233d0d;color:#515c70;padding:0 5px;line-height:17px;border-radius:5px}
+.s29name b span,.s29name small{min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s29name small{font-size:12px;line-height:1.5;margin-top:1px;color:#65758a}
+.s29name small.todo{color:#965410}.s29name small.ok{color:#157054}.s29name small.live{color:#1c5cb5}
+.s29avatar{position:relative;display:inline-flex;flex:none}
+.s29face{display:inline-flex;width:28px;height:28px;gap:4px;align-items:center;justify-content:center;border-radius:50% 50% 45% 46%;background:#d1e1ff;flex:none}
+.s29face.aBadge{width:32px;height:32px;border-radius:50% 50% 45% 46%}
+.s29face.aBadge.sm{width:25px;height:25px}
+.s29face.aBadge.xs{width:22px;height:22px}
+.s29face.aBadge.lg{width:38px;height:38px}
+.s29face i{display:block;width:3px;height:7px;border-radius:4px;background:#253049}
+.s29face.f-project{background:#d1e1ff}.s29face.f-sales{background:#ffcd9e}.s29face.f-finance{background:#dcc7fe}.s29face.f-stock{background:#a9e5dc}.s29face.f-stem{background:#b6edaf}.s29face.f-docs{background:#bee0ff}.s29face.f-personal{background:#f8dc94}.s29face.f-review{background:#ffc5d7}.s29face.f-meeting{background:#c6ccff}
+.s29dot{width:15px;height:15px;position:absolute;right:-5px;bottom:-3px;border-radius:50%;font-size:10px;background:#27916a;color:white;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #f8f9fb}
+.s29dot.live{background:#3272ce}.s29dot.todo{background:#bb660b;font-weight:700}
+#stream29 .s29dot .ico{width:10px;height:10px;stroke-width:2.5}
+.s29task .s29face{width:21px;height:21px;gap:3px}
+.s29task .s29face i{height:5px;width:2px}
+.s29none{font-size:13px;color:#5d6c82;padding:12px}
+.s29room{min-height:calc(100dvh - 161px);display:flex;flex-direction:column;gap:14px}
+.s29welcome{margin:auto 0}
+.s29welcome p,.s29lead{color:#526781;margin:7px 0 18px}
+.s29thread{flex:1;min-width:0;padding:8px 0}
+.s29bar{gap:10px;padding-bottom:14px;border-bottom:1px solid #e6ebf1}
+.s29bar div{min-width:0;flex:1;overflow-wrap:anywhere}
+body[data-role=sales] .s29bar h1{font-size:17px}
+.s29bar small,.s29date{font-size:12px;color:#647087}
+.s29date{text-align:center;margin:12px 0 22px}
+.s29mine{text-align:right;font-weight:570;margin:9px 4px}
+.s29from{margin:25px 0 12px;flex-wrap:wrap}
+.s29reply{max-width:76ch;line-height:1.7;overflow-wrap:anywhere;margin:6px 0 10px}
+.s29suggest{margin-top:25px;color:#496184}
+.s29suggest summary{cursor:pointer}
+.s29suggest .aExamples{margin-top:12px}
+.s29dock,.s29room>.aWrap{position:sticky;bottom:9px;z-index:4;background:white;border-radius:15px}
+.s29room .aComposer{padding:12px 14px;min-height:85px;box-shadow:0 5px 22px #1e355412;border-radius:17px;align-items:center}
+.s29room .aComposer .aSend{background:#202a38}
+body[data-role=sales] .s29trigger{margin-right:6px;flex:none}
+body[data-role=sales] #wsTop{display:flex;align-items:center;min-width:0}
+body[data-role=sales] #wsTop>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-role=sales] .w29board .w29buttons button{font-size:13px}
+body[data-role=sales] .w29detail .w29brief .w29docs details>summary:after{display:none}
+@media(max-width:625px){
+ .s29room .aComposer{padding:7px}
+ .s29bar{flex-wrap:wrap}
+ #stream29 input{font-size:16px}
+ #stream29 .s29tool{width:38px;height:38px}
+ body[data-role=sales] .w29hero .wsGreet h2{max-width:78%}
+ body[data-role=sales] .salesName{display:none}
+}
+
+.w29turn .salesQuestion{display:block}
+.w29turn .s29from{margin:10px 0 0}
+.w29turn small{color:#66778e;font-size:12px}
+.w29detail .w29chat .aWrap{position:relative}
+#stream29 .s29entry .s29avatar{margin-right:2px}
+
+.s29action{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap;padding:15px 17px;border-radius:11px;border:1px solid #dde5ef;background:white;box-shadow:0 3px 10px #1526430a;margin-bottom:9px}
+.s29action b{font-size:13px;color:#172b48;font-weight:570;overflow-wrap:anywhere}
+.s29action small{display:block;font-size:12px;color:#556b87;margin-top:3px}
+.s29action .primary{background:#202a38;color:white;min-height:34px;font-size:13px;display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:8px 13px}
+.s29action .ico{width:16px;height:16px}

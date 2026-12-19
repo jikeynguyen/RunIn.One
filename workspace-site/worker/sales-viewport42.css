@@ -1,0 +1,25 @@
+/* Canvas navigation stays fixed while the graph itself moves. */
+#flCanvas{touch-action:none;overscroll-behavior:contain;user-select:none;cursor:grab}
+#flCanvas #flWorld{touch-action:none;transform-origin:0 0}
+#flCanvas.vp42hand #flWorld,#flCanvas.vp42hand #flWorld *{cursor:grab!important;-webkit-user-drag:none}
+#flCanvas.vp42moving,#flCanvas.vp42moving #flWorld *{cursor:grabbing!important}
+#flCanvas .vp42tools,#flCanvas .vp42map{position:absolute;z-index:5;bottom:16px;box-sizing:border-box;background:#fff;border:1px solid #dddfe5;border-radius:12px;box-shadow:0 2px 5px #141b2a08,0 6px 20px #141b2a0b}
+#flCanvas .vp42tools{left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;padding:5px;cursor:default;white-space:nowrap}
+#flCanvas .vp42tools i{height:17px;width:1px;background:#e3e4e9;margin:0 3px}
+#flCanvas .vp42tools button,#flCanvas .vp42zoom{display:flex;align-items:center;justify-content:center;height:31px;min-height:0;border-radius:7px;padding:0;width:32px;color:#3e4552;cursor:pointer;position:relative}
+#flCanvas .vp42tools button[aria-pressed=true]{background:#23262c;color:white}
+#flCanvas .vp42zoom{width:62px;font-size:12px;font-variant-numeric:tabular-nums;gap:4px;letter-spacing:0}
+#flCanvas .vp42zoom:hover{background:#f0f1f4}
+#flCanvas .vp42zoom .ico{width:13px;height:13px}
+#flCanvas .vp42zoom select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#flCanvas .vp42zoom:focus-within{outline:2px solid #87acf0}
+#flCanvas .vp42map{bottom:16px;left:16px;padding:5px;width:144px;cursor:crosshair;touch-action:none;overflow:hidden}
+#flCanvas .vp42map svg{width:100%;height:auto;display:block}
+#flCanvas .vp42map path,#flCanvas .vp42map rect{vector-effect:non-scaling-stroke;stroke-width:.85px}
+#flCanvas .vp42map path{fill:none;stroke:#a4adbc}
+#flCanvas .vp42map .vp42window{stroke:#8190a7;fill:#6e8adece;fill-opacity:.07;stroke-width:1px}
+#flCanvas.vp42small .vp42map{display:none}
+#flCanvas.vp42tight .vp42tools{padding:3px;gap:1px;bottom:10px}
+#flCanvas.vp42tight .vp42tools button{width:28px;height:30px}
+#flCanvas.vp42tight .vp42tools i{margin:0}
+#flCanvas.vp42tight .vp42zoom{width:54px;gap:1px}

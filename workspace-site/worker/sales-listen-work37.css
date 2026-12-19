@@ -1,0 +1,46 @@
+:is(#listening37,#mail32) .lw37panel,:is(#listening37,#mail32) .lw37buttons{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0}
+:is(#listening37,#mail32) .lw37panel button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:33px;padding:6px 11px;border-radius:8px;border:1px solid #dedfe4;background:#fff;color:#25272d;font-size:13px;font-weight:500;line-height:1.4;box-shadow:none}
+:is(#listening37,#mail32) .lw37panel button:hover{background:#f5f6f8}
+:is(#listening37,#mail32) .lw37panel button.lw37main{background:#232429;color:white;border-color:#232429}
+:is(#listening37,#mail32) .lw37panel button.lw37main:hover{background:#393b43}
+:is(#listening37,#mail32) .lw37panel .lw37note{flex-basis:100%;color:#875209;font-size:12px}
+:is(#listening37,#mail32) #lw37draft{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;flex:1 1 100%;min-width:0;color:#25272d;font-size:13px;line-height:1.5;text-align:left}
+#lw37draft strong{font-weight:600}
+#lw37draft blockquote{margin:0;padding:3px 0 3px 12px;border-left:2px solid #c9cdd6;overflow-wrap:anywhere}
+#lw37draft blockquote small{display:block;margin-bottom:4px}
+#lw37draft small{color:#626874;font-size:12px}
+#lw37draft label{display:grid;gap:5px;min-width:0;font-weight:500}
+#lw37draft .lw37pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));gap:9px}
+:is(#listening37,#mail32) #lw37draft input{min-width:0;width:100%;min-height:35px;padding:7px 10px;border:1px solid #d7d9df;background:white;border-radius:7px;color:#25272d;font:inherit;font-weight:400;box-sizing:border-box}
+:is(#listening37,#mail32) #lw37draft input:focus{outline:2px solid #dbe7ff;border-color:#5476b4}
+:is(#listening37,#mail32) #lw37draft p{margin:0;color:#875209;font-size:12px}
+:is(#listening37,#mail32) #lw37draft [role=alert]{color:#ac352c}
+#lw37draft [role=alert]:empty{display:none}
+:is(#listening37,#mail32) .lw37buttons{justify-content:flex-end}
+body[data-role=sales] .w29detail .lw37back{display:flex;align-items:center;gap:11px;width:100%;margin:12px 0 6px;padding:12px 15px;font-size:13px;text-align:left;line-height:1.5;white-space:normal;color:#25272d;background:white;border:1px solid #e1e4eb;border-radius:10px}
+body[data-role=sales] .w29detail .lw37back:hover{background:#f9fafc;border-color:#c2cee2}
+.lw37back span{min-width:0;overflow-wrap:anywhere}
+.lw37back b{font-weight:550}
+.lw37back small{display:block;color:#626874;font-size:12px}
+.lw37back .ico:last-child{margin-left:auto}
+/* Local supervision and review. These controls are also used in the inbox. */
+:is(#listening37,#mail32) .handover45{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:10px 12px;margin:12px 0;border:1px solid #e1e5ea;border-radius:10px;background:#f8f9fb;font-size:13px;line-height:1.5;color:#485466}
+:is(#listening37,#mail32) .handover45.held{background:#fff8e9;border-color:#e9d9b7;color:#78511c}
+.handover45 span{flex:1 1 155px}
+:is(#listening37,#mail32) .handover45 button,:is(#listening37,#ap43) .delivery45 button{display:inline-flex;gap:6px;align-items:center;color:#273447;min-height:34px;background:white;border:1px solid #cad2dc;padding:7px 11px;border-radius:8px;font-size:13px;line-height:1.4}
+:is(#listening37,#mail32) .handover45 button:hover{background:#f2f5fa}
+#lw37draft .lw45select{border:1px solid #dbe1ea;border-radius:10px;padding:4px 10px;min-width:0;margin:0}
+#lw37draft .lw45select legend{font-size:12px;color:#526071;max-width:100%;overflow-wrap:anywhere}
+#lw37draft .lw45select label{display:flex;align-items:flex-start;gap:9px;padding:8px 0;font-weight:400;overflow-wrap:anywhere}
+#lw37draft .lw45select label+label{border-top:1px solid #e4e7eb}
+#lw37draft .lw45select small{display:block;margin-bottom:2px}
+:is(#listening37,#mail32) #lw37draft input[type=checkbox],:is(#listening37,#ap43) .delivery45 input[type=checkbox]{appearance:auto;min-height:16px;width:16px;height:16px;flex:0 0 16px;margin:2px 0;padding:0;accent-color:#1d614f}
+#listening37 .thread45>div{padding:12px 0;border-bottom:1px solid #e2e6ed}
+#listening37 .thread45 p,:is(#listening37,#ap43) .delivery45 p.body45{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6;margin:10px 0;color:#283542}
+#listening37 .thread45 small,:is(#listening37,#ap43) .delivery45 small{display:block;line-height:1.5;color:#516171;font-size:12px}
+:is(#listening37,#ap43) .delivery45{display:grid;gap:6px;padding:12px;border:1px solid #d1e2de;background:#f5faf8;border-radius:10px;margin-top:10px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+:is(#listening37,#ap43) .delivery45 [role=alert]{color:#934c17}
+#listening37 .thread45 summary,:is(#listening37,#ap43) .delivery45 summary{font-size:13px;font-weight:550;color:#245c52;cursor:pointer;padding:6px 0}
+:is(#listening37,#ap43) .delivery45 label{display:flex;align-items:flex-start;gap:8px;font-weight:400;line-height:1.5;margin:8px 0;font-size:13px}
+:is(#listening37,#ap43) .delivery45 button{background:#214f45;color:white;border-color:#214f45;margin:4px 0 8px}
+:is(#listening37,#ap43) .delivery45 button:hover{background:#173b33}

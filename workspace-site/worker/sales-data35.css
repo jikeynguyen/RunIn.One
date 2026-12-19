@@ -1,0 +1,136 @@
+/* Data workspace: view controls stay with the table, operational actions open their own workspace. */
+#vt34 :is(.vtBand35,.vtOps35,.vtLinks35,.vtOrigin35,.vtBelow35,.vtBelow35 small,.vtRecord35>div,.vtRecord35 small,.vtSource35,.vtConnections35 button){
+ display:flex;align-items:center;gap:8px;min-width:0
+}
+#vt34 .vtBand35{justify-content:space-between;flex-wrap:wrap;margin:19px 0 3px}
+#vt34 .vtTitle{margin:0;max-width:100%}
+#vt34 .vtTitle select{max-width:min(370px,100%);font-size:15px;font-weight:600;letter-spacing:-.015em}
+#vt34 .vtTitle>.ico{width:17px;height:17px;left:2px}
+#vt34 .vtTitle>.ico:last-child{left:auto;width:14px;height:14px}
+#vt34 .vtOps35{gap:1px;flex-wrap:wrap}
+#vt34 .vtOps35 button{border:0;font-size:12px;color:#595d67;padding:5px 9px}
+#vt34 .vtOps35 button .ico{width:15px;height:15px}
+#vt34 .vtTabs button{min-height:42px;font-size:13px}
+#vt34 .vtTools label.vtLayout35{gap:0;padding-left:9px;height:34px}
+#vt34 .vtLayout35 select{field-sizing:content;appearance:auto;max-width:174px;border:0;background:none;color:var(--ink);padding:2px 6px;cursor:pointer}
+#vt34 .vtLayout35 .ico{height:15px;width:15px}
+#vt34 .vtTools{gap:9px;padding:14px 0}
+#vt34 .vtTools input{width:clamp(124px,15vw,190px)}
+#vt34 .vtTools select{cursor:pointer}
+#vt34 .vtTools select:is(#vtOrigin,#vtFilter){max-width:156px}
+#vt34 .vtTools label:focus-within{outline:2px solid #91afdf;outline-offset:1px}
+#vt34 .vtTools label :is(input,select):focus-visible{outline:none}
+#vt34 .vtLinks35{justify-content:flex-end;gap:2px}
+#vt34 .vtOrigin35{font-size:12px;gap:6px;color:#515662}
+#vt34 .vtOrigin35 i{width:7px;height:7px;border-radius:50%;flex:none}
+#vt34 .vtSrcC{background:#6c82d4}
+#vt34 .vtSrcM{background:#2b9c7e}
+#vt34 .vtSrcR{background:#90959f}
+#vt34 .vtSrcE{background:#c78830}
+#vt34 .vtLinksTitle35{text-align:center;font-weight:520;color:var(--sub);font-size:12px}
+#vt34 .vtQuick35{border:0;padding:0;min-height:29px;width:29px;border-radius:7px;color:#717784;background:transparent}
+#vt34 .vtQuick35.linked35{color:#255aaa;background:#edf3ff}
+#vt34 .vtQuick35:hover{background:#e2ebff;color:#1e51a3}
+#vt34 .vtQuick35:last-child{width:23px}
+#vt34 .vtDate35{padding:0;text-align:left;align-items:flex-start;gap:2px;flex-direction:column;border:0;background:transparent}
+#vt34 .vtDate35 small{font-size:11px}
+#vt34 .vtDate35:hover{color:#2459b3}
+#vt34 th:nth-child(3){text-align:right}
+#vt34 td{padding-block:10px}
+#vt34 td:last-child{width:96px;padding-inline:5px 9px}
+#vt34 td .vtName{max-width:clamp(172px,18vw,286px)}
+#vt34 .vtBelow35{gap:16px;padding:7px 4px}
+#vt34 .vtBelow35 small:last-child{margin-left:auto;gap:5px}
+#vt34 .vtBelow35 small .ico{width:13px;height:13px}
+#vt34 .vtBelow35 button{font-weight:510;font-size:12px;color:#414754;padding:4px 7px}
+#vt34 .vtAbout35{margin:0 0 10px}
+#vt34 .vtRecord35>div{justify-content:space-between}
+#vt34 .vtRecord35>div>b{font-size:16px;letter-spacing:-.016em;overflow-wrap:anywhere}
+#vt34 .vtRecord35 .vtStatus{flex:none}
+#vt34 .vtRecord35 p{margin:5px 0 7px;overflow-wrap:anywhere}
+#vt34 .vtRecord35 small{gap:5px;overflow-wrap:anywhere}
+#vt34 .vtRecord35 small>.ico{width:14px;height:14px}
+#vt34 .vtFields35{display:grid;grid-template-columns:1fr 1fr;gap:13px 17px;background:#f7f8fa;padding:13px 14px;margin:15px 0;border-radius:9px}
+#vt34 .vtFields35 strong{font-weight:550;display:block;margin-top:3px;overflow-wrap:anywhere}
+#vt34 .vtNext35 p{margin-top:3px;overflow-wrap:anywhere}
+#vt34 .vtConnections35{border-block:1px solid var(--line);margin-top:16px}
+#vt34 .vtConnections35 button{padding:12px 1px;width:100%;border:0;gap:11px;justify-content:flex-start;text-align:left;white-space:normal;border-radius:0}
+#vt34 .vtConnections35 button+button{border-top:1px solid var(--line)}
+#vt34 .vtConnections35 button>.ico:first-child{color:#3060af;width:18px;height:18px}
+#vt34 .vtConnections35 button span{flex:1;overflow-wrap:anywhere}
+#vt34 .vtConnections35 button small{margin-top:2px}
+#vt34 .vtConnections35 button>.ico:last-child{color:#727684}
+#vt34 .vtSource35{gap:10px;border-top:1px solid var(--line);padding:13px 0}
+#vt34 .vtSource35>span{flex:1}
+#vt34 .vtSource35 button{padding:4px 8px;font-size:12px}
+#vt34 .vtSource35 button .ico{height:14px;width:14px}
+#vt34 #vtWorkErr35{color:#984e0d;font-size:12px}
+body[data-role=sales] .vtRelated35{display:flex;gap:9px;flex-wrap:wrap;margin:10px 0}
+body[data-role=sales] .vtRelated35 button{display:inline-flex;align-items:center;gap:7px;color:#244f9a;background:#f4f7fd;padding:6px 10px;border:1px solid #dee6f5;border-radius:7px;min-height:33px;font-size:13px}
+body[data-role=sales] .vtRelated35 button:hover{background:#e7f0ff}
+body[data-role=sales] .vtRelated35 .ico{width:15px;height:15px}
+@container salesdesk (max-width:965px){
+ #vt34 :is(th,td){padding-inline:7px}
+ #vt34 .vtName{min-width:134px}
+ #vt34 td .vtName{max-width:163px}
+ #vt34 .vtTools label:not(.vtLayout35){flex:1;min-width:140px}
+ #vt34 .vtTools input{width:100%}
+ #vt34 .vtTools label.vtLayout35{flex:none}
+}
+@container salesdesk (max-width:770px){
+ #vt34 .vtTools>div{width:100%;justify-content:space-between}
+ #vt34 .vtTools{gap:8px}
+ #vt34 .vtOps35 button{padding-inline:6px}
+ #vt34 .vtBelow35{gap:8px;flex-wrap:wrap}
+ #vt34 .vtBand35{align-items:start}
+ #vt34 .vtTitle select{max-width:100%}
+}
+@container salesdesk (max-width:570px){
+ #vt34 .vtTop{gap:12px}
+ #vt34 .vtTop>div{width:100%;justify-content:space-between}
+ #vt34 .vtTools label:not(.vtLayout35){flex-basis:100%}
+ #vt34 .vtTools select:is(#vtOrigin,#vtFilter){max-width:none;flex:1}
+ #vt34 .vtTools .vtLayout35{max-width:60%}
+ #vt34 .vtBand35{margin-top:14px}
+ #vt34 .vtOps35{width:100%;justify-content:space-between}
+ #vt34 .vtOps35 button{gap:4px;padding-inline:4px}
+ #vt34 .vtTabs{gap:0;justify-content:space-between}
+ #vt34 .vtTabs button{gap:5px;padding-inline:6px}
+ #vt34 .vtBelow35 small:last-child{margin-left:0}
+ #vt34 .vtSource35{gap:7px}
+ #vt34 .vtFields35{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:11px;gap:10px}
+ #vt34 .vtScroll:has(table) td:first-child,#vt34 .vtScroll:has(table) th:first-child{position:sticky;left:0;background:#fff;box-shadow:1px 0 #ebecf1;z-index:1}
+ #vt34 .vtScroll:has(table) th:first-child{background:var(--soft)}
+ #vt34 td .vtName{max-width:136px}
+}
+
+
+/* Keep row actions reachable in the side-by-side preview and on phones. */
+#vt34 td .vtName .vtMeta35{display:none}
+#vt34 .vtLinks35{justify-content:center}
+#vt34 .vtLinksTitle35{padding-inline:5px 9px}
+@container salesdesk (max-width:895px){
+ #vt34 .vtScroll table :is(th,td):is(:nth-child(2),:nth-child(4)),#vt34 td .vtName .vtItem35{display:none}
+ #vt34 td .vtName .vtMeta35{display:block}
+ #vt34 td .vtName{max-width:clamp(134px,24cqw,196px)}
+ #vt34 .vtQuick35{min-height:32px;width:32px}
+}
+@container salesdesk (max-width:670px){
+ #vt34 .vtScroll table,#vt34 .vtScroll tbody{display:block;white-space:normal}
+ #vt34 .vtScroll thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+ #vt34 .vtScroll thead:focus-within{position:static;display:block;width:auto;height:auto;clip-path:none;overflow:auto}
+ #vt34 .vtScroll tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;padding:12px;border-bottom:1px solid var(--line);align-items:center}
+ #vt34 .vtScroll tbody tr:last-child{border-bottom:0}
+ #vt34 .vtScroll:has(table) tbody tr td{display:block;position:static;min-width:0;border:0;padding:0;box-shadow:none;background:none;width:auto}
+ #vt34 .vtScroll:has(table) tbody tr td:is(:nth-child(2),:nth-child(4)){display:none}
+ #vt34 .vtScroll tbody td .vtName{max-width:none;min-width:0}
+ #vt34 .vtScroll tbody tr td:nth-child(5){grid-area:2/1}
+ #vt34 .vtScroll tbody tr td:nth-child(6){grid-area:3/1}
+ #vt34 .vtScroll tbody tr td:nth-child(7){grid-area:2/2/4/3}
+ #vt34 .vtScroll td .vtLinks35{gap:4px;justify-content:flex-end}
+ #vt34 .vtScroll .vtQuick35{min-height:36px;width:36px;background-color:var(--soft)}
+ #vt34 .vtScroll .vtQuick35.linked35{background-color:#edf3ff}
+ #vt34 .vtScroll .vtQuick35:last-child{width:23px;background:transparent}
+ #vt34 .vtScroll .vtDate35{min-height:0;flex-direction:row;gap:5px;align-items:baseline;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+ #vt34 .vtScroll td.vtNum{font-size:12px;white-space:nowrap}
+}

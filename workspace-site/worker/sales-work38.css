@@ -1,0 +1,305 @@
+/* Compact views of one task list. The shell owns the only navigation bar. */
+:is(#work38,#manage38,#more38,.w38field){--w38line:#e1e6ee;--w38soft:#f4f7fc;--w38dim:#5b697f;--w38blue:#244fae;font-size:13px;line-height:1.48;letter-spacing:-.006em;color:#18263e;min-width:0;text-align:left}
+:is(#work38,#manage38,#more38,.w38field) :is(button,input,select){color:inherit;font:inherit;letter-spacing:inherit;padding:0;margin:0;min-width:0;border:0;background:none;box-shadow:none}
+:is(#work38,#manage38,#more38,.w38field) button{display:inline-flex;align-items:center;gap:7px;cursor:pointer;text-align:left;white-space:normal}
+:is(#work38,#more38,#manage38,.w38field) button:focus-visible{outline:2px solid #6a92d8;outline-offset:2px}
+:is(#work38,#manage38,#more38,.w38field) .ico{width:16px;height:16px;flex:none;stroke-width:1.7}
+:is(#work38,#manage38) :is(h1,h2,p,nav,form,article){margin:0;padding:0;color:inherit;line-height:inherit}
+:is(#work38,#manage38) :is(b,strong){font-weight:555}
+:is(#work38,#manage38) small{color:var(--w38dim);font-size:12px;line-height:1.55;font-weight:415}
+:is(#work38,#manage38) :is(.w38top,.w38tools,.w38bar,.w38search,.w38choose,h1){display:flex;gap:8px;align-items:center;min-width:0}
+:is(#work38,#manage38) .w38top{justify-content:space-between;gap:12px;flex-wrap:wrap}
+#work38 .w38top{margin-bottom:13px}
+#work38 h1{font-size:21px;line-height:1.4;font-weight:640;letter-spacing:-.025em;overflow-wrap:anywhere;gap:10px}
+#work38 .w38crumb{margin:0 0 14px}
+#work38 .w38crumb button{font-size:12px;color:var(--w38dim)}
+#work38 .w38crumb button:hover{color:var(--w38blue)}
+:is(#work38,#manage38) .w38btn{font-weight:505;min-height:33px;border:1px solid #dfe0e4;padding:6px 12px;border-radius:8px;background:#fff;white-space:nowrap}
+:is(#work38,#manage38) .w38btn:hover{background:var(--w38soft)}
+:is(#work38,#manage38) .w38btn.dark{color:white;background:#2b57be;border-color:#2b57be;box-shadow:0 1px 2px #18357b14}
+:is(#work38,#manage38) .w38btn.dark:hover{background:#214699}
+:is(#work38,#manage38,#settings34,.w38field) button.w38icon{justify-content:center;border-radius:7px;color:#696e78;flex:none;padding:0;min-width:30px;min-height:30px;align-items:center}
+:is(#work38,#manage38,#settings34,.w38field) button.w38icon:hover{color:#24272c;background:#eff0f3}
+:is(#work38,#settings34) button.w38icon.pinned{color:#2458ab;background:#ebf2ff}
+:is(#work38,#settings34) button.pinned:hover{background:#dde9ff}
+:is(#work38,#settings34) button.pinned .ico{fill:#d0e1ff}
+#work38 .w38tools .w38more{min-width:33px;min-height:33px;border:1px solid #dedfe3;color:#3a3d45}
+#work38 .w38text{color:var(--w38blue);font-weight:500}
+#work38 #w38tabs nav{display:flex;align-items:center;position:static;min-width:0;max-width:100%;width:max-content;overflow-x:auto;border-radius:9px}
+#work38 nav button{flex:none;font-weight:485}
+#work38 nav small{display:inline-grid;place-items:center;padding:0 6px;min-width:19px;min-height:18px;font-size:11px;line-height:1.25;border-radius:7px;background:#f1f2f4;font-weight:515;color:#555b66}
+#work38 .w38bar{padding:16px 0;gap:9px;flex-wrap:wrap}
+#work38 .w38search{min-height:34px;border:1px solid #dedfe4;border-radius:8px;padding:6px 10px;color:var(--w38dim);width:clamp(225px,27%,330px);margin-right:auto;min-width:0}
+#work38 .w38search input{color:#282b33;flex:1;outline:none;line-height:1.48}
+#work38 .w38search input::placeholder{color:#767b85}
+#work38 .w38choose{position:relative;max-width:245px;min-width:0}
+#work38 .w38choose[hidden]{display:none}
+#work38 .w38choose select{appearance:none;padding:6px 28px 6px 33px;min-height:34px;border-radius:8px;background:#fff;border:1px solid #dedfe4;color:#424650;cursor:pointer;text-overflow:ellipsis;max-width:100%;width:auto;font-weight:465}
+#work38 .w38choose .ico{position:absolute;left:10px;pointer-events:none;color:#565a65}
+#work38 .w38choose .ico:last-child{left:auto;right:9px;width:14px;height:14px}
+#work38 .w38search:focus-within,#work38 select:focus-visible,#manage38 :is(input,select):focus-visible{border-color:#85a9e4;outline:2px solid #e3edff}
+#work38 .w38tr{display:grid;align-items:center;gap:16px;width:100%;border-bottom:1px solid var(--w38line);min-height:72px;padding:12px 10px;cursor:pointer}
+#work38 .w38tr.task{grid-template-columns:minmax(0,2.15fr) minmax(128px,1fr) 126px minmax(98px,.63fr) 119px 32px}
+#work38 .w38tr.task.inside{grid-template-columns:minmax(0,2.65fr) 130px minmax(100px,.66fr) 123px 32px}
+#work38 .w38tr.directory{grid-template-columns:minmax(0,1.22fr) minmax(96px,.52fr) minmax(0,1.4fr) 125px 38px}
+#work38 .w38tr.w38head{min-height:35px;padding-block:8px;background:#f5f8fd;border-top:1px solid var(--w38line);font-size:12px;color:#4c607d;font-weight:510;cursor:default}
+#work38 .w38head span:last-child{text-align:center}
+#work38 .w38tr:not(.w38head):hover{background:#f8faff}
+#work38 .w38tr>*{min-width:0}
+#work38 .w38tr .w38icon{justify-self:center}
+#work38 .w38title{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);line-height:1.45;width:100%;text-align:left}
+#work38 .w38title b{font-size:13px;font-weight:570}
+#work38 .w38title small,#work38 .w38nearest span,#work38 .w38owner>span:last-child,.w38field button.w38project span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;min-width:0}
+#work38 .w38title:hover b,#work38 :is(.w38nearest,.w38name,.w38project):hover{color:var(--w38blue)}
+#work38 .w38name{gap:10px}
+#work38 :is(.w38name,.w38nearest,.w38project,.w38talk),#more38 button{justify-content:flex-start}
+#work38 #w38tabs .w38choose{display:none}
+#work38 .w38project span{white-space:normal;line-height:1.4;overflow-wrap:anywhere}
+#td31 .td31text .td38project{display:inline;color:#2859a6;font-size:12px;min-height:0;font-weight:500;padding:0;white-space:normal;overflow-wrap:anywhere}
+#td31 .td31text .td38project:hover{text-decoration:underline}
+#side.rail9 #menu .projectPin38 .w38mark{height:18px;width:18px;font-size:9px}
+
+#work38 .w38name b,#work38 .w38title b{overflow-wrap:anywhere}
+#work38 :is(.w38amount,.w38owner,.w38nearest){color:#4a4f59}
+#work38 .w38status{padding:3px 8px;border-radius:6px;display:inline-flex;align-items:center;justify-self:start;font-size:12px;font-weight:510;line-height:1.5;gap:6px;white-space:nowrap}
+#work38 .w38status i{height:7px;width:7px;border-radius:50%;flex:none;background:currentColor}
+#work38 .w38status.mine{color:#914900;background:#fff1d9}
+#work38 .w38status.mine i{background:#df902a}
+#work38 .w38status.wait{color:#67439a;background:#f2ecff}
+#work38 .w38status.wait i{background:#936bc1}
+#work38 .w38status.agent{color:#1d50ac;background:#e7efff}
+#work38 .w38status.agent i{background:#5481d3}
+#work38 .w38status.later{color:#4f637e;background:#ecf1f8}
+#work38 .w38status.later i{background:#969ca7}
+#work38 .w38status.done{color:#116950;background:#def5ec}
+#work38 .w38due{font-variant-numeric:tabular-nums;line-height:1.45;color:#464a53;font-size:12.5px}
+#work38 .w38due.soon{color:#a44c03;font-weight:570}
+#work38 .w38due.over{color:#b32d37;font-weight:580}
+#work38 .w38muted{color:var(--w38dim)}
+#work38 .w38empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:52px 12px;color:var(--w38dim);border-top:1px solid var(--w38line)}
+#work38 .w38empty>.ico{height:23px;width:23px}
+.w38field{display:flex;gap:3px;align-items:center;min-width:0}
+.w38field .w38project,.w38field .w38project span{color:#404650;font-size:13px}
+.w38field button.w38project{max-width:100%;flex:0 1 auto;padding:3px 0;gap:7px;min-width:0}
+.w38field .w38project:hover span,.w38field .w38project.w38none:hover{color:var(--w38blue)}
+#work38 .w38project.w38none,.w38field .w38project.w38none{color:var(--w38dim);font-size:12px}
+.w38field button.w38change{min-height:24px;min-width:24px}
+body[data-role=sales] .w38mark{display:inline-grid;place-items:center;flex:none;height:20px;width:20px;border-radius:5px;background:#e8effc;color:#345a98;font-size:9px;line-height:1;font-style:normal;font-weight:640;letter-spacing:0}
+body[data-role=sales] .w38mark.m1{background:#e4f3ef;color:#1e7161}
+body[data-role=sales] .w38mark.m2{background:#f3eafd;color:#74499a}
+body[data-role=sales] .w38mark.m3{background:#fbeedb;color:#955518}
+body[data-role=sales] .w38mark.m4{background:#e9eafa;color:#515aa4}
+#work38 .w38name .w38mark,#work38 h1 .w38mark{height:31px;width:31px;border-radius:9px;font-size:12px}
+body[data-role=sales] #side.rail9 #menu .navItems34>.r9link.projectPin38{display:flex;align-items:center;gap:8px}
+body[data-role=sales] #side.rail9 #menu .projectPin38>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+body[data-role=sales] #side.rail9 #menu .projectPin38>.ico{margin-left:auto;height:13px;width:13px;color:#747985}
+body[data-role=sales].fold #side.rail9 #menu .projectPin38>.ico{display:none}
+#work38 .w38talk,#work38 .w38file summary{display:flex;align-items:center;gap:12px;padding:15px 8px;cursor:pointer;border-bottom:1px solid var(--w38line);width:100%;list-style:none}
+#work38 .w38file summary::-webkit-details-marker{display:none}
+#work38 .w38file summary>span,#work38 .w38talk>span{display:grid;gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
+#work38 .w38file[open] summary .ico:last-child{transform:rotate(180deg)}
+#work38 .w38file p{margin:14px 10px 8px 35px}
+#work38 .w38file button{margin:0 10px 12px 35px}
+#work38 .w38talk:hover,#work38 .w38file summary:hover{background:#f8f9fb}
+#manage38,#more38{margin:auto;border:1px solid #dedfe4;border-radius:13px;background:white;box-shadow:0 10px 45px #1822361f,0 2px 7px #1822360d;padding:0;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
+#manage38{width:416px}
+#manage38::backdrop{background:#151b283d}
+#manage38 form{display:grid;gap:14px;padding:18px;grid-template-columns:minmax(0,1fr)}
+#manage38 h2{font-size:16px;letter-spacing:-.018em;font-weight:600}
+#manage38 p{color:#424955;overflow-wrap:anywhere}
+#manage38 label{display:grid;gap:6px;font-weight:510}
+#manage38 select,#manage38 input{width:100%;box-sizing:border-box;border:1px solid #d9dce2;padding:8px 10px;border-radius:8px;min-height:36px;font-weight:430}
+#manage38 .w38tools{justify-content:flex-end}
+#manage38 #w38error{color:#aa4024}
+#manage38 #w38error:empty{display:none}
+#more38{inset:auto;position:fixed;margin:0;padding:5px;width:211px;border-radius:10px}
+#more38:popover-open{display:grid;gap:1px}
+#more38 button{width:100%;padding:8px 9px;gap:9px;border-radius:6px}
+#more38 button:hover,#more38 button:focus-visible{background:var(--w38soft);outline:none}
+@container salesdesk (width < 970px){
+ #work38 .w38tr{gap:10px;padding-inline:5px}
+ #work38 .w38tr.task{grid-template-columns:minmax(0,1.85fr) minmax(125px,1fr) 122px 96px 107px 30px}
+ #work38 .w38tr.directory{grid-template-columns:minmax(0,1fr) 94px minmax(0,1.15fr) 108px 34px}
+ #work38 .w38tr.task.inside{grid-template-columns:minmax(0,1fr) 116px 95px 108px 30px}
+ #work38 #w38tabs nav{gap:15px}
+}
+@container salesdesk (width < 830px){
+ #work38 .w38tr.task:not(.inside){grid-template-columns:minmax(0,1fr) 122px 92px 108px 30px}
+ #work38 .w38tr.task:not(.inside) .w38title{grid-column:1;grid-row:1}
+ #work38 .w38tr.task:not(.inside) .w38field{grid-row:2;grid-column:1}
+ #work38 .w38tr.task:not(.inside){row-gap:4px}
+ #work38 .w38tr.task:not(.inside) .w38head,#work38 .w38tr.task.w38head:not(.inside)>span:nth-child(2){display:none}
+ #work38 .w38tr.task:not(.inside) .w38project{font-size:12px;padding:1px 0}
+ #work38 .w38tr.task:not(.inside) .w38mark{height:18px;width:18px;font-size:9px}
+ #work38 .w38tr.task:not(.inside) .w38title small{display:none}
+ #work38 .w38tr.task:not(.inside):not(.w38head)>:nth-child(n+3){grid-row:1/3}
+ #work38 #w38tabs nav{gap:12px}
+ #work38 nav button{font-size:12.5px;gap:5px}
+ #work38 .w38choose{max-width:200px}
+}
+@container salesdesk (width < 670px){
+ #work38 #w38tabs:has(nav button:nth-child(4)) nav{display:none}
+ #work38 #w38tabs:has(nav button:nth-child(4)) .w38choose{display:flex;max-width:100%}
+ #work38 #w38scope{width:100%;background:#f8f9fb;font-weight:510}
+ #work38 .w38tr.w38head{display:none}
+ #work38 .w38tr.task,#work38 .w38tr.task.inside,#work38 .w38tr.task:not(.inside),#work38 .w38tr.directory{grid-template-columns:minmax(0,1fr) auto 30px;gap:7px 9px;min-height:0;padding:14px 2px}
+ #work38 .w38tr.task:not(.inside):not(.w38head)>:nth-child(n+3){grid-row:auto}
+ #work38 article.w38tr:first-child,#work38 .w38head+article{border-top:1px solid var(--w38line)}
+ #work38 .w38tr.task .w38title,#work38 .w38tr.task:not(.inside) .w38title,#work38 .w38name{grid-area:1/1/2/3}
+ #work38 .w38tr.task .w38title small{display:none}
+ #work38 .w38tr.task .w38field,#work38 .w38tr.task:not(.inside) .w38field,#work38 .w38nearest{grid-area:2/1/3/4}
+ #work38 .w38tr.task .w38status,#work38 .w38tr.task:not(.inside):not(.w38head) .w38status,#work38 .w38amount{grid-area:3/1/4/2}
+ #work38 .w38tr.task .w38owner,#work38 .w38tr.task:not(.inside):not(.w38head) .w38owner{grid-area:2/2/3/4;justify-self:end;max-width:123px;font-size:12px}
+ #work38 .w38tr.task:not(.inside) .w38field{padding-right:126px}
+ #work38 .w38tr.task .w38due,#work38 .w38tr.task:not(.inside):not(.w38head) .w38due,#work38 .w38tr.task .w38muted,#work38 .w38tr.task:not(.inside):not(.w38head) .w38muted,#work38 .directory .w38due,#work38 .directory>:nth-child(4){grid-area:3/2/4/4;justify-self:end}
+ #work38 .w38tr .w38icon,#work38 .w38tr.task:not(.inside):not(.w38head) .w38icon{grid-area:1/3/2/4}
+ #work38 .w38tr.task.inside .w38owner{grid-area:2/1/3/4;justify-self:start;max-width:none}
+ #work38 .w38owner .w38avatar{height:22px;width:22px;font-size:10px}
+ #work38 .w38bar{gap:7px;padding:12px 0}
+ #work38 .w38bar:has(#w38project) .w38search{flex:1 1 100%}
+ #work38 .w38search{flex:1}
+ #work38 .w38choose:has(#w38project){margin-right:auto;max-width:calc(100% - 154px)}
+ #work38 nav button{height:39px}
+ #work38 .w38top{gap:7px;margin-bottom:10px}
+ #work38 h1{font-size:19px}
+ #work38 .w38tools{gap:5px}
+ #work38 .w38btn{padding-inline:9px}
+ #work38 .w38amount,#work38 .w38nearest{font-size:12px}
+ #work38 .w38talk{gap:6px}
+ #work38 .w38talk>small{max-width:88px}
+}
+@container salesdesk (width < 380px){
+ #work38 .w38tools{flex-wrap:wrap}
+ #work38 .w38btn,#work38 .w38choose select{font-size:12px}
+ #work38 .w38choose select{padding-left:27px;padding-right:22px}
+ #work38 .w38choose .ico{left:7px;width:14px}
+ #work38 .w38choose .ico:last-child{right:5px}
+ #work38 .w38search{gap:5px;padding-inline:7px}
+ #work38 .w38search input{font-size:12px}
+}
+
+
+/* Project identity and employee cues match across the rail, list and cards. */
+#work38 .w38owner,#work38 .w38members{display:flex;align-items:center;gap:7px;min-width:0}
+#work38 .w38avatar{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:10.5px;font-weight:555;background:#ebeefe;color:#4b5084}
+#work38 .w38avatar.tone0{background:#dbefed;color:#1b645f}
+#work38 .w38avatar.tone1{background:#f1e4fd;color:#754693}
+#work38 .w38avatar.tone2{background:#e2ecff;color:#315799}
+#work38 .w38members{gap:0}
+#work38 .w38members .w38avatar{height:30px;width:30px;border:2px solid #fff}
+#work38 .w38members .w38avatar+.w38avatar{margin-left:-6px}
+#work38 .w38mark.m0{background:#e4edff;color:#2d59b1}
+#work38 .w38mark.m1{background:#def3ed;color:#187666}
+#work38 .w38mark.m2{background:#f0e7fd;color:#7c49ac}
+#work38 .w38mark.m3{background:#fff0d7;color:#a06113}
+#work38 .w38mark .ico{width:18px;height:18px}
+#work38 .w38field .w38project:not(.w38none) span{color:#304d7a}
+#work38 .w38field .w38project:hover span{text-decoration:underline}
+#work38 .w38title b{color:#1b2c47}
+#work38 .w38title:hover b{color:var(--w38blue)}
+#work38 .w38top .w38crumb,#work38 .w38crumb button{color:var(--w38blue)}
+#work38 .w38tr.w38head{border-radius:9px 9px 0 0}
+#work38 .w38tr{padding-inline:14px}
+#work38 .w38tr .w38status{white-space:normal}
+#work38 .w38tr .w38status.agent{gap:4px;padding-inline:6px}
+#work38 .w38tr.directory .w38amount{width:100%;max-width:135px}
+#work38 .w38layouts{display:flex;align-items:center;gap:2px;border-radius:9px;padding:3px;background:#f1f4f9;border:1px solid #e7ebf2;max-width:100%;width:max-content}
+#work38 #w38tabs nav{gap:2px;background:#f1f4f9;border:1px solid #e7ebf2;padding:3px;overflow-y:hidden;scrollbar-width:none}
+#work38 :is(.w38layouts,#w38tabs nav) button{border:none;border-radius:6px;color:#536078;min-height:28px;height:auto;padding:5px 10px;white-space:nowrap;line-height:1.45;gap:6px}
+#work38 :is(.w38layouts,#w38tabs nav) button:hover{color:#1848a4;background:#e9effc}
+#work38 :is(.w38layouts,#w38tabs nav) button[aria-pressed=true]{background:white;color:#1e4da8;box-shadow:0 1px 3px #34466d1a,0 0 0 1px #1a3e7008;font-weight:555}
+#work38 #w38tabs nav small{background:#e5eaf3;color:#45556d;border-radius:5px}
+#work38 #w38tabs nav [aria-pressed=true] small{background:#e4edff;color:#1a4eac}
+#work38 #w38tabs nav [data-do="w38:filter:mine"] small{background:#ffebcc;color:#934505}
+#work38 .w38layouts .ico{width:15px;height:15px;stroke-width:1.8}
+#work38 .w38layouts button{font-size:12px}
+#work38 .w38cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#work38 .w38card{display:flex;flex-direction:column;gap:16px;border-radius:13px;padding:19px 20px 12px;background:white;border:1px solid #dfe5ef;box-shadow:0 2px 5px #19386f06;cursor:pointer;min-width:0}
+#work38 .w38card:hover{border-color:#b4c9ee;box-shadow:0 3px 12px #2049890b}
+#work38 .w38cardTop,#work38 .w38cardFoot,#work38 .w38progress>div{display:flex;align-items:center;gap:10px}
+#work38 .w38cardTop .w38name{flex:1;font-size:15px;line-height:1.4;letter-spacing:-.012em}
+#work38 .w38cardTop .w38name b{font-weight:590;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#work38 .w38cardTop .w38name .w38mark{height:34px;width:34px}
+#work38 .w38cardTop .w38name .ico{height:19px;width:19px}
+#work38 .w38progress{font-size:12px;color:#556882;--bar:#4974d0}
+#work38 .w38progress.finished{--bar:#269276}
+#work38 .w38progress>div{justify-content:space-between}
+#work38 .w38progress strong{color:#2b446b;line-height:1.4;font-size:12.5px;font-variant-numeric:tabular-nums}
+#work38 .w38progress progress{appearance:none;display:block;width:100%;height:5px;border:0;border-radius:8px;background:#e9eef6;overflow:hidden;margin-top:7px;accent-color:var(--bar)}
+#work38 progress::-webkit-progress-bar{background:#e9eef6;border-radius:8px}
+#work38 progress::-webkit-progress-value{background:var(--bar);border-radius:8px}
+#work38 progress::-moz-progress-bar{background:var(--bar);border-radius:8px}
+#work38 .w38card .w38highlight{padding:10px 12px;gap:9px;width:100%;background:#f5f8fd;border-radius:8px;min-height:65px;justify-content:flex-start}
+#work38 .w38card .w38highlight:hover{background:#eef3ff}
+#work38 .w38highlight>span:first-child{display:grid;flex:1;min-width:0;gap:4px}
+#work38 .w38highlight b{font-weight:540;font-size:13px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#work38 .w38meta{display:flex;align-items:center;gap:8px;color:var(--w38dim);font-size:12px;flex-wrap:wrap}
+#work38 .w38meta span:last-child{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#work38 .w38meta .w38due{color:inherit;font-size:12px}
+#work38 .w38meta .w38due.soon{color:#a44c03}
+#work38 .w38meta .w38due.over{color:#b32d37}
+#work38 .w38meta .w38due:before{content:'Hạn · '}
+#work38 .w38meta .w38due:is(.soon,.over):before{content:none}
+#work38 .w38meta span:last-child:before{content:'·';margin-right:8px}
+#work38 .w38highlight>.ico{color:#677995;width:14px}
+#work38 .w38highlight :is(.w38status.later){background:#e6edf7}
+#work38 .w38highlight.complete{color:#14694f;background:#edf9f4}
+#work38 .w38highlight.first{color:var(--w38blue)}
+#work38 .w38cardFoot{margin-top:auto;border-top:1px solid var(--w38line);padding-top:10px;gap:17px}
+#work38 .w38cardFoot button{color:var(--w38blue);gap:6px;min-height:27px;font-size:12px;font-weight:510;white-space:nowrap}
+#work38 .w38cardFoot button:hover{color:#153780;text-decoration:underline}
+#work38 .w38cardFoot button .ico{width:15px;height:15px}
+#work38 .w38cardFoot .w38open{margin-left:auto;color:#627591;min-width:21px;justify-content:center}
+@container salesdesk (width >= 966px){
+ #work38.isDirectory{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:14px;row-gap:17px}
+ #work38.isDirectory .w38top,#work38.isDirectory #w38rows{grid-column:1/-1;margin:0}
+ #work38.isDirectory .w38bar{padding:0;justify-content:flex-end;flex-wrap:nowrap}
+ #work38.isDirectory .w38search{margin:0;width:auto;max-width:290px;flex:1}
+ #work38.isDirectory .w38bar .w38choose{flex:none}
+}
+@container salesdesk (width < 966px){
+ #work38 .w38cards{gap:12px}
+ #work38 .w38card{padding:15px 15px 9px;gap:14px}
+ #work38 .w38tr{padding-inline:7px}
+ #work38 .w38cardFoot{gap:12px}
+ #work38 #w38tabs nav button{padding-inline:7px;gap:5px;font-size:12px}
+ #work38 .w38layouts button{padding-inline:8px}
+}
+@container salesdesk (width < 790px){
+ #work38 .w38cards{grid-template-columns:minmax(0,1fr)}
+ #work38 .w38tr{padding-inline:5px}
+ #work38 .w38layouts button span{display:none}
+ #work38 .w38layouts button{padding:5px 9px}
+ #work38.isTasks #w38tabs:has(nav button:nth-child(6)) nav{display:none}
+ #work38.isTasks #w38tabs:has(nav button:nth-child(6)) .w38choose{display:flex;max-width:100%}
+}
+@container salesdesk (width < 670px){
+ #work38 .w38tr.directory .w38amount{max-width:110px}
+}
+@container salesdesk (width < 580px){
+ #work38.isDirectory .w38search{flex:1 0 100%}
+ #work38.isDirectory .w38layouts{margin-left:auto}
+ #work38.isDirectory .w38layouts button span{display:inline}
+ #work38.isDirectory .w38bar{padding-block:10px 14px}
+ #work38 .w38cardFoot button{min-height:32px}
+ #work38 .w38cardFoot{padding-top:7px}
+ #work38 .w38cardTop .w38name{font-size:14px}
+ #work38 .w38cardTop{gap:6px}
+ #work38 .w38card .w38highlight{gap:6px;padding:9px 10px}
+ #work38 .w38cardFoot{gap:13px}
+}
+@container salesdesk (width < 395px){
+ #work38.isDirectory .w38layouts button span,#work38 .w38cardFoot .w38open,#work38 .w38card .w38highlight>.ico{display:none}
+ #work38 .w38card{padding:13px 12px 8px;gap:12px}
+ #work38 .w38cardFoot{justify-content:space-between;gap:3px}
+ #work38 .w38cardFoot button{font-size:11.5px;gap:4px}
+ #work38 .w38cardFoot button .ico{width:13px;height:13px}
+ #work38 #w38tabs nav button{padding-inline:6px;gap:4px;white-space:normal;line-height:1.35}
+ #work38 #w38tabs nav small{font-size:10px;min-width:16px;padding:0 4px}
+ #work38 .w38highlight .w38status{font-size:11px;padding-inline:6px}
+}
+@container salesdesk (width < 330px){
+ #work38 .w38members,#work38 .w38cardFoot button .ico{display:none}
+ #work38 #w38tabs:has(nav button:nth-child(3)) nav{display:none}
+ #work38 #w38tabs:has(nav button:nth-child(3)) .w38choose{display:flex;max-width:100%}
+}

@@ -1,0 +1,10 @@
+/* Edit a linked appointment in its original table dialog. */
+#lcForm35 .lcSource35{display:flex;align-items:center;gap:8px;margin-bottom:16px;font-weight:550;overflow-wrap:anywhere}
+#lcForm35 .lcSource35 .ico{color:#5d6982}
+#lcForm35 .vtEnd{flex-wrap:wrap}
+#lcForm35 .vtEnd .lcDelete35{color:#994128}
+#lcForm35>.vtEnd .lcDelete35{margin-right:auto;border-color:transparent}
+#lcForm35 .vtEnd button:disabled{opacity:.5;cursor:default}
+#vt34 #lcError35{font-size:12px;color:#9b461f}
+#lcConfirm35{margin-top:16px;background:#fff6e9;border-radius:10px;padding:12px 14px}
+#lcConfirm35 .vtEnd{margin-top:10px}

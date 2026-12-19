@@ -1,0 +1,137 @@
+/* Local virtual tables. Source status stays distinct from the working stage. */
+#vt34{--line:#e5e6ea;--sub:#686b75;--soft:#f7f7f9;--ink:#24262c;min-width:0;font-size:13px;line-height:1.48;color:var(--ink);letter-spacing:-.008em}
+#vt34 :is(h1,h2,p){margin:0;color:inherit;padding:0}
+#vt34 h1{font-size:20px;line-height:1.4;font-weight:640;letter-spacing:-.03em}
+#vt34 h2{font-size:14px;font-weight:610}
+#vt34 b{font-weight:570}
+#vt34 small{font-size:12px;line-height:1.45;color:var(--sub);display:block}
+#vt34 .ico{width:16px;height:16px;flex:none;stroke-width:1.7}
+#vt34 :is(input,select,textarea,button){font:inherit;letter-spacing:inherit;color:inherit;min-width:0;background:white;margin:0;border:1px solid #dedfe4;border-radius:8px;box-shadow:none;padding:7px 10px}
+#vt34 :is(input,select,textarea,button):focus-visible{outline:2px solid #6b94df;outline-offset:-1px}
+#vt34 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;min-height:33px;white-space:nowrap;padding:5px 10px}
+#vt34 button:hover{background:#f2f3f6}
+#vt34 .vtDark{background:#25262a;color:white;border-color:#25262a}
+#vt34 .vtDark:hover{background:#121317}
+#vt34 .vtTint{color:#235bb7;border-color:#d9e3f6;background:#f4f8ff}
+#vt34 .vtTint:hover{background:#e7f0ff}
+#vt34 :is(.vtTop,.vtTop>div,.vtTools,.vtTools>div,.vtTabs,.vtTools label,.vtTitle,.vtOwner,.vtFoot,.vtFoot span,.vtMonth,.vtEnd,.vtDialogTop,.vtRead b,.vtRead small,.vtBar,.vtAreas h2){display:flex;align-items:center;gap:8px;min-width:0}
+#vt34 :is(.vtTop,.vtTools,.vtFoot){flex-wrap:wrap}
+#vt34 :is(.vtTop,.vtFoot,.vtDialogTop){justify-content:space-between}
+#vt34 .vtTitle{width:fit-content;max-width:100%;position:relative;margin:14px 0 4px}
+#vt34 .vtTitle>.ico{color:var(--sub);position:absolute;left:1px;pointer-events:none}
+#vt34 .vtTitle>.ico:last-child{left:auto;right:6px}
+#vt34 .vtTitle select{cursor:pointer;appearance:none;border:0;padding:6px 28px 6px 24px;font-weight:560;font-size:14px;max-width:320px;field-sizing:content;text-overflow:ellipsis}
+#vt34 .vtTitle select:hover{background:var(--soft)}
+#vt34 .vtTabs{gap:8px;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid var(--line)}
+#vt34 .vtTabs button{flex:none;border:0;border-radius:0;color:var(--sub);min-height:43px;padding-inline:10px}
+#vt34 .vtTabs button.vtOn{color:var(--ink);box-shadow:inset 0 -2px var(--ink);font-weight:560}
+#vt34 .vtTools{padding:16px 0}
+#vt34 .vtTools label{padding-left:10px;gap:0;border:1px solid #dedfe4;background:white;color:var(--sub);border-radius:8px}
+#vt34 .vtTools input{height:32px;width:185px;padding:4px 8px;border:0;background:transparent;color:var(--ink)}
+#vt34 .vtTools select{height:34px;padding:3px 8px}
+#vt34 .vtTools>div{margin-left:auto}
+#vt34 :is(.vtScroll,.vtAreas section,.vtReport section,.vtKpi,.vtTime){border-radius:11px;overflow:auto;scrollbar-width:thin;border:1px solid var(--line)}
+#vt34 table{display:table;border-collapse:collapse;width:100%;font:inherit;white-space:nowrap;text-align:left;color:inherit}
+#vt34 td,#vt34 th{padding:11px 13px;text-align:left;vertical-align:middle;background:transparent;font:inherit;color:inherit;border:0;border-bottom:1px solid var(--line)}
+#vt34 th{background:var(--soft);padding:3px 9px}
+#vt34 th button{border:0;background:transparent;color:var(--sub);padding:0 4px;flex-direction:row-reverse;font-size:12px;font-weight:520}
+#vt34 th .ico{width:12px;height:12px}
+#vt34 th[aria-sort] button,#vt34 th button:hover{color:var(--ink)}
+#vt34 tr:hover td{background:#fbfcfe}
+#vt34 tr:last-child td{border-bottom:0}
+#vt34 td.vtNum{text-align:right;font-variant-numeric:tabular-nums}
+#vt34 :is(.vtName,.vtNext,.vtLine,.vtEvent,.vtGhost){padding:0;border:0;background:transparent;text-align:left;white-space:normal}
+#vt34 .vtName{display:block;width:100%;min-width:152px;max-width:246px}
+#vt34 .vtName :is(b,small){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#vt34 .vtName small{margin-top:2px}
+#vt34 :is(.vtName,.vtNext,.vtLine):hover{color:#2459b3}
+#vt34 .vtNext{justify-content:space-between;min-width:160px;max-width:300px;width:100%;color:#535661}
+#vt34 .vtNext span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#vt34 .vtOwner{gap:6px}
+#vt34 .vtOwner i{border-radius:50%;display:inline-grid;place-items:center;width:23px;height:23px;background:#ecedf2;color:#56596b;font-size:11px;font-style:normal;font-weight:600;flex:none}
+#vt34 .vtOwner .vtP1{background:#d8eee9;color:#246453}
+#vt34 .vtOwner .vtP2{background:#e8e2f9;color:#604796}
+#vt34 .vtOwner .vtP3{background:#dceafa;color:#335e8a}
+#vt34 .vtS0{color:#545761;background:#ededef}
+#vt34 .vtS1{color:#235da6;background:#e8f0ff}
+#vt34 .vtS2{color:#885210;background:#fff2dc}
+#vt34 .vtS3{color:#146b51;background:#e0f4ed}
+#vt34 .vtStatus{font-size:12px;display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:12px;white-space:nowrap}
+#vt34 .vtStatus::before{content:"";height:6px;width:6px;border-radius:50%;background:currentColor}
+#vt34 .vtLate{color:#a04d00}
+#vt34 :is(.vtFoot,.vtHint){font-size:12px;color:var(--sub);margin-top:12px}
+#vt34 .vtFoot .ico{width:13px;height:13px}
+#vt34 .vtBoard{display:grid;grid-template-columns:repeat(4,minmax(210px,1fr));gap:12px;overflow:auto}
+#vt34 .vtBoard section{padding:10px;background:var(--soft);border-radius:11px;min-height:165px}
+#vt34 .vtBoard section>div:first-child,#vt34 .vtCard>span:last-child{display:flex;justify-content:space-between;align-items:center;gap:6px}
+#vt34 .vtBoard section>div:first-child{padding:3px 4px 10px}
+#vt34 .vtCard{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;text-align:left;white-space:normal;gap:4px;margin-bottom:10px;padding:12px;width:100%;cursor:grab;overflow-wrap:anywhere}
+#vt34 .vtCard>span:last-child{margin-top:8px;font-size:12px;color:var(--sub)}
+#vt34 .vtBoard .vtGhost{color:var(--sub);width:100%}
+#vt34 .vtMonth{margin-bottom:12px}
+#vt34 .vtCalendar{display:grid;grid-template-columns:repeat(7,minmax(96px,1fr));min-width:680px}
+#vt34 .vtCalendar>b,#vt34 .vtCalendar>div{padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12px;color:var(--sub)}
+#vt34 .vtCalendar>b{text-align:center;background:var(--soft)}
+#vt34 .vtCalendar>div{min-height:84px}
+#vt34 .vtCalendar .vtToday{background:#f2f7ff;color:#1755a4;font-weight:600}
+#vt34 .vtCalendar .vtOut{background:var(--soft);color:#888b94}
+#vt34 .vtAppointment{display:block;text-align:left;border:none;font-size:12px;width:100%;margin-top:3px;overflow:hidden;text-overflow:ellipsis;padding:3px 5px;min-height:24px;border-radius:4px}
+#vt34 .vtTime{padding:4px 13px}
+#vt34 .vtEvent{display:grid;grid-template-columns:80px 8px minmax(0,1fr) auto;gap:14px;width:100%;padding:12px 7px;border-bottom:1px solid var(--line);border-radius:0;overflow-wrap:anywhere}
+#vt34 .vtEvent:last-child{border-bottom:0}
+#vt34 .vtEvent i{height:8px;border-radius:50%;background:#6d92d6}
+#vt34 .vtKpi,#vt34 .vtReport,#vt34 .vtAreas,#vt34 .vtPair{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#vt34 .vtKpi{grid-template-columns:2fr 1fr 1fr;margin-bottom:14px}
+#vt34 .vtKpi>div,#vt34 .vtReport section,#vt34 .vtAreas section{padding:17px}
+#vt34 .vtKpi b{font-size:20px;letter-spacing:-.025em}
+#vt34 .vtBar{justify-content:space-between;margin-top:17px}
+#vt34 .vtBar>span{width:130px;overflow-wrap:anywhere}
+#vt34 .vtBar>i{flex:1;border-radius:4px;height:7px;background:#eef0f5}
+#vt34 .vtBar>i i{display:block;background:#7198db;height:100%;border-radius:4px}
+#vt34 .vtAreas h2 small{margin-left:auto}
+#vt34 .vtLine{display:flex;justify-content:flex-start;width:100%;padding:10px 0;gap:8px;overflow-wrap:anywhere}
+#vt34 .vtLine span{flex:1}
+#vt34 .vtEmpty{padding:40px 10px;text-align:center;color:var(--sub);display:grid;justify-items:center;gap:12px}
+
+
+#vtDialog{font:inherit;color:var(--ink);background:white;border:1px solid var(--line);border-radius:15px;box-shadow:0 18px 56px #181a2529;width:min(510px,95vw);max-width:95vw;max-height:90dvh;padding:0;overflow:auto;margin:auto}
+#vtDialog::backdrop{background:#1b213440}
+#vtDialog .vtDialogTop{position:sticky;top:0;z-index:1;background:white;border-bottom:1px solid var(--line);padding:11px 18px}
+#vt34 .vtDialogTop h2{font-size:16px}
+#vt34 .vtDialogTop button{width:32px}
+#vt34 .vtPad{padding:18px 20px}
+#vt34 .vtPad label{display:grid;gap:5px;margin-bottom:12px;font-size:13px;color:#555965;font-weight:520}
+#vt34 .vtPad :is(input,textarea,select){font-size:13px;font-weight:400;width:100%;color:var(--ink)}
+#vt34 .vtPad textarea{resize:vertical}
+#vt34 .vtPad .vtHint{margin:9px 0 16px}
+#vt34 .vtEnd{justify-content:flex-end;margin-top:16px}
+#vt34 .vtRead{padding:12px 14px;border-radius:10px;background:var(--soft);margin-bottom:14px;overflow-wrap:anywhere}
+#vt34 .vtRead p{margin:5px 0}
+#vt34 .vtRead button:not(.vtLine){margin-top:10px}
+#vt34 .vtQuestions{display:grid;gap:4px;margin:6px 0 16px}
+#vt34 .vtQuestions button{justify-content:flex-start;padding:5px 7px}
+#vt34 .vtQuestions button:hover{color:#255eb8;background:#f4f6fa}
+@container salesdesk (max-width:760px){
+ #vt34 .vtTools>div{margin-left:0}
+ #vt34 .vtTools label{flex:1}
+ #vt34 .vtTools input{width:100%}
+ #vt34 .vtTop button{padding:4px 8px}
+ #vt34 .vtKpi,#vt34 .vtReport,#vt34 .vtAreas{grid-template-columns:1fr}
+ #vt34 .vtKpi{gap:0}
+ #vt34 .vtKpi>div{padding:10px 13px}
+ #vt34 .vtEvent{grid-template-columns:66px minmax(0,1fr);gap:6px}
+ #vt34 .vtEvent i{display:none}
+ #vt34 .vtEvent>.vtStatus{grid-column:2;width:fit-content}
+}
+@container salesdesk (max-width:465px){
+ #vt34 .vtTools>div{width:100%}
+ #vt34 .vtFoot span{white-space:normal}
+ #vt34 .vtPair{grid-template-columns:minmax(0,1fr);gap:0}
+ #vt34 .vtTitle select{max-width:100%}
+ #vt34 .vtTop h1{font-size:18px}
+ #vt34 .vtTop button{font-size:12px}
+}
+@media(max-width:640px){
+ #vt34 .vtPad :is(input,textarea,select),#vt34 .vtTools input{font-size:16px}
+ #vt34 .vtPad :is(input,textarea)::placeholder,#vt34 .vtTools input::placeholder{font-size:13px}
+}

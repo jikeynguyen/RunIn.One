@@ -1,0 +1,172 @@
+/* A quiet, scoped workflow canvas. */
+#flow34{--fr:#e1e2e6;--ft:#24252b;--fs:#676972;--fb:#2059b7;color:var(--ft);font-size:13px;line-height:1.48;min-width:0;letter-spacing:-.008em;container:flstudio / inline-size}
+#flow34 :is(button,input,select,textarea){font:inherit;color:inherit;letter-spacing:inherit;min-width:0}
+#flow34 :is(button,select,input,textarea):focus-visible{outline:2px solid #92b3ef;outline-offset:1px}
+#flow34 button{background:transparent;border:1px solid transparent;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;min-height:32px;padding:6px 9px;box-shadow:none}
+#flow34 button:hover{background:#efeff2}
+#flow34 button.flPrimary{color:white;background:#25262a}
+#flow34 button.flPrimary:hover{background:#111215}
+#flow34 .ico{width:16px;height:16px;stroke-width:1.7;flex:none}
+#flow34 h1{font-size:20px;line-height:1.4;letter-spacing:-.022em;margin:0 auto 0 0;font-weight:625;overflow-wrap:anywhere;min-width:0}
+#flow34 :is(b,strong){font-weight:580}
+#flow34 small,#flow34 p{font-size:12px;line-height:1.5;color:var(--fs);margin:0;overflow-wrap:anywhere}
+#flow34 :is(.flHead,.flStrip,.flRecord,.flBar,.flTabs,.flPrompt,.flLine,.flPeople){display:flex;align-items:center;gap:7px;min-width:0}
+#flow34 :is(.flHead,.flStrip,.flLine,.flPeople){flex-wrap:wrap}
+#flow34 .flField{display:grid;gap:6px;min-width:0}
+#flow34 .flField>span{font-size:12px;color:#52545c;font-weight:530}
+#flow34 .flField :is(select,textarea,input){padding:8px 9px;font-size:13px;width:100%;border:1px solid #d9dbe0;background:white;border-radius:8px;resize:vertical;outline-offset:0}
+#flow34 .flField select{cursor:pointer;text-overflow:ellipsis}
+#flow34 .flPeople{gap:4px}
+#flow34 .flPeople button{font-size:12px;padding:4px 7px;min-height:28px;border-color:var(--fr)}
+#flow34 .flPeople .flSelected{background:#e9f1ff;color:#184d98;border-color:#dbe8fa}
+#flow34 .flPeople .ico{width:13px;height:13px}
+#flow34 :is(.flSide ul,.flSide ol){padding-left:17px;margin:0;font-size:12px;overflow-wrap:anywhere}
+#flow34 li{margin:0 0 8px}
+#flow34 :is(.flRevision,.flRun){border:1px solid var(--fr);border-radius:9px;padding:10px;display:grid;gap:4px}
+#flow34 .flRun{background:#edf8f3;border-color:#cfebdf;color:#216c50}
+#flow34 .flRun.flWarn{background:#fff8e9;border-color:#f5e4c7;color:#915206}
+/* Only the editor uses the full window. The list keeps the normal shell. */
+body[data-role=sales][data-wview=suite] #desk:has(.edit42){max-width:none;padding:15px 22px 18px}
+#flow34 .edit42{height:calc(100dvh - 33px);min-height:420px;display:grid;grid-template-rows:auto auto minmax(0,1fr);min-width:0}
+#flow34 .edit42 :is(.trail42,.actions42,.bar42,.sideHeader42){display:flex;align-items:center;gap:8px}
+#flow34 .trail42{font-size:12px;color:#667081;gap:5px;min-width:0}
+#flow34 .trail42 button{min-height:24px;padding:0 3px;flex:none}
+#flow34 .trail42 .ico{width:13px;height:13px}
+#crumb42,#flow34 .flHead h1,#flHint{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#crumb42{color:#384355;font-weight:540}
+#flHint{margin-left:auto;color:#788190}
+#flow34 .edit42 .flHead{padding:8px 0 15px;gap:11px;flex-wrap:nowrap}
+#flow34 .edit42 h1{flex:0 1 auto;margin:0;letter-spacing:-.025em;font-size:21px;line-height:1.35;font-weight:640}
+#flow34 .edit42 .mark42{height:39px;width:39px;flex:none;border-radius:11px;color:#405c99;background:#edf2fc;border-color:#e0e7f5}
+#flow34 .edit42 .mark42:hover{background:#dce8fc}
+#flow34 .mark42 .ico{width:20px;height:20px}
+#flow34 .state42{display:inline-flex;align-items:center;gap:6px;border-radius:20px;white-space:nowrap;font-size:12px;color:#566070;line-height:1.25;padding:3px 8px;border:1px solid #e2e5eb}
+#flow34 .state42:before{content:"";border-radius:50%;width:6px;height:6px;background:#9da7b5}
+#flow34 .state42.live:before{background:#229364}
+#flow34 .actions42{margin-left:auto;flex:none;gap:7px}
+#flow34 .actions42 :is(.try42,.flPrimary),#flow34 .more42 summary{border:1px solid #dcdfe5;border-radius:9px;box-shadow:0 1px 2px #1b304608;min-height:34px;padding-inline:12px;font-weight:550}
+#flow34 .actions42 .flPrimary{background:#243d7c;border-color:#243d7c}
+#flow34 .actions42 .flPrimary:hover{background:#182f66}
+#flow34 .switch42{padding-inline:6px 9px;color:#535c68;font-weight:490}
+#flow34 .switch42 i{width:33px;height:19px;background:#a1a9b5;border-radius:20px;padding:3px}
+#flow34 .switch42 i:before{content:'';width:13px;height:13px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;display:block;transition:transform .14s}
+#flow34 .switch42[aria-checked=true] i{background:#309064}
+#flow34 .switch42[aria-checked=true] i:before{transform:translateX(14px)}
+#flow34 .more42{position:relative;z-index:15}
+#flow34 .more42 summary{cursor:pointer;width:34px;min-height:34px;display:grid;place-items:center;padding:0;list-style:none}
+#flow34 .more42 summary::-webkit-details-marker{display:none}
+#flow34 .more42:is(:hover,[open]) summary{background:#f0f2f6}
+#flow34 .more42>div{position:absolute;top:calc(100% + 6px);right:0;border-radius:12px;background:white;padding:6px;border:1px solid var(--fr);box-shadow:0 5px 23px #202a3d1c;min-width:205px}
+#flow34 .more42 button{justify-content:flex-start;width:100%}
+#flow34 .edit42 .flWork{height:auto;min-height:0;position:relative;display:flex;border:1px solid #dde1e7;border-radius:13px;overflow:hidden}
+#flow34 .studio42{position:relative;min-width:0;flex:1;background:radial-gradient(circle,#dce0e9 0.72px,transparent .9px) center/19px 19px,#fafbfd}
+#flCanvas{position:absolute;inset:0;outline:none;overflow:hidden}
+#flCanvas:focus-visible{outline:2px solid #a8c1ec;outline-offset:-2px;border-radius:10px}
+#flWorld{position:absolute;left:0;top:0;isolation:isolate}
+#flow34 .bar42,#flow34 .health42,#flow34 .simulation42{position:absolute;z-index:4;background:white;border-radius:11px;padding:5px;border:1px solid #dde1e8;box-shadow:0 2px 6px #121e3410,0 5px 16px #121e3405;left:15px;top:15px;gap:2px}
+#flow34 .bar42>i{height:18px;border-left:1px solid var(--fr);margin-inline:4px}
+#flow34 .bar42 button{padding:5px 7px;min-height:30px;gap:6px;font-weight:515}
+#flow34 .bar42 button:disabled{opacity:.32;cursor:default;background:transparent}
+#flow34 .bar42 .add42{background:#f2f4f8;border-color:#e5e7ed;padding-inline:10px}
+#flow34 .bar42 .add42:hover{background:#e6edfa}
+#flow34 .bar42 .ai42{color:#5442a3;margin-left:3px}
+#flow34 .redo42 .ico,#flow34 .flip42 .ico{transform:scaleX(-1)}
+#flow34 .health42,#flow34 .simulation42{right:15px;left:auto;font-size:12px;color:#566170;min-height:32px;gap:6px;padding:5px 10px;border-radius:8px}
+#flow34 .health42 .ico{color:#21865d}
+#flow34 .health42.problem42,#flow34 .health42.problem42 .ico{color:#98521b}
+#flow34 :is(.strip42,.flSide){border-left:1px solid var(--fr);background:#fff;z-index:6}
+#flow34 .strip42{width:43px;padding-top:13px;text-align:center;color:#596170}
+#flow34 .strip42 button{padding:7px}
+#flow34 .flSide{display:flex;flex-direction:column;min-width:0;width:clamp(285px,26%,355px)}
+#flow34 .sideHeader42{border-bottom:1px solid var(--fr);padding:10px 10px 10px 17px;justify-content:space-between;font-size:14px}
+#flow34 .sideHeader42 button{color:#505868}
+#flow34 .sideBody42{display:flex;flex-direction:column;align-items:stretch;gap:14px;overflow:auto;scrollbar-width:thin;min-height:0;padding:16px}
+#flow34 .sideBody42>*{flex-shrink:0}
+#flow34 .sideBody42>button:not(.flPrimary){border-color:var(--fr)}
+#flow34 .sideBody42 .next42{border-style:dashed;color:#2752a7}
+#flow34 .sideBody42 button[data-do="flow34:remove"]{margin-left:auto;color:#973f34}
+#flow34 .flField input,#flow34 .flField select{min-height:36px}
+#flow34 .flTools{display:grid;gap:5px}
+#flow34 .flTools button,#flow34 .prompt42 button{width:100%;justify-content:flex-start;text-align:left;padding:8px 10px;gap:10px}
+#flow34 .flTools button{border:1px solid #e4e7ed;cursor:grab}
+#flow34 .flTools .ico{color:#4c5f83}
+#flow34 #flMessage{resize:vertical;min-height:96px;padding:10px;border:1px solid #d6dbe4;border-radius:10px}
+#flow34 .flSide .flRun p{color:inherit}
+#flow34 .flRun.flWarn{background:#fff8ea;border-color:#efdeb8;color:#895324}
+#flow34 .flRun.flWarn p{color:#80551f}
+#flow34 .flSide ul{list-style:none;padding:0}
+#flow34 .flSide ul li{background:white;margin:0;border-left:1px solid var(--fr);padding:0 0 14px 15px;position:relative}
+#flow34 .flSide ul li:before{content:"";position:absolute;left:-4px;top:5px;width:7px;height:7px;border-radius:50%;background:#7491ca}
+#flow34 .flWires42{position:absolute;inset:0;overflow:visible;pointer-events:none}
+#flow34 .flowPath42{fill:none;stroke:#909daf;stroke-width:1.45}
+#flow34 .flowPath42.trace{stroke:#359771;stroke-width:2}
+#flow34 :is(.end42,.dot42){fill:#758296}
+#flow34 :is(.end42,.dot42).trace{fill:#288561}
+#flow34 .skipped{opacity:.46}
+#flow34 .label42,#flow34 .insert42{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;line-height:1.4;border-radius:6px;padding:2px 5px;white-space:nowrap;background:#f1f4fa;color:#435370;z-index:2;font-weight:550}
+#flow34 .label42.yes{background:#e0f4ea;color:#16704f}
+#flow34 .label42.no{background:#fff0dc;color:#9d5719}
+#flow34 .label42.trace{box-shadow:0 0 0 1px #59b590}
+#flow34 .insert42{min-height:24px;width:24px;border:1px solid #ccd6e8;opacity:0;background:white;box-shadow:0 2px 4px #1e2b4914}
+#flow34 .insert42:is(:hover,:focus-visible){opacity:1;color:var(--fb);background:#f2f7ff}
+#flow34 .flStage{position:absolute;--accent42:#516179;--tint42:#edf0f5;--border42:#d6dce5}
+#flow34 :is(.kind42-data,.kind42-loop,.kind42-action){--accent42:#126e63;--tint42:#def5ef;--border42:#bbded6}
+#flow34 :is(.kind42-agent,.kind42-team){--accent42:#6241a7;--tint42:#efeaff;--border42:#d7cdf1}
+#flow34 :is(.kind42-approval,.kind42-branch,.kind42-delay){--accent42:#8c5517;--tint42:#fff1d8;--border42:#ebd5ad}
+#flow34 :is(.kind42-notice,.kind42-child){--accent42:#2b59a3;--tint42:#e6effe;--border42:#cddcf4}
+#flow34 .flStage .flNode{width:100%;height:100%;padding:0;display:flex;align-items:stretch;flex-direction:column;justify-content:start;gap:0;background:white;text-align:left;overflow:hidden;border-radius:10px;border:1px solid var(--border42);box-shadow:0 2px 4px #182a4509,0 4px 14px #132e5905}
+#flow34 button.flNode[draggable=true]{cursor:grab}
+#flow34 button.flNode:hover{box-shadow:0 2px 10px #182a4516;border-color:var(--accent42)}
+#flow34 :is(.chosen,.current,.flOver) .flNode{border-color:#4771ce;box-shadow:0 0 0 3px #3162c31e}
+#flow34 .current .flNode{border-color:#d49436;box-shadow:0 0 0 3px #e6a43228}
+#flow34 .ok .flNode{border-color:#57b48c}
+#flow34 .flStage .cap42{display:flex;align-items:center;padding:0 12px;height:29px;flex:none;gap:6px;font-size:11.5px;letter-spacing:.003em;font-weight:600;color:var(--accent42);background:var(--tint42)}
+#flow34 .flStage .cap42 .ico{width:14px;height:14px;stroke-width:1.85}
+#flow34 .cap42 .ico+.ico{margin-left:auto}
+#flow34 .ok .cap42 .ico+.ico{color:#188251}
+#flow34 .body42{padding:0 12px;display:flex;flex-direction:column;justify-content:center;gap:4px;flex:1;line-height:1.32;overflow:hidden}
+#flow34 .body42 b{font-size:14px;letter-spacing:-.012em;font-weight:600;color:#1e2635;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+#flow34 .body42>span{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#626c7c}
+#flow34 .body42>span>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#flow34 .faces42{display:flex;align-items:center}
+#flow34 .faces42 .s29face{height:18px;width:18px;gap:2px;box-shadow:0 0 0 1.5px white}
+#flow34 .faces42 .s29face i{width:2px;height:5px}
+#flow34 .faces42 .s29face+.s29face{margin-left:-3px}
+#flow34 .after42{font-size:12px;color:#52627e;min-height:24px;padding:3px 8px;gap:4px;position:absolute;top:calc(100% + 6px);left:50%;white-space:nowrap;transform:translateX(-50%)}
+#flow34 .after42 .ico{width:14px;height:14px}
+#flow34 .after42:hover{background:#e8effe;color:#2e539b}
+@media(max-width:1000px){
+ body[data-role=sales][data-wview=suite] #desk:has(.edit42){padding:8px 12px 12px}
+ #flow34 .edit42{height:calc(100dvh - 72px)}
+}
+@container flstudio (max-width:870px){
+ #flow34 .actions42 .switch42 span{display:none}
+ #flow34 .edit42 h1{font-size:18px}
+ #flow34 .state42{font-size:11px}
+ #flow34 .flSide{position:absolute;right:0;top:0;bottom:0;box-shadow:-5px 0 22px #1231}
+ #flow34 .bar42 .ai42{font-size:0;gap:0}
+ #flow34 .bar42,#flow34 .health42{top:10px}
+ #flow34 .bar42{left:10px}
+ #flow34 .health42{right:10px}
+}
+@container flstudio (max-width:660px){
+ #flow34 .edit42 .flHead{gap:8px;flex-wrap:wrap;padding:6px 0 10px}
+ #flow34 .edit42 .mark42{height:32px;width:32px;border-radius:8px}
+ #flow34 .flHead h1{max-width:calc(100% - 120px);font-size:17px}
+ #flow34 .flHead .state42{max-width:74px;overflow:hidden;display:block;text-overflow:ellipsis;text-align:center}
+ #flow34 .edit42 .actions42{width:100%;gap:6px}
+ #flow34 .actions42 .switch42{margin-right:auto;padding-left:0;gap:5px;font-size:12px}
+ #flow34 .actions42 .switch42 span{display:inline}
+ #flow34 .actions42 :is(.try42,.flPrimary){padding-inline:8px;gap:5px;font-size:12px}
+ #flow34 .edit42 .flSide{width:100%;border:0;top:auto;max-height:84%;border-radius:14px 14px 0 0;box-shadow:0 -6px 26px #0b234420}
+ #flow34 .edit42 .strip42{border:1px solid var(--fr);position:absolute;bottom:72px;right:10px;width:auto;padding:0;border-radius:9px}
+ #flow34 .health42{font-size:0;gap:0;padding:6px;top:14px}
+ #flow34 .bar42 button{padding-inline:5px}
+ #flow34 .bar42{gap:0}
+ #flow34 .flTools{grid-template-columns:1fr 1fr}
+ #flow34 .flField :is(input,textarea,select),#flow34 #flMessage{font-size:16px}
+}
+@container flstudio (max-width:365px){
+ #flow34 .actions42 .switch42 span,#flow34 .bar42>i{display:none}
+ #flow34 .edit42 .actions42{gap:3px}
+}

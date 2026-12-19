@@ -1,0 +1,70 @@
+/* Workflow list shares the workspace's 13px type and a compact, quiet row rhythm. */
+#flow34 .fc42{container:fc42 / inline-size;--fcRule:#e6e8ec;min-width:0}
+#flow34 .fc42 :is(.fcHead42,.fcCreate42,.fcBar42,.fcSteps42,.fcName42,.fcFoot42),#flow34 .fc42 .fcBar42 label{display:flex;align-items:center;gap:8px;min-width:0}
+#flow34 .fc42 [hidden]{display:none!important}
+#flow34 .fc42 .fcHead42{flex-wrap:wrap;gap:6px}
+#flow34 .fc42 .fcHead42 h1{margin-right:auto}
+#flow34 .fc42 .fcHead42 button:not(.flPrimary){color:#4d5562}
+#flow34 .fc42 .fcHead42 .flPrimary{padding-inline:13px;font-weight:540}
+#flow34 .fcCreate42{position:relative;border:1px solid #d9dfe9;border-radius:12px;background:white;box-shadow:0 2px 6px #15234209;padding:8px 9px 8px 15px;margin:22px 0 26px}
+#flow34 .fcCreate42>.ico{color:#4264bc;width:18px;height:18px}
+#flow34 .fc42 .fcCreate42:focus-within,#flow34 .fc42 .fcBar42 label:focus-within{border-color:#88a6dc;box-shadow:0 0 0 3px #3669ca12}
+#flow34 .fc42 input{min-width:0;flex:1;border:0;outline:none;padding:4px 0;background:none;box-shadow:none}
+#flow34 .fc42 input::placeholder{color:#6a7180}
+#flow34 .fc42 [data-at42]{padding:6px;color:#4f5c70}
+#flow34 .fc42 .fcDraft42{color:#214a9c;background:#edf3ff;font-weight:550;padding-inline:12px}
+#flow34 .fc42 .fcDraft42:hover{background:#dfeaff}
+#flow34 .fc42 #fcMenu42{position:absolute;top:calc(100% + 6px);left:0;z-index:6;border:1px solid #d9dfe9;border-radius:10px;width:min(100%,300px);max-height:min(280px,42dvh);overflow:auto;padding:5px;box-shadow:0 5px 20px #182b5417;background:white}
+#flow34 .fc42 #fcMenu42 button{width:100%;justify-content:flex-start}
+#flow34 .fc42 #fcMenu42 small{margin-left:auto}
+#flow34 .fc42 .fcBar42{justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}
+#flow34 .fc42 .fcBar42 label{width:min(205px,48%);border:1px solid #dfe3e9;border-radius:8px;color:#4f5b6d;padding:2px 9px}
+#flow34 .fc42 .fcBar42 label .ico{width:14px;height:14px}
+#flow34 .fc42 .fcBar42 span{display:inline-grid;place-items:center;margin-left:4px;padding-inline:6px;font-size:12px;background:#eff1f5;color:#59606c;border-radius:6px}
+#flow34 .fc42 ul,#flow34 .fc42 li{list-style:none;margin:0;padding:0}
+#flow34 .fc42 li{border-bottom:1px solid var(--fcRule)}
+#flow34 .fc42 :is(.fcCols42,.fcRow42){display:grid;grid-template-columns:minmax(0,1fr) 24% 19% 15% 16px;gap:12px;align-items:center;text-align:left;width:100%;padding:13px 11px}
+#flow34 .fc42 .fcCols42{background:#f6f7f9;color:#626976;font-size:12px;border-radius:7px 7px 0 0;padding-block:9px;border-block:1px solid var(--fcRule)}
+#flow34 .fc42 .fcRow42{border:0;color:#232832}
+#flow34 .fc42 .fcRow42:hover{background:#f7f9fc}
+#flow34 .fc42 .fcRow42>.ico{color:#7b8594}
+#flow34 .fc42 .fcName42{gap:11px}
+#flow34 .fc42 .fcName42>span{min-width:0}
+#flow34 .fc42 .fcName42>i{flex:none;display:grid;place-items:center;width:32px;height:32px;background:#f0f3fa;color:#425881;border-radius:9px}
+#flow34 .fc42 .fcName42 b{display:block;font-weight:565;overflow-wrap:anywhere}
+#flow34 .fc42 .fcName42 small{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flow34 .fc42 .fcSteps42{gap:7px}
+#flow34 .fc42 .fcGlyph42{position:relative;width:25px;height:25px;display:grid;place-items:center;color:#516178;background:#eef1f5;border-radius:6px;flex:none}
+#flow34 .fc42 .fcGlyph42+.fcGlyph42:before{content:"";position:absolute;right:100%;width:7px;border-top:1px solid #c2c8d0}
+#flow34 .fc42 .fcGlyph42 .ico{height:14px;width:14px}
+#flow34 .fc42 :is(.fc-data,.fc-action,.fc-loop){color:#147762;background:#e2f6f0}
+#flow34 .fc42 :is(.fc-agent,.fc-team){color:#6e50ad;background:#eee9ff}
+#flow34 .fc42 :is(.fc-approval,.fc-branch){color:#92620e;background:#fff1d7}
+#flow34 .fc42 .fc-notice{color:#3059ae;background:#e5eeff}
+#flow34 .fc42 .fcRun42{font-size:12px;color:#616a77}
+#flow34 .fc42 .fcRun42 small{display:block;margin-top:3px}
+#flow34 .fc42 .fcStatus42{display:flex;align-items:center;gap:6px;justify-self:start;color:#626b79;font-size:12px;overflow-wrap:anywhere}
+#flow34 .fc42 .fcStatus42:before{content:"";height:7px;width:7px;border-radius:50%;background:#a6aebc;flex:none}
+#flow34 .fc42 .fcStatus42.live{color:#197052}
+#flow34 .fc42 .fcStatus42.live:before{background:#229769}
+#flow34 .fc42 .fcStatus42.draft{color:#285db9}
+#flow34 .fc42 .fcStatus42.draft:before{background:#4576d3}
+#flow34 .fc42 .fcFoot42{margin-top:16px;font-size:12px;color:#677181}
+#flow34 .fc42 .fcFoot42 .ico{width:14px;height:14px}
+#flow34 .fc42 #fcEmpty42{padding:27px 8px;text-align:center}
+@container fc42 (max-width:820px){
+ #flow34 .fc42 :is(.fcCols42,.fcRow42){grid-template-columns:minmax(0,1fr) 187px minmax(92px,17%) 16px}
+ #flow34 .fc42 .fcRun42{display:none}
+}
+@container fc42 (max-width:635px){
+ #flow34 .fc42 :is(.fcCols42,.fcRow42){grid-template-columns:minmax(0,1fr) minmax(80px,24%) 14px;gap:7px;padding-inline:6px}
+ #flow34 .fc42 .fcSteps42,#flow34 .fc42 .fcName42>i{display:none}
+ #flow34 .fc42 .fcCreate42{padding:6px 7px 6px 11px;margin:18px 0;gap:6px}
+ #flow34 .fc42 .fcDraft42{padding:7px;font-size:0;gap:0}
+ #flow34 .fc42 input{font-size:16px}
+ #flow34 .fc42 input::placeholder{font-size:13px}
+ #flow34 .fc42 .fcHead42{gap:3px}
+ #flow34 .fc42 .fcHead42 button:not(.flPrimary){font-size:0;gap:0;padding:6px}
+ #flow34 .fc42 .fcHead42 .flPrimary{padding-inline:9px}
+ #flow34 .fc42 .fcHead42 h1{font-size:17px}
+}

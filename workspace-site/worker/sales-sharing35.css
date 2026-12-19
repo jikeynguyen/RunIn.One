@@ -1,0 +1,18 @@
+#vt34 #share35{font-size:13px;line-height:1.5;color:var(--ink)}
+#vt34 #share35 :is(.sh35head,.sh35line,.sh35end,.sh35info){display:flex;align-items:center;gap:10px}
+#vt34 #share35 .sh35head b{min-width:0;overflow-wrap:anywhere}
+#vt34 #share35 .sh35head span{margin-left:auto;flex:none;padding:2px 8px;background:#eef3fc;color:#325786;border-radius:6px}
+#vt34 #share35 p{margin:9px 0 14px;color:var(--sub)}
+#vt34 #share35 .sh35line{padding:7px 0;border-top:1px solid var(--line)}
+#vt34 #share35 .sh35avatar{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;flex:none;font-style:normal;font-weight:550;color:#555968;background:#edeef2}
+#vt34 #share35 .sh35-lan{background:#ebe5f9;color:#62488e}
+#vt34 #share35 .sh35-huy{background:#e2effd;color:#3e6494}
+#vt34 #share35 .sh35-ha{background:#dff4ed;color:#2c7060}
+#vt34 #share35 label{display:block;flex:1;margin:0;color:inherit;font-size:inherit;font-weight:510;cursor:pointer;min-width:0}
+#vt34 #share35 select{width:139px;max-width:52%;padding:6px 7px;font-size:inherit;cursor:pointer}
+#vt34 #share35 .sh35teams{color:var(--sub);font-weight:540;margin:14px 0 8px}
+#vt34 #share35 .sh35info{align-items:flex-start;color:#505766;background:var(--soft);border-radius:9px;padding:11px 12px}
+#vt34 #share35 .sh35info .ico{margin-top:2px}
+#vt34 #share35 .sh35end{margin-top:17px;justify-content:flex-end;flex-wrap:wrap;gap:7px}
+#vt34 #share35 .sh35end .vtGhost{margin-right:auto;color:#82510e}
+#vt34 #share35 #sh35error{color:#924711}
