@@ -1,0 +1,9 @@
+{
+  "name": "runin-workspace-prototype",
+  "private": true,
+  "scripts": {
+    "build": "node employee.cjs",
+    "validate": "node check-sales.cjs",
+    "test": "npm run build && npm run validate"
+  }
+}
