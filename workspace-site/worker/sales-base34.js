@@ -15,7 +15,7 @@ function clearSuite34(){
 }
 let previewRole34=preview34?load34('role','staff'):'staff';
 const role34=()=>Object.hasOwn(roles34,previewRole34)?previewRole34:'staff';
-const appCatalog34=[
+const legacyCatalog34=[
  ['inventory','Tra tồn kho','PackageSearch','Tra theo tên, mã hàng và kho.','MISA · Mẫu','blue'],
  ['newQuote28','Lập báo giá','FilePenLine','Từ yêu cầu đến bản nháp trình duyệt.','Kinh doanh','green'],
  ['suite:app:leave','Nghỉ phép','CalendarCheck','Đề nghị nghỉ và theo dõi phê duyệt.','Nhân sự','purple'],
@@ -23,6 +23,7 @@ const appCatalog34=[
  ['suite:app:advance','Tạm ứng công tác','ReceiptText','Lập đề nghị tạm ứng cho chuyến đi.','Tài chính','green'],
  ['suite:app:it','Hỗ trợ IT','MonitorCog','Báo sự cố hoặc yêu cầu hỗ trợ.','Công nghệ','blue']
 ];
+const appCatalog34=()=>preview34?apps48.shortcuts():legacyCatalog34;
 const groups34=[
  ['main','Không gian cá nhân',['work','chats','listening','inbox','apps']],
  ['work','Công việc',['tasks','projects','calendar','requests','customers','tables']],
@@ -32,8 +33,8 @@ const groups34=[
 ];
 const allowed34=id=>id==='security'?preview34&&role34()==='admin':id!=='organization'||role34()!=='staff';
 const defaultPins34={staff:['inventory'],lead:['monitor','tables'],ceo:['monitor','requests','tables'],admin:['organization','connections','monitor']};
-const navOptions34=()=>[...menu.filter(([id])=>!groups34[0][2].includes(id)&&allowed34(id)),...appCatalog34];
-const navItem34=id=>menu.find(x=>x[0]===id)||appCatalog34.find(x=>x[0]===id);
+const navOptions34=()=>[...menu.filter(([id])=>!groups34[0][2].includes(id)&&allowed34(id)),...appCatalog34()];
+const navItem34=id=>menu.find(x=>x[0]===id)||appCatalog34().find(x=>x[0]===id);
 const prefKey34=()=>'runin:DEMO:minh.kd:nav34:'+role34();
 function readNav34(){
  let data={};
@@ -114,7 +115,7 @@ function openAccount34(){
   icon(({staff:'UserRound',lead:'UsersRound',ceo:'Building2',admin:'ShieldCheck'})[key])+'<span>'+esc(label)+'</span>'+(role34()===key?icon('Check'):''),'choice34'+(role34()===key?' selected34':''))).join('');
  dialog.innerHTML='<div class="modalHead34"><div><b>Nguyễn Minh</b><small>RunIn Demo · Mô phỏng</small></div>'+act('suite:close',icon('X'),'','Đóng')+'</div>'+
   (preview34?'<div class="modalGroup34"><small>Xem giao diện theo vai trò</small>'+choices+'</div>':'')+
-  '<div class="modalGroup34">'+button('profile','Tùy chỉnh menu','SlidersHorizontal')+button('logout','Đăng xuất','LogOut')+'</div>';
+  '<div class="modalGroup34">'+button('profile',preview34&&['staff','lead'].includes(role34())?'Menu và Agent cá nhân':'Tùy chỉnh menu','SlidersHorizontal')+button('logout','Đăng xuất','LogOut')+'</div>';
  dialog.showModal();
 }
 function settings34(){
@@ -129,6 +130,7 @@ function settings34(){
  const options=navOptions34().filter(([id])=>!nav34.pins.includes(id));
  return '<section id="settings34"><div class="bar34"><h1>Tùy chỉnh menu</h1>'+button('suite:reset','Khôi phục mặc định','RotateCcw','soft34')+'</div>'+
   '<div class="person34"><i>NM</i><div><b>Nguyễn Minh</b><small>RunIn Demo · '+esc(roles34[role34()])+(preview34?' · Xem trước':'')+'</small></div>'+button('suite:account',preview34?'Đổi vai trò':'Tài khoản','ChevronsUpDown','soft34')+'</div>'+
+  memory47.settings()+
   '<h2>Đã ghim</h2><p>Ẩn mục trên menu vẫn giữ vị trí ghim và cho phép tìm kiếm. Tùy chỉnh được lưu riêng theo vai trò.</p>'+
   '<div class="prefBox34">'+(nav34.pins.map((id,i)=>item(navItem34(id),i,true)).join('')||'<p>Chọn biểu tượng ghim bên dưới để thêm lối tắt.</p>')+'</div>'+
   '<h2>Chức năng và ứng dụng</h2><div class="prefGrid34">'+options.map((row,i)=>item(row,i)).join('')+'</div>'+
@@ -139,7 +141,7 @@ function settings34(){
 const appGroups34=['Tất cả','Đã ghim','Kinh doanh','Nhân sự','Tài chính','Công nghệ'];
 let appQuery34='',appFilter34=0;
 function appRows34(){
- const entries=appCatalog34.filter(([id,label,,desc,dept])=>
+ const entries=legacyCatalog34.filter(([id,label,,desc,dept])=>
   (appFilter34===0||appFilter34===1&&nav34.pins.includes(id)||(dept.startsWith('MISA')?'Kinh doanh':dept)===appGroups34[appFilter34])&&
   compact([label,dept,desc].join(' ')).includes(compact(appQuery34)));
  return entries.map(([id,label,sym,desc,dept,hue])=>'<article><div><i class="appMark34 '+hue+'">'+icon(sym)+'</i>'+pinControl34(id,label)+'</div>'+
@@ -147,6 +149,7 @@ function appRows34(){
   '<div class="empty34">Không có ứng dụng phù hợp. '+button('suite:filter:0','Xem tất cả')+'</div>';
 }
 function apps34(){
+ if(preview34)return apps48.view();
  const n=services34.pending();
  return '<div id="apps34"><div class="bar34"><h1>Ứng dụng</h1>'+button('suite:serviceList','Yêu cầu của tôi'+(n?' · '+n+' chờ duyệt':''),'ClipboardList','soft34')+'</div>'+
   '<div class="find34"><label>'+icon('Search')+'<input type="search" id="appSearch34" value="'+esc(appQuery34)+'" placeholder="Tìm ứng dụng…" aria-label="Tìm ứng dụng"></label>'+
@@ -168,7 +171,7 @@ function suiteAction34(a){
  if(op==='role'){
   if(!preview34||!Object.hasOwn(roles34,id))return;
   dialog.close();if(id===role34())return;
-  previewRole34=id;knowledge45.init();save34('role',id);nav34=readNav34();lastTeam33='';appFilter34=0;appQuery34='';
+  previewRole34=id;apps48.reset();knowledge45.init();save34('role',id);nav34=readNav34();lastTeam33='';appFilter34=0;appQuery34='';
   initMenu();go(page==='requests'?'requests':'work');notice('Đang xem vai trò '+roles34[id]+' trên dữ liệu mô phỏng của Minh.');return;
  }
  if(op==='fold'){
@@ -204,7 +207,7 @@ function suiteAction34(a){
    }
   }
   nav34.closed=nav34.closed.filter(k=>k!=='pins');keepNav34();updateNav34();
-  if(page==='apps')byId('appCards34').innerHTML=appRows34();else if(page==='profile')render();
+  if(page==='apps'&&preview34)apps48.refresh();else if(page==='apps')byId('appCards34').innerHTML=appRows34();else if(page==='profile')render();
   if(op==='pin')notice((nav34.pins.includes(id)?'Đã ghim ':'Đã bỏ ghim ')+navItem34(id)[1]);
   return;
  }

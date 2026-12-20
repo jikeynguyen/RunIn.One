@@ -129,5 +129,5 @@ function welcome33(){
   act('team:example:1',icon('ListChecks')+'<span><b>Chia việc cho từng Agent</b><small>Ví dụ · @Kho, @TaiChinh và @Sales báo giá cảm biến cho Hòa An</small></span>'+icon('ArrowUpRight'))+'</div>':'';
  return '<div class="s29room start33"><div class="heading33"><b>Trò chuyện mới</b><span id="participants33"></span></div>'+
   '<div class="intro33"><h1>Minh muốn giao việc gì?</h1><p>RunIn AI tự chọn Agent theo yêu cầu. Gõ @ để chỉ định một hoặc nhiều Agent.</p>'+
-  composer('Nhập yêu cầu hoặc gõ @ để phân công…')+quick()+sample+'</div></div>';
+  composer('Nhập yêu cầu hoặc gõ @ để phân công…')+quick()+(goal47.isLocal()?button('goal47:new','Giao mục tiêu nhiều bước','GitFork','g47start'):'')+sample+'</div></div>';
 }

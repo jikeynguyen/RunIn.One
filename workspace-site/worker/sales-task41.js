@@ -17,13 +17,14 @@ function taskHeader41(t){
   esc(s.lane==='wait'?'Chờ '+owner+(delivery45(s.record)?' phản hồi':' duyệt'):owner)+'</span></div>';
 }
 function detail29(t){
+ if(goal47.usable(t))return goal47.detail(t);
  const tabs=panes41.map(([id,label,symbol])=>'<button type="button" id="tab41-'+id+'" role="tab" aria-selected="'+(id===tab41)+'" tabindex="'+(id===tab41?'0':'-1')+
   '" aria-controls="pane41-'+id+'" data-do="pane41:'+id+'">'+icon(symbol)+label+'</button>').join('');
  const panel=(id,content)=>'<section id="pane41-'+id+'" role="tabpanel" aria-labelledby="tab41-'+id+'"'+(id===tab41?'':' hidden')+'>'+content+'</section>';
  return '<div class="w29detail task41" data-pane="'+tab41+'"><header id="state29">'+taskHeader41(t)+'</header>'+
   '<div class="t41tabs" role="tablist" aria-label="Nội dung công việc">'+tabs+'</div>'+
   '<div class="t41layout"><div class="t41main">'+
-   panel('detail','<div id="results29" aria-live="polite">'+results29(t)+'</div>')+
+   panel('detail','<div id="results29" aria-live="polite">'+results29(t)+'</div>'+memory47.task(t))+
    panel('chat','<div id="chat29">'+(tab41==='chat'?ask29(t):'')+'</div>')+
    panel('history','<div id="log29">'+(tab41==='history'?timeline41(t):'')+'</div>')+
   '</div><aside class="t41aside" aria-label="Hỗ trợ và tài liệu"><section id="agents41">'+agentPanel41(t)+'</section>'+documents41(t)+'</aside></div></div>';
@@ -60,6 +61,7 @@ document.addEventListener('keydown',e=>{
 function actionTask29(id){
  const t=task29(id);if(!t)return;
  if(active29()!==t)go(workRoute29(t));
+ if(goal47.usable(t))return;
  if(active29()===t)openPanel41('chat',true);
 }
 function refreshTask41(t){

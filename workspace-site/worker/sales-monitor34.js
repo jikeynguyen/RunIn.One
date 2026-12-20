@@ -6,7 +6,7 @@ const monitor34=(()=>{
   ['budget','Ngân sách','Wallet'],['impact','Hiệu quả AI','TrendingUp']
  ];
  const ranges={day:'Hôm nay',week:'7 ngày qua',month:'Tháng này'};
- const filters={all:'Tất cả',live:'Đang xử lý',attention:'Cần chú ý',done:'Hoàn tất',cancelled:'Đã dừng'};
+ const filters={all:'Tất cả',live:'Đang xử lý',attention:'Cần chú ý',done:'Hoàn tất',rejected:'Từ chối',cancelled:'Đã dừng'};
  const models=['Mô hình nội bộ','GPT-4.1 mini','Claude Sonnet 4'];
  const personal='Nguyễn Minh',money=n=>num(Math.round(n))+' đ',rate=100;
  const pct=(n,d)=>d?Math.round(n/d*1000)/10:0;
@@ -43,8 +43,15 @@ const monitor34=(()=>{
  function list(key){
   const start=period(key),finish=Date.now();
   const jobs=runs.map(r=>{
-   const [tone,label]=status(r);
-   const type=tone==='done'?'done':tone==='running'?'live':tone==='cancelled'?'cancelled':'attention';
+   const [tone,original]=status(r);
+   let label=original,type=tone==='done'?'done':tone==='running'?'live':tone==='cancelled'?'cancelled':'attention';
+   // A closed approval can still be rejected, or awaiting delivery.
+   const quote=tone==='done'&&linked28(r.plan);
+   if(quote?.state==='rejected')type='rejected';
+   if(quote?.state==='approved'){
+    if(delivery45(quote))label='Đã gửi thử';
+    else {type='attention';label='Đã duyệt · Chờ gửi'}
+   }
    const parts=new Map();
    for(const s of doneSteps33(r)){
     const id=s.id===agent(r.requested)?.base?r.requested:s.id;
@@ -138,7 +145,7 @@ const monitor34=(()=>{
   const n=tokens(items),done=items.filter(x=>x.type==='done').length,waiting=items.filter(x=>x.type==='attention').length;
   return '<div class="mnFigures">'+[
    ['all','Lượt chạy',items.length,'Agent và quy trình'],
-   ['done','Hoàn tất',done,items.length?num(pct(done,items.length))+'% tổng số lượt':'Chưa có dữ liệu'],
+   ['done','Lượt hoàn tất',done,items.length?num(pct(done,items.length))+'% tổng số lượt':'Chưa có dữ liệu'],
    ['attention','Cần chú ý',waiting,'Chờ duyệt, làm rõ hoặc lỗi'],
    ['tokens','Token',n,money(price(n))+' ước tính']
   ].map(([id,label,val,hint])=>act('monitor34:metric:'+id,'<span>'+label+'</span><strong>'+num(val)+'</strong><small>'+hint+'</small>','mnStat '+id)).join('')+'</div>';
@@ -200,7 +207,7 @@ const monitor34=(()=>{
    '</tbody><tfoot><tr><th>Tổng trong kỳ</th><th>'+num(sum)+'</th><th>'+money(price(sum))+'</th><th colspan="2"></th></tr></tfoot></table></div>'+
    '<p class="mnHint">Chọn một dòng để mở hạn mức. Đơn giá minh họa '+num(rate)+' đ / 1.000 token.</p>');
  }
- const field=(id,label,val,max)=>'<label class="mnField">'+esc(label)+'<input id="mn'+id+'" type="number" min="1" step="1" max="'+esc(max)+'" value="'+esc(val)+'"></label>';
+ const field=(id,label,val,max,min=1)=>'<label class="mnField">'+esc(label)+'<input id="mn'+id+'" type="number" min="'+min+'" step="1" max="'+esc(max)+'" value="'+esc(val)+'"></label>';
  const checks=(group,choices,selected)=>choices.map(k=>'<label><input type="checkbox" name="mn'+group+'" value="'+esc(k)+'"'+(selected.includes(k)?' checked':'')+'>'+esc(k)+(group==='Warn'?'%':'')+'</label>').join('');
  function budget(){
   const names=targets();
@@ -230,16 +237,85 @@ const monitor34=(()=>{
   }
   return budgets+policy+request;
  }
+ // AGT-06. The technical log counts attempts. This ledger counts identified
+ // outcomes once, including attempts that need review but excluding bare runs.
+ const outcomeLabels={all:'Tổng hồ sơ',done:'Đạt mục tiêu',attention:'Chưa hoàn tất',rejected:'Từ chối hoặc dừng'};
+ const planLabels={active:'Agent đang làm',waiting:'Cần bổ sung',review:'Chờ kiểm tra',accepted:'Đã xác nhận',paused:'Tạm dừng',manual:'Đã tiếp quản',stopped:'Đã dừng'};
+ let outcome='all',selectedCase='';
+ function cases(){
+  const results=new Map(),start=period(range),now=Date.now();
+  const add=x=>{if(x.created>=start&&x.created<=now)results.set(x.key,x)};
+  const attempts=new Map(),prepared=new Set();
+  for(const r of runs){
+   if(!r.task||r.plan.trade?.intent!=='quote')continue;
+   attempts.set(r.task,(attempts.get(r.task)||0)+1);
+   const p=r.plan;
+   if(r.state==='finished'&&!p.blocked&&!p.unavailable&&!p.trade.needsChoice&&!p.trade.awaitQuantity){
+    const record=linked28(p);
+    if(record?.task===r.task)prepared.add(record.id);
+   }
+  }
+  for(const r of records28){
+   const sent=delivery45(r),created=r.log[0]?.[1],count=attempts.get(r.task)||0;
+   const label=sent?'Đã gửi thử':r.state==='approved'?'Đã duyệt · Chờ gửi':statusText28(r);
+   const detail=sent?sent.channel:r.state==='waiting'?r.approver:r.state==='returned'?'Cần sửa và trình lại':'';
+   const assisted=r.origin44?.creator==='agent'||r.log[0]?.[0]===agentDraft44||prepared.has(r.id);
+   add({key:'quote/'+r.id,title:r.id+' · '+(r.customer||r.x.name),route:route28(r),symbol:'FileText',
+    label,created,group:sent?'done':r.state==='rejected'?'rejected':'attention',
+    meta:[detail,count?num(count)+' lượt lập báo giá':assisted?'Agent hỗ trợ':'Nhân viên lập'].filter(Boolean).join(' · '),
+    stamp:assisted&&sent?sent.at:0});
+  }
+  const plans=typeof goal47!=='undefined'&&typeof goal47.metrics==='function'?goal47.metrics():[];
+  for(const p of plans){
+   const ok=p.status==='accepted';
+   add({key:'plan/'+p.id,title:p.title,route:p.route,symbol:'Workflow',created:p.created,
+    label:planLabels[p.status]||'Cần kiểm tra',group:ok?'done':p.status==='stopped'?'rejected':'attention',
+    meta:[num(p.doneSteps)+'/'+num(p.steps)+' bước xong',p.waiting?num(p.waiting)+' bước chờ':'',p.edited?num(p.edited)+' lần sửa':''].filter(Boolean).join(' · '),
+    stamp:ok&&p.doneSteps?p.ended:0});
+  }
+  return [...results.values()].sort((a,b)=>b.created-a.created);
+ }
+ const minutes=n=>n>0?'Giảm '+num(n)+' phút công':n<0?'Tăng '+num(-n)+' phút công':'Công không đổi';
+ function measured(x){
+  const data=load34('impact/'+x.key,null);
+  return x.stamp&&data?.stamp===x.stamp&&Number.isSafeInteger(data.before)&&Number.isSafeInteger(data.after)&&data.before>0&&data.after>=0?data:null;
+ }
+ function estimate(list){
+  // Use a fresh measurement for each accepted version. Never reuse the old
+  // global "minutes saved" setting or infer time worked from an open tab.
+  const eligible=list.filter(x=>x.stamp),title='So sánh công lao động';
+  if(!eligible.length)return box(title,empty('Chưa đủ dữ liệu')+
+    '<p class="mnHint">Chỉ so sánh khi có báo giá được Agent hỗ trợ đã gửi thử hoặc kế hoạch đã xác nhận kết quả.</p>');
+  const item=eligible.find(x=>x.key===selectedCase)||eligible[0],data=measured(item);
+  const ids=Object.fromEntries(eligible.map(x=>[x.key,x.title]));
+  const value=data?data.before-data.after:0;
+  const result=data?'<b>'+minutes(value)+'</b>'+(data.hourly?' · Giá trị quy đổi '+money(value*data.hourly/60):''):'Chưa đủ dữ liệu';
+  const measuredCases=eligible.map(measured).filter(Boolean);
+  const total=measuredCases.reduce((sum,m)=>sum+m.before-m.after,0);
+  const summary=measuredCases.length?'<span class="mnMeasured">'+minutes(total)+' · Đã đo '+num(measuredCases.length)+'/'+num(eligible.length)+' hồ sơ đủ điều kiện</span>':'';
+  return box(title,'<label class="mnField">Hồ sơ có Agent hỗ trợ'+dropdown('Case','Hồ sơ có Agent hỗ trợ',ids,item.key)+'</label>'+
+   '<div class="mnInputs">'+field('Before','Làm thủ công (phút)',data?.before??'',100000)+field('After','Có Agent (phút)',data?.after??'',100000,0)+field('Hourly','Một giờ công (đ, tùy chọn)',data?.hourly??'',1e9)+'</div>'+
+   '<p class="mnHint">So với hồ sơ tương đương. Cộng cả thời gian kiểm tra, sửa và duyệt của mọi người. Tách riêng thời gian chờ.</p>'+
+   '<div class="mnButtons">'+control('apply','Tính chênh lệch','Calculator','mnStrong')+
+   (data?control('forget','Xóa số liệu','X'):'')+'<span class="mnEstimate" role="status">'+result+'</span></div>'+
+   '<p class="mnHint">Ước tính theo số liệu nhập tay, lưu trong thẻ hiện tại. Giá trị thời gian quy đổi chưa xác nhận mức giảm chi thực tế.</p>',summary);
+ }
  function impact(items){
-  const cfg=config(),time=cfg.time||10,hourly=cfg.hourly||120000;
-  const unique=new Set(items.filter(x=>x.type==='done').map(x=>x.job?.task||'run/'+x.id)).size;
-  const saved=unique*time,estimated=hourly*saved/60,cost=price(tokens(items));
-  return box('Ước tính giá trị thời gian','<div class="mnFigures mnRead">'+[
-   ['Việc hoàn tất',num(unique)],['Thời gian quy đổi',num(saved)+' phút'],['Giá trị thời gian',money(estimated)],['Chi phí AI',money(cost)]
-  ].map(([label,value])=>'<div class="mnStat"><span>'+label+'</span><strong>'+value+'</strong></div>').join('')+
-   '</div><p class="mnHint">Các lượt hoàn tất chung một mã công việc chỉ tính một lần. Lượt quy trình tính riêng. Giá trị thời gian là ước tính theo giả định, chưa trừ công kiểm tra và chi phí vận hành.</p>')+
-   box('Giả định minh họa','<div class="mnPair">'+field('Time','Số phút tiết kiệm mỗi việc',time,1440)+field('Hourly','Giá trị một giờ công (đ)',hourly,1e9)+'</div>'+
-   '<p class="mnHint">'+num(unique)+' việc × '+num(time)+' phút × '+money(hourly)+' / 60 phút.</p>'+control('apply','Tính lại','Calculator','mnStrong'));
+  const list=cases(),shown=list.filter(x=>outcome==='all'||x.group===outcome);
+  const stats='<div class="mnFigures mnOutcomes">'+Object.entries(outcomeLabels).map(([key,label])=>
+   '<button type="button" class="mnStat '+key+'" aria-pressed="'+(key===outcome)+'" data-do="monitor34:outcome:'+key+'"><span>'+label+'</span><strong>'+
+   num(key==='all'?list.length:list.filter(x=>x.group===key).length)+'</strong></button>').join('')+'</div>';
+  const ledger=shown.map(x=>{
+   const m=measured(x);
+   return act(x.route,'<span class="mnTile">'+icon(x.symbol)+'</span><span class="mnName"><b>'+esc(x.title)+'</b><small>'+
+    esc(format28(x.created)+' · '+x.meta)+'</small></span><span class="mnOutcomeTail"><span class="mnLabel '+x.group+'">'+esc(x.label)+'</span>'+
+    (m?'<small>'+minutes(m.before-m.after)+'</small>':'')+'</span>'+icon('ChevronRight'),'mnCase','Mở '+x.title+' · '+x.label);
+  }).join('');
+  const note='Mô phỏng · Hồ sơ của Minh tạo trong kỳ. Một hồ sơ đạt mục tiêu khi báo giá đã gửi thử hoặc kế hoạch đã được xác nhận.';
+  return '<div class="mnOutcomeHead"><p>'+note+'</p>'+control('refresh','Cập nhật','RefreshCw')+'</div>'+stats+
+   box(outcomeLabels[outcome],'<div class="mnCaseList">'+(ledger||empty('Chưa có hồ sơ phù hợp trong kỳ.'))+'</div>')+
+   estimate(list)+box('Chi phí các lượt chạy trong kỳ','<div class="mnUsage"><strong>'+money(price(tokens(items)))+'</strong><span>'+num(items.length)+' lượt · '+num(tokens(items))+' token</span></div>'+
+    '<p class="mnHint">Đơn giá mẫu '+num(rate)+' đ / 1.000 token. Tính cả lượt lỗi và chạy lại có token. Kế hoạch mô phỏng dùng 0 token. Chưa gồm hạ tầng và vận hành.</p>',control('tab:tokens','Chi tiết','ChevronRight'));
  }
  function view(){
   if(lastRole!==role34()){
@@ -247,7 +323,7 @@ const monitor34=(()=>{
    lastRole=role34();scope='self';requesting=false;
   }
   if(!Object.hasOwn(scopes(),scope))scope='self';
-  const items=list(range),controls=(Object.keys(scopes()).length>1?dropdown('Scope','Phạm vi quản lý',scopes(),scope):'')+
+  const items=list(range),controls=(tab!=='impact'&&Object.keys(scopes()).length>1?dropdown('Scope','Phạm vi quản lý',scopes(),scope):'')+
    (tab==='budget'?'':dropdown('Period','Khoảng thời gian',ranges,range));
   const nav=tabs.map(([id,label,sym])=>'<button type="button" data-do="monitor34:tab:'+id+'" aria-pressed="'+(tab===id)+'">'+icon(sym)+label+'</button>').join('');
   const main=({summary,history,background,tokens:detail,budget,impact})[tab](items);
@@ -272,7 +348,7 @@ const monitor34=(()=>{
   if(active.offsetLeft-nav.scrollLeft<0||active.offsetLeft+active.offsetWidth>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=active.offsetLeft-16;
  }
  function select(next){
-  tab=tabs.some(([id])=>next===id)?next:'summary';filter='all';requesting=false;
+  tab=tabs.some(([id])=>next===id)?next:'summary';filter='all';outcome='all';requesting=false;
   return tab==='summary'?'monitor':'monitor/'+tab;
  }
  function open(next='summary'){go(select(next))}
@@ -292,7 +368,8 @@ const monitor34=(()=>{
   const [,op,key]=full.split(':');
   if(op==='budget'){byId('salesNotice').hidden=true;open('budget');return}
   if(op==='flow'){flow34.open(key);return}
-  if(op==='tab'){tab=key;filter='all';requesting=false}
+  if(op==='tab'){tab=key;filter='all';outcome='all';requesting=false}
+  if(op==='outcome'&&Object.hasOwn(outcomeLabels,key))outcome=key;
   if(op==='by')by=key;
   if(op==='filter')filter=key;
   if(op==='metric'){tab=key==='tokens'?'tokens':'history';filter=tab==='tokens'?'all':key}
@@ -330,17 +407,26 @@ const monitor34=(()=>{
    req.state=op==='approve'?'approved':'rejected';
    return persist(cfg,'Đã ghi nhận quyết định mô phỏng.');
   }
-  if(op==='apply'){
-   const time=integer('Time'),hourly=integer('Hourly');
-   if(!time||!hourly)return notice('Kiểm tra lại số phút và giá trị giờ công.');
-   return persist({...cfg,time,hourly},'Đã tính lại theo giả định mới.');
+  if((op==='apply'||op==='forget')&&tab==='impact'){
+   const item=cases().find(x=>x.key===byId('mnCase')?.value&&x.stamp);
+   if(!item)return notice('Cập nhật danh sách để chọn lại hồ sơ đã đạt mục tiêu.');
+   let data=null;
+   if(op==='apply'){
+    const before=integer('Before'),after=byId('mnAfter').valueAsNumber,hourly=integer('Hourly');
+    if(!before||!byId('mnAfter').validity.valid||!Number.isSafeInteger(after)||after<0)return notice('Nhập đủ số phút công trước và sau. Công thủ công cần lớn hơn 0.');
+    if(!hourly&&(byId('mnHourly').value!==''||!byId('mnHourly').validity.valid))return notice('Kiểm tra giá trị giờ công hoặc để trống.');
+    data={stamp:item.stamp,before,after,hourly};
+   }
+   if(!save34('impact/'+item.key,data))return;
+   selectedCase=item.key;
   }
   refresh(true);
  }
  document.addEventListener('change',event=>{
   const el=event.target;
   if(!el.closest('#monitor34'))return;
-  if(el.id==='mnPeriod')range=el.value;
+  if(el.id==='mnPeriod'){range=el.value;outcome='all'}
+  else if(el.id==='mnCase')selectedCase=el.value;
   else if(el.id==='mnScope'){
    scope=el.value;subject=scope==='self'?'user/minh':'group/'+scope;requesting=false;by='person';
    if(tab!=='budget'){tab='tokens';syncTab()}

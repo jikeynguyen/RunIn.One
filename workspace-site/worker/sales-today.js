@@ -84,7 +84,7 @@ function taskBrief31(s){
  const open=s.showUpdate?listen36.route:t.choice&&!job&&!record?'pickWork29:'+t.id:workRoute29(t);
  const time=t.due?(s.late?'Quá hạn ':s.soon?'Sắp đến hạn ':'Hạn ')+taskDue35(t):'Chưa đặt hạn';
  const due='<span class="'+(s.late?'td31late':s.soon?'td31soon':'')+'">'+esc(time)+'</span>';
- const help=lane==='mine'&&job?.state!=='paused'?act('help29:'+t.id,icon('Bot')+'Nhờ Agent','td31ghost','Nhờ Agent hỗ trợ · '+t.title):'';
+ const help=!goal47.usable(t)&&lane==='mine'&&job?.state!=='paused'?act('help29:'+t.id,icon('Bot')+'Nhờ Agent','td31ghost','Nhờ Agent hỗ trợ · '+t.title):'';
  const title=act(workRoute29(t),'<b>'+esc(t.title)+'</b>','td31title',t.title);
  const context=linked?act('projects/'+linked.id,esc(linked.name),'td38project','Mở dự án '+linked.name)+' · ':'';
  const description=(owner==='Minh'?'':owner+' · ')+(s.showUpdate?'Zalo · Đợt đầu 50 kiosk, hẹn khách 14:00':next);
@@ -133,7 +133,7 @@ function rangeSelect31(){
 function panels31(states){
  if(tab31==='mail')return '<section class="td31panel td31aux"><div class="td31rowHead"><h2>Tin nhắn gần đây</h2>'+act('inbox','Mở hộp thư '+icon('ArrowUpRight'),'td31link')+'</div><div id="td40mail">'+messages()+'</div></section>';
  if(tab31==='meet')return '<section class="td31panel td31aux"><div class="td31rowHead"><h2>Lịch họp hôm nay</h2>'+act('calendar','Mở lịch '+icon('ArrowUpRight'),'td31link')+'</div>'+planner39.todayList()+'</section>';
- return '<section id="td31brief" class="td31panel td31brief">'+brief31(states)+'</section>'+
+ return '<section id="td31brief" class="td31panel td31brief">'+brief31(states)+'</section>'+memory47.prompt()+
   '<section class="td31panel td31activity"><div class="td31rowHead"><h2>Hoạt động Agent</h2>'+
   '<button type="button" class="td31info" data-do="today:info" aria-label="Cách tính số liệu" aria-expanded="false" aria-controls="td31note">'+icon('Info')+'</button></div>'+
   '<p id="td31note" hidden>Thống kê các lượt chạy của bạn trong thẻ này. Các đường biểu diễn số lượt, số lượt hoàn tất và token theo thời gian từ lượt đầu đến lượt cuối. Token là ước tính mô phỏng, không phát sinh phí.</p>'+
@@ -141,10 +141,10 @@ function panels31(states){
   quickCards31();
 }
 function today(){
- const states=tasks.map(state29);
+ const states=visibleTasks29().map(state29);
  const tabs=homeTabs31.map(([key,title,sym])=>'<button type="button" data-do="today:tab:'+key+'" aria-pressed="'+(tab31===key)+'">'+icon(sym)+title+'</button>').join('');
  return '<div id="td31"><div class="td31welcome"><div id="td31date">'+greeting31()+'</div>'+
-  button('askNew','Giao việc cho Agent','MessageSquarePlus','td31new')+
+  (goal47.isLocal()?'<div class="g47barActions">'+button('askNew','Trò chuyện','MessageSquare','td31new')+goal47.entry()+'</div>':button('askNew','Giao việc cho Agent','MessageSquarePlus','td31new'))+
   '<p id="td31intro">'+intro31(states)+'</p></div>'+
   '<div class="td31bar"><nav aria-label="Nội dung hôm nay">'+tabs+'</nav>'+
   '<div id="td31period"'+(tab31==='work'?'':' hidden')+'>'+rangeSelect31()+'</div></div>'+
@@ -159,7 +159,7 @@ function replace31(id,html){
 }
 function refreshToday31(){
  if(page!=='work'||!byId('td31'))return;
- const states=tasks.map(state29);
+ const states=visibleTasks29().map(state29);
  replace31('td31date',greeting31());
  replace31('td31intro',intro31(states));
  if(tab31==='mail')replace31('td40mail',messages());
@@ -205,7 +205,7 @@ function handleToday31(command){
   tab31=next;
   for(const b of document.querySelectorAll('#td31 .td31bar nav button'))b.setAttribute('aria-pressed',String(b.dataset.do==='today:tab:'+tab31));
   byId('td31period').hidden=tab31!=='work';
-  byId('td31panels').innerHTML=panels31(tasks.map(state29));
+  byId('td31panels').innerHTML=panels31(visibleTasks29().map(state29));
  }else refreshToday31();
  if(kind==='priority')byId('td31brief')?.scrollIntoView({block:'nearest'});
 }

@@ -36,10 +36,11 @@ const meetings=[['09:30','Họp dự án Bình Minh','Thống nhất cấu hình
 const unread=()=>inbox.filter(m=>m.unread).length;
 
 let page='work',submitted=false,noticeTimer;
-const pending=()=>tasks.filter(t=>['mine','later'].includes(state29(t).lane)).length;
+const pending=()=>visibleTasks29().filter(t=>['mine','later'].includes(state29(t).lane)).length;
 names.set('create-agent','Tạo Agent cá nhân');
 names.set('confirm','Xác nhận trình duyệt');
 /*SALES_MODULES*/
+if(preview34)names.set(goal47.route,"Giao mục tiêu");
 function notice(text,action=''){
  const el=byId('salesNotice');
  el.innerHTML=esc(text)+(action?act(action,'Xem'):'');el.hidden=false;clearTimeout(noticeTimer);
@@ -53,7 +54,7 @@ function menuParent(){
  if(route==='services'){
   const app='suite:app:'+services34.kind();return nav34.pins.includes(app)?app:'apps';
  }
- return ({viec:'tasks',nhom:'chats',run:'monitor',activity:'monitor',chat:'chats',agent:'agents','agent-list':'agents','create-agent':'agents',
+ return ({'muc-tieu':'tasks',viec:'tasks',nhom:'chats',run:'monitor',activity:'monitor',chat:'chats',agent:'agents','agent-list':'agents','create-agent':'agents',
   hoso:'requests',trinh:'requests',quote:'requests',confirm:'requests',ask:'askNew'})[route]||route;
 }
 function initMenu(){
@@ -127,20 +128,20 @@ function view(){
 }
 function results(){
  const text=compact(byId('query').value);
- const choices=[...api45.docs().map(d=>['kb45:open:'+d.id,d.title,'BookOpen',d.sections.map(p=>p.heading+' '+p.text).join(' ')]),...menu.filter(([id])=>allowed34(id)).map(r=>r[0]==='listening'?[...r,' Zalo Viber WhatsApp Messenger Telegram Microsoft Teams hội thoại nhóm lắng nghe cam kết']:r[0]==='requests'?[...r,' Hồ sơ trình duyệt Bản nháp Phiếu nội bộ Tôi đã trình']:r[0]==='tables'?[...r,' Bảng dữ liệu CRM MISA Excel']:r),...links38.all().map(p=>['projects/'+p.id,p.name,'Folder','Dự án']),...appCatalog34,...flow34.list().map(f=>['suite:useFlow:'+f.id,f.name,'Workflow','Quy trình']),...records28.map(r=>[route28(r),label28(r)+' · '+statusText28(r),'FileText',r.x.sku+' '+r.customer]),...agents26.map(a=>['agent/'+a.id,'Agent '+a.name+' · @'+a.tag,a.icon,a.skills.join(' ')]),...runs.map(r=>['run/'+r.id,r.plan.title,'Activity']),...tasks.map(t=>[workRoute29(t),t.title,'SquareCheckBig',links38.of(t)?.name||'']),...inbox.map(m=>['inbox/'+m.id,senderMail40(m)+' · '+m.subject,sourcesMail40[m.source][1],[m.text,m.keywords,mailLabel40(m)].join(' ')]),...planner39.meetingsForCalendar().map(m=>['cal39:open:'+m.id,m.title+' · '+m.time+' · '+m.date.split('-').reverse().join('/'),'Video','Cuộc họp '+(m.place||'')])];
+ const choices=[...api45.docs().map(d=>['kb45:open:'+d.id,d.title,'BookOpen',d.sections.map(p=>p.heading+' '+p.text).join(' ')]),...menu.filter(([id])=>allowed34(id)).map(r=>r[0]==='listening'?[...r,' Zalo Viber WhatsApp Messenger Telegram Microsoft Teams hội thoại nhóm lắng nghe cam kết']:r[0]==='requests'?[...r,' Hồ sơ trình duyệt Bản nháp Phiếu nội bộ Tôi đã trình']:r[0]==='tables'?[...r,' Bảng dữ liệu CRM MISA Excel']:r),...links38.all().map(p=>['projects/'+p.id,p.name,'Folder','Dự án']),...appCatalog34(),...flow34.list().map(f=>['suite:useFlow:'+f.id,f.name,'Workflow','Quy trình']),...records28.map(r=>[route28(r),label28(r)+' · '+statusText28(r),'FileText',r.x.sku+' '+r.customer]),...agents26.map(a=>['agent/'+a.id,'Agent '+a.name+' · @'+a.tag,a.icon,a.skills.join(' ')]),...runs.map(r=>['run/'+r.id,r.plan.title,'Activity']),...visibleTasks29().map(t=>[workRoute29(t),t.title,'SquareCheckBig',links38.of(t)?.name||'']),...inbox.map(m=>['inbox/'+m.id,senderMail40(m)+' · '+m.subject,sourcesMail40[m.source][1],[m.text,m.keywords,mailLabel40(m)].join(' ')]),...planner39.meetingsForCalendar().map(m=>['cal39:open:'+m.id,m.title+' · '+m.time+' · '+m.date.split('-').reverse().join('/'),'Video','Cuộc họp '+(m.place||'')])];
  byId('matches').innerHTML=card('Trong không gian của Minh',choices.filter(a=>compact(a[1]+(a[3]||'')).includes(text)).map(([a,t,i])=>row(a,i,t,'')).join('')||body('Không tìm thấy kết quả.'));
 }
 function render(){
- syncMail40();syncLayout29();menuView();paintPins31();paintList29();const studio=currentStudioAgent31(),name=work38.name()||studio?.name||teamTask33()?.title||names.get(page)||current()?.plan.title||railAgent29()?.name||'Hôm nay';
+ release47.sync();syncMail40();syncLayout29();menuView();paintPins31();paintList29();const studio=currentStudioAgent31(),name=work38.name()||studio?.name||teamTask33()?.title||names.get(page)||current()?.plan.title||railAgent29()?.name||'Hôm nay';
  document.title=name+' · Minh · RunIn.One';
- const section=Object.hasOwn(sections34,page)?sections34[page]:null;
+ const section=page===goal47.route?goal47.createPage:Object.hasOwn(sections34,page)?sections34[page]:null;
  document.body.dataset.wview=section?'suite':active29()?'task':page==='work'?'today':page==='inbox'?'mail':page==='ask'?'compose':teamTask33()?'thread':studio?'studio':page==='agent-list'?'directory':'sales';
  if(active29())byId('wsTitle').innerHTML=crumbs41(active29());
  else byId('wsTitle').textContent=name;
  const wide=page==='agent-list';
  const header=!active29()&&names.has(page)&&!['work','tasks','agent-list','activity','ask','create-agent'].includes(page)?'<h1>'+esc(name)+'</h1>':'';
- byId('deskContent').innerHTML=section?'<div class="suite34">'+section()+'</div>':studio?studioView31(studio):page==='work'?today():page==='inbox'?mailView32():'<section class="salesSingle'+(wide?' wide':'')+'">'+header+view()+'</section>';
- flow34.mount();
+ byId('deskContent').innerHTML=section?'<div class="suite34">'+section()+'</div>':studio?studioView31(studio):page==='work'?(preview34&&role34()==='ceo'?exec47.view():today()):page==='inbox'?mailView32():'<section class="salesSingle'+(wide?' wide':'')+'">'+header+view()+'</section>';
+ flow34.mount();goal47.mount();
  if(page==='inbox'&&mail32.id)byId('mailList32').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
  if(page==='search'){results();byId('query').focus()}
  if(page==='activity')paintHistory();
@@ -163,7 +164,7 @@ function go(id,push=true){
  const flowKey=/^(workflows|routines)\/[a-zA-Z0-9_-]+$/.test(id)?id.split('/')[1]:'';
  if(flowKey){id=id.split('/')[0];flow34.select(flowKey,id==='routines')}
  else if(!push&&(id==='workflows'||id==='routines'))flow34.reset();
- if(!allowed34(id))id='work';
+ if(!allowed34(id)||(!goal47.isLocal()&&(id===goal47.route||(id.startsWith('viec/')&&task29(id.slice(5))?.goal47))))id='work';
  // The directory, individual settings and specialist conversations each have their own URL.
  const showExample=id==='ask/chia-viec'&&source28===sample28;
  if(id==='ask/chia-viec')id='ask';
@@ -197,7 +198,7 @@ function go(id,push=true){
  if(page==='agent-list'){agentTerm='';filter='all'}
  if(currentStudioAgent31())enterStudio31(currentStudioAgent31());
  if(page==='activity'){statusFilter='all';historyRange31=''}
- const hash=approvalRoute?'#'+approvalRoute:work38.hash()?'#'+work38.hash():listeningRoute?'#'+listeningRoute:monitorRoute?'#'+monitorRoute:page==='inbox'?mailHash32():flowKey?'#'+page+'/'+flowKey:showExample?'#ask/chia-viec':'#'+page;
+ const hash=page==='knowledge'?'#'+knowledge45.route():approvalRoute?'#'+approvalRoute:work38.hash()?'#'+work38.hash():listeningRoute?'#'+listeningRoute:monitorRoute?'#'+monitorRoute:page==='inbox'?mailHash32():flowKey?'#'+page+'/'+flowKey:showExample?'#ask/chia-viec':'#'+page;
  if(location.hash!==hash)history[push?'pushState':'replaceState'](null,'',hash);
  render();window.scrollTo(0,0);revealNav34();
  if(showExample)example33(1);
@@ -210,6 +211,11 @@ function go(id,push=true){
 }
 function dispatch(a,target){
  const module34=a.split(':')[0];
+ if(module34==='app48')return apps48.action(a);
+ if(module34==='goal47')return goal47.action(a);
+ if(module34==='release47')return release47.action(a);
+ if(module34==='memory47')return memory47.action(a);
+ if(module34==='exec47')return exec47.action(a);
  if(module34==='deliver45')return deliver45(a);
  if(a==='docs'||a==='knowledge')knowledge45.init();
  if(module34==='w38')return work38.action(a,target);
@@ -285,7 +291,7 @@ document.addEventListener('keydown',e=>{
  }
 });
 byId('shade').onclick=()=>closeNav(true);
-const restore=()=>go(location.hash.slice(1),false);
+const restore=()=>go(knowledge45.restoreRoute(location.hash.slice(1)),false);
 window.addEventListener('hashchange',restore);
 init28();
 restorePins29();

@@ -197,18 +197,28 @@ const flow34=(()=>{
  }
  function add(d){
   const x={id:id(),d,active:0,versions:[]};
-  store.items.unshift(x);choose(x,'start');save();
+  store.items.unshift(x);choose(x,'start');
+  return save();
  }
+ const weekDays=['Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy','Chủ nhật'];
+ const weekly=weekDays.map(day=>day+' hằng tuần');
  function timing(text,d){
-  const q=simplify(text),m=q.match(/\b([01]?\d|2[0-3])\s*(?:h|gio|:)\s*([0-5]\d)?/);
-  if(m||/hang ngay|moi ngay|moi (?:sang|chieu|toi|tuan)|dinh ky|thu [2-7]/.test(q)){
+  const q=simplify(text);
+  // An hour alone is a deadline, not permission to repeat the request.
+  const workdays=/\b(?:(?:cac|moi|hang) ngay lam viec|thu (?:hai|2) (?:den|toi) (?:thu )?(?:sau|6))\b/.test(q);
+  const repeats=/\b(?:(?:hang|moi) (?:ngay|sang|trua|chieu|toi|tuan)|moi (?:thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|chu nhat))\b/.test(q);
+  if(workdays||repeats){
    d.kind='schedule';
+   const m=q.match(/\b([01]?\d|2[0-3])\s*(?:h|gio|:)\s*([0-5]\d)?\b/);
    if(m){
-    const evening=/(?:chiều|tối|buoi chieu|buoi toi|moi chieu|moi toi|[0-9]h?(?:[0-9]{2})? chieu)/u.test(text.toLowerCase());
+    const evening=/\b(?:hang|moi|buoi) (?:chieu|toi)\b/.test(q)||/^\s*(?:chieu|toi)\b/.test(q.slice(m.index+m[0].length));
     d.at=String(+m[1]+(evening&&+m[1]<12?12:0)).padStart(2,'0')+':'+(m[2]||'00');
    }
-   if(/ngay lam viec|thu (?:hai|2) (?:den|toi) thu (?:sau|6)/.test(q))d.frequency='Thứ Hai đến thứ Sáu';
-   else if(/moi tuan|hang tuan/.test(q))d.frequency='Thứ Hai hằng tuần';
+   if(workdays)d.frequency='Thứ Hai đến thứ Sáu';
+   else if(/\b(?:(?:moi|hang) tuan|moi thu|moi chu nhat)\b/.test(q)){
+    const day=weekDays.findIndex((name,i)=>new RegExp('\\b(?:'+simplify(name)+(i<6?'|thu '+(i+2):'')+')\\b').test(q));
+    d.frequency=weekly[Math.max(0,day)];
+   }
    else d.frequency='Hằng ngày';
   }else if(/khi (?:co|nhan)|moi khi/.test(q)){d.kind='event';d.event=text.slice(0,130)}
   else if(/khi|duoi|vuot nguong/.test(q)){d.kind='condition';d.condition=text.slice(0,130)}
@@ -228,7 +238,6 @@ const flow34=(()=>{
    d.nodes.push(node('data','Đọc bảng dữ liệu',4,{source:tableSource.title,tableId:tableSource.id}));
   }
   if(follow&&d.kind==='manual'){d.kind='event';d.event=/bao gia/.test(q)?'Phát hành báo giá':'Tiếp nhận yêu cầu'}
-  if(page==='routines'&&d.kind==='manual')d.kind='schedule';
   const ids=[...new Set(agentIds.filter(a=>agent(a)&&a!=='auto'))];
   const person=/\b(?:toi|minh) (?:kiem tra va )?(?:duyet|xac nhan)\b/.test(q)?'Tôi':/giam doc|ceo/.test(q)?'Giám đốc':'Trưởng phòng';
   if(selling&&/stem|sao khue|phong hoc/.test(q)&&!stockOnly&&!/kiem kho|ton kho|tai chinh|cong no/.test(q)&&ids.every(v=>['stem','sales'].includes(v))){
@@ -253,8 +262,70 @@ const flow34=(()=>{
    if(/duyet|xac nhan|nhan vien kiem tra/.test(q))d.nodes.push({...stage.approval(),approver:follow?'Tôi':person});
   }
   d.nodes.push(stage.notice());
-  const dest=page==='routines'||d.kind==='schedule'?'routines':'workflows';
-  add(d);go(dest+'/'+selection);if(dest!=='routines'){choose(item(),'start');redraw(true)}notice('Đã tạo bản nháp. Kiểm tra từng bước trước khi kích hoạt.');
+  openDraft(d);
+ }
+ function openDraft(d){
+  const dest=d.kind==='schedule'||(page==='routines'&&d.kind!=='manual')?'routines':'workflows';
+  if(!add(d)){
+   store.items.shift();choose(null);
+   return null;
+  }
+  go(dest+'/'+selection);
+  if(dest!=='routines'){choose(item(),'start');redraw(true)}
+  notice('Đã tạo bản nháp. Kiểm tra từng bước trước khi kích hoạt.');
+  return selection;
+ }
+ // Reuse the structure only. Free text, live results, custom Agent names,
+ // customer references and one-off deadlines must stay with the original goal.
+ function fromGoal({title='',brief='',steps=[]}={}){
+  load();
+  if(!Array.isArray(steps)||!steps.length){
+   notice('Cần ít nhất một bước xử lý để lưu quy trình.');
+   return null;
+  }
+  const defaults={
+   stock:'Kiểm tra thiết bị',stem:'Bố trí kỹ thuật',project:'Lập kế hoạch vận chuyển',
+   finance:'Dự toán chi phí',sales:'Tổng hợp báo giá',docs:'Soạn tài liệu',
+   review:'Rà soát hồ sơ',meeting:'Chuẩn bị cuộc họp',personal:'Tổng hợp phương án'
+  };
+  const q=clean28(title+' '+brief);
+  const name=/\b(?:stem|robot)\b/.test(q)?'Chuẩn bị phương án STEM':
+   /\bbao gia\b/.test(q)?'Chuẩn bị báo giá':'Phối hợp thực hiện mục tiêu';
+  const template={...basic(),name,nodes:[stage.trigger()]};
+  const pending=steps.map((step,i)=>{
+   const source=agent(step.agent),base=source?.base||source?.id;
+   const assignee=Object.hasOwn(defaults,base)?base:'personal';
+   const label=Object.values(defaults).includes(step.label)?step.label:defaults[assignee];
+   const deps=step.depends??[];
+   return {i,assignee,label,deps:(Array.isArray(deps)?deps:[deps]).map(key=>{
+    if(Number.isInteger(key))return key;
+    const idIndex=steps.findIndex(s=>s.id!=null&&s.id===key);
+    if(idIndex>=0)return idIndex;
+    const byAgent=steps.filter(s=>s.agent===key);
+    return byAgent.length===1?steps.indexOf(byAgent[0]):-1;
+   })};
+  });
+  const done=new Set(),notes=[];
+  while(done.size<pending.length){
+   // A team node supports one task per member. Repeat members keep their
+   // additional steps in the next wave rather than losing work.
+   const ready=new Map();
+   for(const s of pending){
+    if(!done.has(s.i)&&s.deps.every(i=>done.has(i))&&!ready.has(s.assignee))ready.set(s.assignee,s);
+   }
+   if(!ready.size){
+    notice('Kiểm tra các bước phụ thuộc bị thiếu hoặc chờ nhau trước khi lưu.');
+    return null;
+   }
+   const group=[...ready.values()],first=group[0];
+   template.nodes.push(group.length>1?node('team','Xử lý song song',2,{members:[...ready.keys()]}):
+    node('agent',first.label,2,{agent:first.assignee}));
+   group.forEach(s=>done.add(s.i));
+   notes.push(group.map(s=>s.label).join(' · '));
+  }
+  template.nodes.push(node('approval','Kiểm tra kết quả',3,{approver:'Tôi'}));
+  template.note=('Nhập mục tiêu, tài liệu và hạn cho từng lần chạy.\n'+notes.map((s,i)=>(i+1)+'. '+s).join('\n')).slice(0,1800);
+  return openDraft(template);
  }
  /*FLOW_CATALOG42*/
  function load(){
@@ -390,7 +461,7 @@ const flow34=(()=>{
  function scheduleSettings(d){
   const max={staff:0,lead:1,ceo:2,admin:2}[role34()]||0;
   const details={
-   schedule:field('Thời gian · Việt Nam',input('at',d.at,'type="time"'))+field('Lặp lại',select('frequency',d.frequency,opts(['Hằng ngày','Thứ Hai đến thứ Sáu','Thứ Hai hằng tuần']))),
+   schedule:field('Thời gian · Việt Nam',input('at',d.at,'type="time"'))+field('Lặp lại',select('frequency',d.frequency,opts(['Hằng ngày','Thứ Hai đến thứ Sáu',...weekly]))),
    event:field('Sự kiện',input('event',d.event)),condition:field('Điều kiện',input('condition',d.condition)),
    parent:field('Khi hoàn tất',select('parent',d.parent,{'':'Chọn quy trình',...linked()}))};
   return field('Tên quy trình',input('name',d.name))+field('Tên bước bắt đầu',input('startTitle',d.nodes[0].title))+
@@ -901,5 +972,5 @@ const flow34=(()=>{
   move(idx,to);
  });
  document.addEventListener('dragend',()=>{drag=null;byId('flCanvas')?.querySelector('.flOver')?.classList.remove('flOver')});
- return {view,action,open,approvals,review,openApproval,mount:mount42,editing:hasEditor42,folded:()=>fold42,toggleMenu:()=>{fold42=!fold42;syncLayout29();revealNav34()},fromChat,list,history,select(i,routine){load();choose(find(i),routine?'start':'')},reset(){load();choose(null)}};
+ return {view,action,open,approvals,review,openApproval,mount:mount42,editing:hasEditor42,folded:()=>fold42,toggleMenu:()=>{fold42=!fold42;syncLayout29();revealNav34()},fromChat,fromGoal,list,history,select(i,routine){load();choose(find(i),routine?'start':'')},reset(){load();choose(null)}};
 })();

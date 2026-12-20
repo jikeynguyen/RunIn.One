@@ -18,6 +18,8 @@ function intercept34(text,ids,previous){
  if(/\b(tao|lap|mo|dung)\b.*\bbang (theo doi|du lieu|co hoi|khach hang|du an|kinh doanh|stem|kanban)\b/.test(q)){
   tables34.fromChat(text);return true;
  }
+ if(apps48.fromChat(text,ids))return true;
+ if(goal47.fromChat(text))return true;
  if(knowledge45.intercept(text,ids))return true;
  if(planner39.fromChat(text,ids))return true;
  return services34.fromChat(text);
@@ -31,7 +33,10 @@ const helpSamples34=[
  ['Thiết lập quy trình','Tạo quy trình kiểm tra tồn kho, tính giá và trình duyệt báo giá.'],
  ['Sắp lịch họp','Đặt lịch họp Bình Minh với Lan lúc 15h ngày mai trong 45 phút.'],
  ['Xem lịch họp hôm nay','Hôm nay tôi có lịch họp nào?'],
- ['Chuẩn bị họp','Chuẩn bị cuộc họp Bình Minh lúc 09:30.']
+ ['Chuẩn bị họp','Chuẩn bị cuộc họp Bình Minh lúc 09:30.'],
+ ['Đề nghị điều xe',services34.examples('vehicle')],
+ ['Đề nghị mua hàng',services34.examples('purchase')],
+ ['Rà hồ sơ mời thầu','Rà hồ sơ mời thầu thiết bị STEM và nêu các minh chứng còn thiếu.']
 ];
 function toggleHelp34(show){
  const panel=byId('assist34');
@@ -41,11 +46,11 @@ function toggleHelp34(show){
  if(!on)return;
  closeNav();
  const favorite=({tables:1,apps:3,monitor:4,library:5,connections:5,services:3,inventory:2,requests:2,skills:5})[page]??0;
- const examples=page==='calendar'?[6,7,8]:[...new Set([favorite,0,1,2,3,4])].slice(0,3);
+ const examples=page==='apps'&&preview34?[['vehicle',9],['purchase',10],['tender',11],['leave',3],['quote',2]].filter(([id])=>apps48.allowed(id)).slice(0,3).map(([,i])=>i):page==='calendar'?[6,7,8]:[...new Set([favorite,0,1,2,3,4])].slice(0,3);
  const title=active29()?.title||names.get(page)||'Công việc của Minh';
  panel.innerHTML='<div class="assistHead34"><b>'+icon('Bot')+'RunIn AI</b>'+act('suite:help',icon('PanelLeft'),'','Đóng khung Agent')+'</div>'+
   '<div class="helpMain34"><small>Đang xem</small><h2>'+esc(title)+'</h2><p>Chọn gợi ý hoặc nhập yêu cầu. Dùng @ để chỉ định Agent.</p>'+
-  examples.map(i=>act('suite:suggest:'+i,icon(['CalendarClock','Table2','FilePenLine','CalendarCheck','ChartColumn','Workflow','CalendarPlus','CalendarDays','ListChecks'][i])+esc(helpSamples34[i][0])+icon('ArrowUpRight'),'helpLine34')).join('')+
+  examples.map(i=>act('suite:suggest:'+i,icon(['CalendarClock','Table2','FilePenLine','CalendarCheck','ChartColumn','Workflow','CalendarPlus','CalendarDays','ListChecks','Car','Package','FileSearch'][i])+esc(helpSamples34[i][0])+icon('ArrowUpRight'),'helpLine34')).join('')+
   (active29()?button('help29:'+active29().id,'Dùng dữ liệu của việc này','FolderOpen','soft34'):'')+'</div>'+
   '<div class="helpDock34"><textarea id="helpText34" rows="4" maxlength="1200" placeholder="Nhập yêu cầu…" aria-label="Nhờ Agent hỗ trợ"></textarea>'+
   '<div><span>Mô phỏng</span>'+act('suite:send',icon('ArrowUp'),'','Tiếp tục')+'</div></div>';

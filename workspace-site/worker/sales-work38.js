@@ -98,7 +98,7 @@ const work38=(()=>{
  const taskMatch=(s,q)=>words([s.t.title,links38.of(s.t)?.name,s.owner,s.record?.id,s.next].join(' '),q);
  function filtered(){
   const f=state();
-  return (project?links38.tasks(project.id):f.project?links38.tasks(f.project==='none'?'':f.project):tasks).map(state29).filter(s=>taskMatch(s,f.q));
+  return (project?links38.tasks(project.id):f.project?links38.tasks(f.project==='none'?'':f.project):visibleTasks29()).map(state29).filter(s=>taskMatch(s,f.q));
  }
  function tabs(items){
   const compact=choose('w38scope','Chọn danh sách',items.map(([id,v,n])=>[id,v+' ('+n+')']),state().filter,'ListFilter');
@@ -221,7 +221,7 @@ const work38=(()=>{
   const heading=project?marker(project,true)+esc(project.name):page==='tasks'?'Việc của tôi':'Dự án';
   const tools=project?pin(project)+btn('attach','Gắn việc','Link2','w38btn')+button(start(project),'Giao việc','SquarePen','w38btn dark')+
     tool('options','Ellipsis','Thao tác dự án','w38more'):
-   page==='tasks'?button(links38.get(my.project)?start(links38.get(my.project)):'askNew','Giao việc','SquarePen','w38btn dark'):
+   page==='tasks'?(goal47.isLocal()?button(goal47.route,'Giao mục tiêu','Target','w38btn'):'')+button(links38.get(my.project)?start(links38.get(my.project)):'askNew','Giao việc','SquarePen','w38btn dark'):
     btn('new','Tạo dự án','Plus','w38btn dark');
   return '<div id="work38" class="'+(project?'isProject':page==='projects'?'isDirectory':'isTasks')+'">'+path+'<div class="w38top"><h1>'+heading+'</h1><div class="w38tools">'+tools+'</div></div>'+
    '<div id="w38tabs">'+tabs+'</div>'+toolbar()+'<div id="w38rows">'+body+'</div></div>';
@@ -254,7 +254,7 @@ const work38=(()=>{
  }
  function more(t,target){
   const s=state29(t),p=links38.of(t);
-  const canHelp=!['wait','agent','done'].includes(s.lane)&&s.job?.state!=='paused';
+  const canHelp=!goal47.usable(t)&&!['wait','agent','done'].includes(s.lane)&&s.job?.state!=='paused';
   const action=s.showUpdate?listen36.route:t.choice&&!s.job&&!s.record?'pickWork29:'+t.id:workRoute29(t);
   popover(target,button(action,s.verb,'ArrowUpRight')+
    (canHelp?button('help29:'+t.id,'Nhờ Agent hỗ trợ','Bot'):'')+
@@ -282,7 +282,7 @@ const work38=(()=>{
    '<small>Hồ sơ, khách hàng và yêu cầu gốc của việc này được giữ nguyên.</small>','assign',t.id);
  }
  function attach(){
-  const rows=tasks.filter(t=>links38.of(t)?.id!==project.id);
+  const rows=visibleTasks29().filter(t=>links38.of(t)?.id!==project.id);
   if(!rows.length)return notice('Tất cả công việc hiện có đều thuộc dự án này.');
   rows.sort((a,b)=>Number(!!links38.of(a))-Number(!!links38.of(b)));
   popup('Gắn việc vào dự án','<p>'+esc(project.name)+'</p><label>Công việc<select name="choice" id="w38pick" required><option value="">Chọn công việc…</option>'+

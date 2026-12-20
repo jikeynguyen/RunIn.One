@@ -29,12 +29,13 @@ function runSalesFixture(code, sessionStorage = storage()) {
   };
   const context = {
     assert, console, html, crypto: webcrypto, sessionStorage, localStorage: storage(),
+    File: require('node:buffer').File, TextDecoder,
     location: {hostname: 'localhost'}, document, window: {matchMedia, addEventListener() {}},
     matchMedia, setTimeout() {}, clearTimeout() {}
   };
   // The browser tests cover navigation and notifications. Keep the real business handlers.
   const setup = "\nsmallScreen29=window.matchMedia('(max-width: 1000px)');go=id=>{page=id};notice=()=>{};\n";
-  vm.runInNewContext(fixture + setup + code + '\n})();', context, {timeout: 5000});
+  return vm.runInNewContext(fixture + setup + code + '\n})();', context, {timeout: 5000});
 }
 
 function checkAgents() {
@@ -351,6 +352,57 @@ function checkReject44() {
   assert(save34('role', 'staff'));
 }
 
+function checkCustomers45() {
+  page = 'customers';
+  const act = cmd => crm45.action('crm45:' + cmd);
+  const tab = name => { act('tab:' + name); return crm45.view(); };
+  const select = id => { act('choose:' + id); return crm45.view(); };
+  const as = role => { previewRole34 = role; return crm45.view(); };
+  const debt = /18\.600\.000|HĐ-241/;
+  const overview = select('KH-CVA');
+  assert.match(overview, /data-do="crm45:new"/);
+  assert.match(overview + tab('tasks'), /viec\/stem-cva/);
+  assert.doesNotMatch(overview + tab('docs') + tab('quotes'), debt);
+  act('new');
+  assert.match(crm45.view(), /data-do="crm45:save"/);
+  act('save');
+  const draft = crm45.approvals().find(r => r.state === 'draft');
+  assert.match(draft.summary, /2 dòng · KH-CVA/);
+  const link = 'crm45:open:' + draft.id;
+  act('back');
+  assert(tab('quotes').includes(link));
+  select('KH-BM');
+  assert(!tab('quotes').includes(link));
+  for (const role of ['lead', 'ceo']) {
+    as(role);
+    const profile = select('KH-CVA') + tab('docs') + tab('quotes');
+    assert.match(profile, debt);
+    assert(!profile.includes(draft.id), 'A private draft must stay with its author');
+    assert.doesNotMatch(profile, /data-do="crm45:new"/);
+  }
+  as('staff');
+  act('open:' + draft.id);
+  act('submit');
+  assert.equal(crm45.approvals()[0].state, 'draft');
+  act('submit');
+  const request = crm45.approvals()[0];
+  assert.equal(request.state, 'waiting');
+  const approve = () => crm45.review('staff', draft.id, 'approve', '', request.step);
+  assert(!approve());
+  as('lead');
+  assert(tab('quotes').includes(link));
+  assert(approve());
+  as('staff');
+  assert(tab('quotes').includes(link));
+  act('open:' + draft.id);
+  assert.match(crm45.view(), /data-do="crm45:send"/);
+  assert.doesNotMatch(as('admin'), /KH-CVA|HĐ-241|crm45:new/);
+  assert.equal(crm45.approvals().length, 0);
+  assert(api45.put('security45', {read:{internal:['lead'], sensitive:[]}}));
+  assert.doesNotMatch(as('lead') + tab('docs'), debt);
+  assert.doesNotMatch(as('staff'), /KH-CVA|crm45:new/);
+}
+
 function checkSources45() {
   assert(api45.docs().some(d => d.id === 'travel'));
   assert.equal(api45.doc('cva', 'admin'), null);
@@ -397,6 +449,117 @@ function checkRevocation45() {
   assert(watch45.pending().some(r => r.action === 'watch45:open:stem'));
 }
 
+async function checkImports46() {
+  const file = (name, body) => importFile45(new File([body], name));
+  const parts = await file('hoso.md', '# Hồ sơ khảo sát\r\nThiết bị\r\n## Bàn giao\r\nSố lượng 12');
+  assert.equal(parts.length, 2);
+  assert.equal(parts[1].heading, 'Bàn giao');
+  assert.match(parts[1].text, /Số lượng 12/);
+  const plain = await file('vanban.txt', 'Quy chế nội bộ\nHọc liệu');
+  assert.equal(plain[0].heading, 'Từ dòng 1');
+  for (const [ext, delimiter] of [['csv', ','], ['tsv', '\t']]) {
+    const sheet = await file('stem.' + ext, 'Tên' + delimiter + 'Số lượng\nRobot' + delimiter + '12');
+    assert.match(sheet[0].text, /Robot\t12/);
+    assert.match(sheet[0].heading, /Từ dòng 1/);
+  }
+  await assert.rejects(file('trong.txt', ''), /nội dung/);
+  await assert.rejects(file('lon.txt', 'x'.repeat(120001)), /120.000/);
+  await assert.rejects(file('scan.pdf', '%PDF'), /thủ công/);
+  await assert.rejects(file('anh.png', 'demo'), /thủ công/);
+}
+
+function checkKnowledge46() {
+  window.scrollTo = () => {};
+  const file = {id:'mine-TEST46', owner:'staff', scope:'mine', level:'sensitive', version:'1',
+    collection:'personal', title:'Quy trình riêng', sections:[{heading:'Mục 1', text:'Mẫu <b>chi tiết</b>'}]};
+  assert(api45.saveFile(file));
+  const elements = {
+    kb45:{}, syInterval46:{value:'manual'}, stProbe45:{value:'muc chi khach san'}, stAnswer45:{},
+    studio31:{querySelector:()=>null}, st31tabs:{querySelectorAll:()=>[]},
+    st31body:{querySelectorAll:()=>[], querySelector:()=>null}, st31status:{}, save31:{},
+    studioDialog31:{open:true, close(){this.open=false}}
+  };
+  const find = document.getElementById;
+  document.getElementById = id => elements[id] || find(id);
+  const act = op => knowledge45.action('kb45:' + op);
+  assert.equal(knowledge45.restoreRoute('knowledge/company/search'), 'knowledge');
+  assert.equal(knowledge45.route(), 'knowledge/company/search');
+  assert.match(knowledge45.view(), /kquestion45/);
+  knowledge45.restoreRoute('knowledge/unknown/search');
+  assert.equal(knowledge45.route(), 'knowledge');
+  const docs = () => knowledge45.collections().find(s => s.id === 'personal').docs;
+  act('set:personal');
+  act('tab:sync');
+  act('sync:pick:drive');
+  act('sync:add:drive');
+  act('sync:run:drive');
+  assert.equal(sync46.count('personal'), 1);
+  assert.equal(docs().map(d=>d.id).sort().join(','), 'mine-TEST46,sales,travel');
+  const query = 'Mức chi khách sạn là bao nhiêu?';
+  const top = search46.rank(docs(), query)[0];
+  assert.equal(top.id, 'travel');
+  assert.equal(top.version, api45.doc('travel').version);
+  assert.match(api45.doc(top.id).sections[top.i].heading, /Điều 5/);
+  assert.equal(search46.rank(docs().filter(d=>d.id !== 'travel'), query).length, 0);
+  assert.equal(search46.highlight(file.sections[0].text, 'chi'), 'Mẫu &lt;b&gt;<mark>chi</mark> tiết&lt;/b&gt;');
+  act('tab:search');
+  act('cost');
+  assert.match(knowledge45.view(), /kb45:cite:travel:1/);
+  act('cite:travel:1');
+  assert.match(knowledge45.view(), /id="ksec45-1" class="khigh45"/);
+  act('back');
+  assert.match(knowledge45.view(), /kb45:cite:travel:1/);
+  act('tab:agents');
+  act('studio:docs');
+  const binding = () => kbAgents46('personal').find(a=>a.id === 'docs');
+  const toggle = (id, checked) => studioChange31({dataset:{studio:'knowledge:'+encodeURIComponent(id)}, checked});
+  assert.equal(binding().draft, false);
+  toggle(setRef46('personal'), true);
+  toggle('travel', true);
+  assert.equal(studioDocs45('docs', 'draft').length, 3);
+  toggle('travel', false);
+  assert.equal(binding().draft, true);
+  assert.equal(binding().live, false);
+  const draft = trialConfig31(agent('docs'), 'draft');
+  assert.equal(specError31(draft), '');
+  assert.equal(selectedDocs45({...draft, provider:'OpenAI'}).length, 0);
+  handleStudio31('studio:probe');
+  assert.match(elements.stAnswer45.innerHTML, /kb45:open:travel:1/);
+  handleStudio31('studio:commit');
+  assert.equal(binding().live, true);
+  assert(save34('role', 'lead'));
+}
+
+function checkKnowledgeRole46() {
+  assert.equal(role34(), 'lead');
+  assert.equal(sync46.count('personal'), 0);
+  assert.equal(kbAgents46('personal').find(a=>a.id === 'docs').live, false);
+  assert.equal(studioDocs45('docs').length, 0);
+  assert.doesNotMatch(studioKnowledge45(agent('docs'), trialConfig31(agent('docs'), 'draft')), /Quy trình riêng/);
+  assert(save34('role', 'staff'));
+}
+
+function checkKnowledgeReload46() {
+  const ids = () => studioDocs45('docs').map(d=>d.id).sort().join(',');
+  assert.equal(ids(), 'mine-TEST46,sales,travel');
+  const file = api45.doc('mine-TEST46');
+  assert(api45.saveFile({...file, version:'2', sections:[{heading:'Mục 2', text:'Cập nhật quy trình'}]}));
+  assert.equal(search46.rank(studioDocs45('docs'), 'cập nhật')[0].version, '2');
+  knowledge45.action('kb45:trash:'+file.id);
+  assert.equal(ids(), 'sales,travel');
+  knowledge45.action('kb45:restore:'+file.id);
+  assert.equal(ids(), 'mine-TEST46,sales,travel');
+  knowledge45.action('kb45:set:personal');
+  knowledge45.action('kb45:tab:sync');
+  knowledge45.action('kb45:sync:remove:drive');
+  knowledge45.action('kb45:sync:confirm:drive');
+  assert.equal(ids(), file.id);
+  assert(api45.doc('travel'));
+  assert(api45.put('security45', {local:true,read:{sensitive:['lead']}}));
+  assert.equal(ids(), '');
+  assert(specError31(trialConfig31(agent('docs'), 'draft')));
+}
+
 function checkClosed44() {
   const id = 'BG-STEM-003', r = get28(id);
   assert.equal(records28.filter(item => item.task === r.task).length, 1);
@@ -410,8 +573,57 @@ function checkClosed44() {
   assert.equal(outputs44.approvals()[0].state, 'approved');
 }
 
+function checkApplications48() {
+  page='apps';
+  assert.equal(appCatalog34().length,13);
+  assert.match(apps34(),/Nhờ Agent · Đề nghị điều xe/);
+  assert.doesNotMatch(apps34(),/Thêm ứng dụng/);
+  page='ask';
+  const prompt=services34.examples('purchase');
+  assert.equal(intercept34(prompt,[],null),true);
+  assert.equal(page,'services');
+  const request=load34('services34-staff').rows[0];
+  assert.equal(request.data.quantity,'10');
+  assert.equal(services34.draft('purchase',prompt,'employee'),request.id);
+  assert.equal(load34('services34-staff').rows.length,1);
+  assert.equal(request.creator,'agent');
+  page='ask';
+  assert.equal(intercept34('Rà hồ sơ mời thầu thiết bị STEM.',[],null),true);
+  assert.equal(page,'muc-tieu');
+  assert.match(goal47.createPage(),/Rà hồ sơ mời thầu/);
+  page='ask';
+  assert.equal(intercept34('Kiểm tra công nợ THCS Sao Khuê',[],null),true);
+  assert.equal(page,'customers');
+  assert.match(crm45.view(),/Cần quyền xem công nợ/);
+  assert.doesNotMatch(crm45.view(),/HĐ-241|18.600.000/);
+  previewRole34='lead';
+  crm45.openDebt('THCS Sao Khuê');
+  assert.match(crm45.view(),/HĐ-241/);
+  crm45.openDebt('Khách hàng chưa rõ');
+  assert.doesNotMatch(crm45.view(),/HĐ-241/);
+  page='apps';previewRole34='admin';
+  assert.match(apps34(),/Quản lý ứng dụng/);
+  const extra={id:'custom-lease',base:'vehicle',name:'Xe khảo sát',roles:['staff'],enabled:true};
+  save34('apps48-list',[extra]);
+  assert(!apps48.allowed(extra.id));
+  previewRole34='staff';
+  assert(apps48.allowed(extra.id));
+  save34('apps48-list',[extra,{id:'vehicle',base:'vehicle',enabled:false,roles:['staff']}]);
+  assert(!apps48.allowed(extra.id));
+  assert.doesNotMatch(apps34(),/Xe khảo sát/);
+  assert(!services34.draft('vehicle',services34.examples('vehicle')));
+  assert.equal(load34('services34-staff').rows.length,1);
+}
+
 if (require.main === module) {
+  runSalesFixture('(' + checkApplications48 + ')();');
+  console.log('PASS service catalog, app and chat routing, financial visibility and role restrictions');
+  runSalesFixture('return (' + checkImports46 + ')();').then(() => {
+    console.log('PASS Markdown, plain text, CSV, TSV, size limits and manual entry for PDF and images');
+  }).catch(error => { console.error(error); process.exitCode = 1; });
   runSalesFixture('(' + checkAgents + ')();');
+  runSalesFixture('(' + checkCustomers45 + ')();');
+  console.log('PASS customer records, financial visibility and multi-line quote approval');
   const session = storage();
   for (const test of [checkSales, checkReview, checkReload]) {
     runSalesFixture('(' + test + ')();', session);
@@ -428,6 +640,11 @@ if (require.main === module) {
   for (const test of [checkSources45, checkAccess45, checkRevocation45]) {
     runSalesFixture('(' + test + ')();', documents);
   }
+  const knowledge = storage();
+  for (const test of [checkKnowledge46, checkKnowledgeRole46, checkKnowledgeReload46]) {
+    runSalesFixture('(' + test + ')();', knowledge);
+  }
+  console.log('PASS knowledge search, citations, sync deduplication, Studio bindings, version changes and role checks');
   console.log('PASS source permissions, private files, role-scoped alerts, learning progress and revocation');
   console.log('PASS creator attribution, Agent output revision and quote redo, resubmission and rejection');
   console.log('PASS internal requests, reviewer inbox, approval and revision workflow branches');

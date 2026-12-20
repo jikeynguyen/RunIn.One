@@ -120,6 +120,13 @@ body[data-role=sales][data-wview=studio] #desk>footer{display:none}
 #studio31 .st31foot{padding:16px 0 24px}
 #studio31 .st31note{align-items:flex-start;color:#53565c}
 #studio31 .st31note .ico{margin-top:2px}
+#studio31 .stKnowledge45{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+#studio31 .stKnowledge45 .st31row.st46target{background:#eef4ff;border-radius:8px;border-color:transparent;padding:11px;margin-inline:-10px;box-shadow:inset 3px 0 #3265bf}
+#studio31 .stKnowledge45 .st31row input[role=switch]:checked{background:#2456bb}
+#studio31 .stKnowledge45 .st31row input[role=switch]:disabled{opacity:.5;cursor:not-allowed}
+#studio31 .stKnowledge45 .st31row .stVia46{color:#216d5f}
+#studio31 .stKnowledge45 .st31note{background:#fff6e8;color:#835115;padding:10px;border-radius:8px;flex-wrap:wrap;margin-block:12px}
+#studio31 .stKnowledge45 .st31note span{flex:1 1 150px}
 #studio31 .st36state{display:inline-flex;flex:none;align-items:center;gap:5px;border-radius:20px;padding:2px 8px;font-size:12px;color:#555964;background:#f2f3f5}
 #studio31 .st36state.active{color:#15684f;background:#ebf7f1}
 #studio31 .st36source{padding-block:11px}

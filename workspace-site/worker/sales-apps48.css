@@ -1,0 +1,96 @@
+/* The local directory shares the employee shell, typography and navigation. */
+#apps34.hub48{--app-ink:#1e2c43;--app-muted:#61718a;--app-line:#dde3ec;--app-accent:#2454b8;--app-soft:#eef4ff;max-width:1340px;margin:3px auto 24px;color:var(--app-ink);container:apps / inline-size}
+#apps34.hub48 :is(.ap48head,.ap48actions,.ap48tools,.ap48tabs,.ap48bottom,.ap48title,.ap48more,.ap48more span,.ap48row,.ap48intro,.ap48hint,.ap48foot,#ap48panel header,#ap48panel h2){display:flex;align-items:center;gap:10px}
+#apps34.hub48 :is(.ap48head,.ap48bottom,#ap48panel header){justify-content:space-between}
+#apps34.hub48 :is(.ap48head,.ap48actions,.ap48more){flex-wrap:wrap}
+#apps34.hub48 h1{font-size:23px;letter-spacing:-.04em;color:#1e2634;line-height:1.3;font-weight:640}
+#apps34.hub48 :is(small,p){color:var(--app-muted)}
+#apps34 .ap48head p{margin-top:4px}
+#apps34.hub48 :is(button,input,select,textarea){font:inherit}
+#apps34.hub48 button{font-weight:500;transition:background .12s}
+#apps34.hub48 :is(.ap48border,.ap48primary){padding:8px 13px;min-height:36px;line-height:1.3;border-radius:9px;justify-content:center;border:1px solid var(--app-line);background:white;box-shadow:0 1px 2px #18294906}
+#apps34.hub48 .ap48primary{background:var(--accent23,#2654b7);border-color:transparent;color:white}
+#apps34.hub48 .ap48border:hover{background:#f4f7fb;border-color:#c4cfdf}
+#apps34.hub48 .ap48primary:hover{background:#1b459d}
+#apps34 .ap48tools{margin:22px 0 13px;gap:12px}
+#apps34.hub48 :is(.ap48search,.ap48dept){display:flex;align-items:center;gap:9px;height:40px;border:1px solid #d6deea;border-radius:10px;padding-inline:13px;color:#61718a;background:white;min-width:0}
+#apps34 .ap48search{flex:1}
+#apps34.hub48 :is(.ap48search,.ap48dept):focus-within{border-color:#789fe7;box-shadow:0 0 0 3px #eaf1ff}
+#apps34 .ap48tools :is(input,select){background:none;color:var(--app-ink);box-shadow:none;border:none;padding:0;width:100%;height:100%;outline:none}
+#apps34 .ap48tools select{cursor:pointer;min-width:137px}
+#apps34 .ap48tools input::placeholder{color:#78869c}
+#apps34.hub48 .ap48tabs{border-bottom:1px solid var(--app-line);gap:20px;margin-bottom:18px;min-height:42px}
+#apps34.hub48 .ap48tabs button{padding:10px 2px 12px;color:var(--app-muted);background:none;border-radius:0;border-bottom:2px solid transparent;margin-bottom:-1px;gap:7px}
+#apps34.hub48 .ap48tabs button:is([aria-pressed=true],:hover){color:var(--app-accent)}
+#apps34.hub48 .ap48tabs button[aria-pressed=true]{border-bottom-color:currentColor;font-weight:590}
+#apps34 #ap48count{margin-left:auto}
+.ap48tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#apps34 .ap48tile{min-width:0;display:flex;flex-direction:column;position:relative;border-radius:14px;border:1px solid var(--app-line);background:#fff;box-shadow:0 2px 4px #233c6304;padding:16px 16px 9px;transition:border-color .15s,box-shadow .15s}
+#apps34 .ap48tile:hover{border-color:#b6c7e0;box-shadow:0 3px 10px #1933610a}
+#apps34 .ap48title>div{flex:1;min-width:0}
+#apps34.hub48 .ap48mark{display:grid;place-items:center;height:39px;width:39px;border-radius:11px;flex:none;color:#285bba;background:#eaf1ff}
+#apps34.hub48 .ap48mark.mint{color:#147356;background:#e1f6ed}
+#apps34.hub48 .ap48mark.gold{color:#986523;background:#fff3da}
+#apps34.hub48 .ap48mark.teal{color:#166a84;background:#e1f4fa}
+#apps34.hub48 .ap48mark.violet{color:#7058b4;background:#f0ecff}
+#apps34.hub48 .ap48mark .ico{width:21px;height:21px}
+#apps34.hub48 button.ap48open{font-size:14px;letter-spacing:-.016em;line-height:1.4;font-weight:590;min-height:0;padding:0;background:none;overflow-wrap:anywhere;text-wrap:pretty}
+#apps34.hub48 .ap48open::after{content:"";position:absolute;inset:0;border-radius:14px}
+#apps34.hub48 .ap48open:focus-visible::after{outline:2px solid #638bd2;outline-offset:1px}
+#apps34.hub48 .ap48tile .pin34{position:relative;color:#77849b;align-self:flex-start;z-index:1}
+#apps34.hub48 .ap48tile .pinned34{color:var(--app-accent)}
+#apps34 .ap48title small{margin-top:1px}
+#apps34 .ap48tile>p{margin:12px 0 13px;min-height:39px;flex:1;overflow-wrap:anywhere;color:#526078;line-height:1.5}
+#apps34 .ap48bottom{border-top:1px solid #eff2f6;padding-top:8px;gap:5px}
+#apps34.hub48 .ap48bottom button{font-size:12px;position:relative;gap:6px;min-height:30px;line-height:1.3;padding:5px 7px;color:var(--app-muted);z-index:1}
+#apps34.hub48 .ap48bottom button.ap48info{margin-left:-6px;font-weight:440}
+#apps34.hub48 .ap48bottom button.ap48ask{color:var(--app-accent);background:#f2f6ff;padding-inline:10px}
+#apps34.hub48 .ap48bottom button:hover{color:#194baf;background:#e6eeff}
+#apps34.hub48 .ap48bottom .ico{width:15px;height:15px}
+#apps34 .ap48more{margin-top:20px;gap:8px;padding:11px 15px;border-radius:11px;background:#f6f8fb}
+#apps34 .ap48more span{flex:1 1 220px;color:var(--app-muted)}
+#apps34 .ap48more button{color:var(--app-accent)}
+#apps34 .ap48empty{grid-column:1/-1;text-align:center;display:grid;justify-items:center;gap:13px;padding:50px 10px}
+#apps34 .ap48empty>.ico{width:28px;height:28px;color:#6885ad}
+#apps34 .ap48row{padding:13px 5px;border-bottom:1px solid var(--app-line)}
+#apps34 .ap48row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#apps34 .ap48row :is(b,small){display:block}
+#apps34.hub48 b{font-weight:560}
+#apps34 .ap48status{font-size:12px;color:var(--app-muted);margin-right:10px}
+#apps34 .ap48status.on{color:#197353}
+#ap48panel:not([open]){display:none!important}
+#apps34 #ap48panel[open]{display:flex;flex-direction:column;position:fixed;inset:0 0 0 auto;width:min(460px,100%);height:100dvh;max-width:100vw;max-height:100dvh;background:white;color:var(--app-ink);border:0;border-left:1px solid #dae0eb;box-shadow:-10px 0 35px #172b5218;padding:0;margin:0;border-radius:0;overflow:hidden;font:inherit}
+#ap48panel::backdrop{background:rgba(23,36,58,.23)}
+#apps34 #ap48panel :is(header,.ap48foot){padding:18px 22px;flex:none;gap:9px}
+#apps34 #ap48panel header{border-bottom:1px solid var(--app-line)}
+#apps34 #ap48panel h2{font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+#apps34 #ap48panel .ap48body{display:flex;flex-direction:column;gap:18px;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;padding:22px}
+#apps34 #ap48panel .ap48body>*{flex:none;overflow-wrap:anywhere}
+#apps34 #ap48panel .ap48foot{border-top:1px solid var(--app-line);justify-content:flex-end;flex-wrap:wrap}
+#apps34 #ap48panel .ap48intro{gap:13px;align-items:flex-start}
+#ap48panel .ap48field{display:grid;gap:6px;font-weight:520;min-width:0}
+#apps34 #ap48panel .ap48field :is(input,select,textarea){width:100%;min-width:0;line-height:1.6;background:white;color:var(--app-ink);font:inherit;font-weight:400;resize:vertical;border:1px solid #d5dce8;border-radius:9px;padding:9px 11px}
+#apps34 #ap48panel :is(input,select,textarea):focus-visible{outline:2px solid #759adb;outline-offset:1px}
+#ap48panel .ap48details{display:grid;gap:12px;padding:15px;border:1px solid var(--app-line);border-radius:11px;margin:0;background:#fbfcff}
+#ap48panel .ap48details>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px}
+#ap48panel dt{color:var(--app-muted)}
+#ap48panel dd{margin:0}
+#ap48panel .ap48hint{align-items:flex-start!important}
+#ap48panel .ap48hint .ico{margin-top:2px;color:#408274}
+#ap48panel fieldset{display:flex;gap:10px 16px;flex-wrap:wrap;margin:0 0 16px;padding:14px;border:1px solid var(--app-line);border-radius:10px}
+#ap48panel fieldset label{display:flex;align-items:center;gap:6px}
+#ap48panel fieldset input{accent-color:var(--app-accent)}
+#apps34 #ap48error{color:#9e4119}
+@container apps (min-width:1180px){.ap48tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container apps (max-width:890px){.ap48tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container apps (max-width:610px){
+ .ap48tiles{grid-template-columns:minmax(0,1fr);gap:10px}
+ #apps34 .ap48tile>p{min-height:0}
+ #apps34.hub48 .ap48tabs{gap:12px}
+ #apps34 .ap48tools{display:grid;grid-template-columns:minmax(0,1fr);margin:16px 0 6px;gap:8px}
+ #apps34.hub48 .ap48row{flex-wrap:wrap;gap:8px}
+ #apps34 .ap48row>div{flex-basis:75%}
+ #apps34.hub48 .ap48actions button{font-size:12px;padding-inline:9px}
+ #apps34 #ap48count{display:none}
+}
+@media(max-width:650px){#apps34.hub48 :is(input,select,textarea){font-size:16px}}

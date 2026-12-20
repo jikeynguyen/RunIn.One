@@ -52,7 +52,7 @@ const planner39=(()=>{
  const status=e=>live(e)?'Đang diễn ra':e.type!=='task'?tones[e.type]:e.tone!=='task'?tones[e.tone]:({mine:'Cần xử lý',agent:'Agent đang làm',wait:delivery45(e.s.record)?'Chờ phản hồi':'Chờ duyệt',later:'Sắp tới'})[e.s.lane];
  function events(){
   const linked=calendar35.appointments().map(a=>({...a,id:'a'+a.key,type:'appt',duration:30,tone:'appt',symbol:'CalendarClock'}));
-  const due=tasks.filter(t=>slots39.validTime(t.due)).map(t=>{
+  const due=visibleTasks29().filter(t=>slots39.validTime(t.due)).map(t=>{
    const s=state29(t);
    return {id:'t'+t.id,t,s,type:'task',tone:s.lane==='done'?'done':s.late?'late':'task',symbol:s.lane==='done'?'CircleCheck':'SquareCheckBig',title:t.title,
     date:t.dueDate||today(),time:t.due,duration:0,projectId:links38.of(t)?.id||''};

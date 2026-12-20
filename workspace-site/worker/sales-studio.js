@@ -83,7 +83,9 @@ function leaveStudio31(){
  zoom31=false;document.body.classList.remove('st31zoom');
 }
 function changeSet31(from,to){
- return Object.keys(from).filter(k=>JSON.stringify(from[k])!==JSON.stringify(to[k]));
+ return Object.keys(from).filter(k=>k==='knowledge'
+  ? JSON.stringify(from[k].filter(ownRef46))!==JSON.stringify(to[k].filter(ownRef46))
+  : JSON.stringify(from[k])!==JSON.stringify(to[k]));
 }
 const fieldNames31={knowledge:'Tài liệu tham chiếu',instructions:'Chỉ dẫn',model:'Mô hình',provider:'Nhà cung cấp',tools:'Công cụ',sources:'Nguồn dữ liệu',review:'Cần xác nhận',available:'Trạng thái',maxTokens:'Số token mỗi lượt',maxSteps:'Số bước mỗi lượt',routine:'Lịch chạy',at:'Giờ chạy',prompt:'Nội dung chạy nền'};
 const schedules31={off:'Tắt',days:'Thứ Hai đến thứ Sáu',week:'Thứ Hai hằng tuần',daily:'Hằng ngày'};
@@ -134,9 +136,51 @@ function usableDoc45(d,c){
  const p=security45.policy(d.level);
  return p.read&&(studioCloud45(c)?p.cloud:p.local);
 }
-function selectedDocs45(c){
- const chosen=new Set(c.knowledge||[]);
- return api45.docs().filter(d=>chosen.has(d.id)&&usableDoc45(d,c));
+// Versions in this demo are shared by preview roles. A collection binding belongs to
+// exactly one role, even when the same company collection is available to others.
+const setRef46=id=>'set45:'+role34()+':'+id;
+const ownRef46=id=>!id.startsWith('set45:')||id.startsWith(setRef46(''));
+function copyForRole46(source,previous){
+ const next=copySpec31(source);
+ next.knowledge=[...next.knowledge.filter(ownRef46),...previous.knowledge.filter(id=>!ownRef46(id))];
+ return next;
+}
+function knowledgeSources46(c){
+ const docs=api45.docs(),chosen=new Set((c.knowledge||[]).filter(ownRef46));
+ const allowed=new Set(docs.filter(d=>usableDoc45(d,c)).map(d=>d.id));
+ const viaSet=new Set(),valid=new Set(allowed);
+ const sets=knowledge45.collections().map(set=>{
+  const key=setRef46(set.id),members=set.docs.filter(d=>allowed.has(d.id));
+  if(members.length)valid.add(key);
+  if(chosen.has(key))for(const d of members)viaSet.add(d.id);
+  return {key,title:set.title,total:set.docs.length,count:members.length};
+ });
+ const ready=docs.filter(d=>allowed.has(d.id)&&(chosen.has(d.id)||viaSet.has(d.id)));
+ const denied=[...chosen].filter(id=>!valid.has(id));
+ return {docs,chosen,sets,valid,viaSet,ready,denied};
+}
+function selectedDocs45(c){return knowledgeSources46(c).ready}
+function kbAgents46(setId){
+ const key=setRef46(setId);
+ return agents26.map(a=>{
+  const rec=studioStore31.get(a.id);
+  return {id:a.id,title:a.name,draft:!!rec?.draft.knowledge.includes(key),live:!!rec?.versions.at(-1).spec.knowledge.includes(key)};
+ });
+}
+function kbStudio46(agentId,setId){
+ const a=agent(agentId);
+ if(!a||a===general)return notice('Không tìm thấy Agent này.');
+ if(!knowledge45.collections().some(s=>s.id===setId))return notice('Bộ tri thức không còn trong phạm vi của bạn.');
+ go('agent/'+agentId);
+ handleStudio31('studio:tab:knowledge');
+ const key='knowledge:'+encodeURIComponent(setRef46(setId));
+ const row=[...byId('st31body').querySelectorAll('[data-studio]')].find(node=>node.dataset.studio===key);
+ if(row){
+  const target=row.closest('.st31row');
+  target.classList.add('st46target');
+  target.scrollIntoView({block:'nearest'});
+  if(!row.disabled)row.focus({preventScroll:true});
+ }
 }
 function studioDocs45(a,version='live'){
  if(typeof a==='string')a=agent(a);
@@ -147,40 +191,50 @@ function studioDocs45(a,version='live'){
 function probeDocs45(c){
  const query=byId('stProbe45'),out=byId('stAnswer45');
  if(!query||!out)return;
- const term=compact(query.value);
- if(term.length<2){query.focus();out.textContent='Nhập từ khóa có ít nhất hai ký tự.';return}
- const hits=[];
- for(const d of selectedDocs45(c)){
-  for(const section of d.sections){
-   if(!compact(section.heading+' '+section.text).includes(term))continue;
-   hits.push('<div class="stHit45"><b>'+esc(d.title)+' · v'+esc(d.version)+'</b><small>'+esc(section.heading)+'</small><p>'+esc(section.text.slice(0,400))+(section.text.length>400?'…':'')+'</p></div>');
-   if(hits.length===3)break;
-  }
-  if(hits.length===3)break;
- }
+ const term=query.value.trim();
+ if(compact(term).length<2){query.focus();out.textContent='Nhập từ khóa có ít nhất hai ký tự.';return}
+ const docs=selectedDocs45(c);
+ const hits=search46.rank(docs,term).slice(0,3).map(hit=>{
+  const d=docs.find(doc=>doc.id===hit.id),section=d.sections[hit.i];
+  const excerpt=search46.excerpt(section.text,hit.offset);
+  const matched=hit.total?' · Khớp '+hit.matched+'/'+hit.total+' từ khóa':'';
+  const status=d.tracking?.status;
+  const warning=status==='Cần xác minh'||status==='Sắp hiệu lực'?'<small class="stBlocked45">'+esc(status)+'</small>':'';
+  return '<div class="stHit45"><b>'+esc(d.title)+' · v'+esc(d.version)+'</b><small>'+esc(section.heading+matched)+'</small>'+warning+
+   '<p>'+search46.highlight(excerpt,term)+'</p>'+button('kb45:open:'+d.id+':'+hit.i,'Xem đoạn gốc','ArrowUpRight','st31button quiet')+'</div>';
+ });
  security45.lookup('knowledge');
  out.innerHTML=(hits.join('')||'<p>Không tìm thấy từ khóa trong các nguồn được chọn. Thử rút ngắn từ khóa.</p>')+'<small>Tra cứu trực tiếp · 0 token suy luận</small>';
 }
 function studioKnowledge45(a,c){
  const scope={mine:'Cá nhân',dept:'Phòng ban',org:'Doanh nghiệp',project:'Dự án',public:'Công khai'};
- const chosen=new Set(c.knowledge||[]),docs=api45.docs(),ready=selectedDocs45(c);
- const mode=studioCloud45(c)?'Cloud AI':'AI nội bộ',diff=chosen.size-ready.length;
+ const {docs,chosen,sets,valid,viaSet,ready,denied}=knowledgeSources46(c);
+ const mode=studioCloud45(c)?'Cloud AI':'AI nội bộ',diff=denied.length;
+ const groups=sets.map(({key,title,count,total})=>{
+  const on=chosen.has(key),ctrl=studioSwitch31('knowledge:'+encodeURIComponent(key),on,'Dùng bộ '+title);
+  const info=total?count+'/'+total+' tài liệu dùng được':'Chưa có tài liệu có quyền đọc';
+  return '<div class="st31row">'+icon('Folder')+'<div><b>'+esc(title)+'</b><small>'+info+'</small>'+
+   (count<total?'<small class="stBlocked45">'+(total-count)+' tài liệu bị chặn với '+mode+'.</small>':'')+'</div>'+
+   (!count&&!on?ctrl.replace('<input ','<input disabled '):ctrl)+'</div>';
+ }).join('');
  const rows=docs.map(d=>{
-  const enabled=usableDoc45(d,c),on=chosen.has(d.id);
+  const enabled=valid.has(d.id),on=chosen.has(d.id);
   const caption=[scope[d.scope],security45.policy(d.level).label,'v'+d.version].filter((v,i,l)=>l.indexOf(v)===i).join(' · ');
   const ctrl=studioSwitch31('knowledge:'+encodeURIComponent(d.id),on,'Dùng '+d.title);
   return '<div class="st31row">'+icon(enabled?'BookOpen':'LockKeyhole')+'<div><b>'+esc(d.title)+'</b><small>'+esc(caption)+'</small>'+
+   (viaSet.has(d.id)?'<small class="stVia46">Đã có trong bộ đã chọn</small>':'')+
    (enabled?'':'<small class="stBlocked45">Chính sách chặn '+mode+' với tài liệu này.</small>')+'</div>'+
    (!enabled&&!on?ctrl.replace('<input ','<input disabled '):ctrl)+'</div>';
  }).join('');
- const issue=diff?'<div class="st31note">'+icon('ShieldCheck')+'<span>'+num(diff)+' nguồn đã chọn không còn quyền hoặc bị chặn. Gỡ nguồn để phát hành.</span>'+studioBtn31('clearDenied','Gỡ nguồn bị chặn','X','quiet')+'</div>':'';
+ const issue=diff?'<div class="st31note">'+icon('ShieldCheck')+'<span>'+num(diff)+' nguồn trống hoặc bị chặn. Bổ sung tài liệu hợp lệ hoặc gỡ nguồn trước khi phát hành.</span>'+studioBtn31('clearDenied','Gỡ nguồn bị chặn','X','quiet')+'</div>':'';
  const probe='<div class="st31row"><div><label class="st31field"><span>Từ khóa trong tài liệu</span><input type="search" id="stProbe45" maxlength="90" placeholder="Ví dụ, chi phí lưu trú"></label></div>'+studioBtn31('probe','Tra thử','Search')+'</div><div id="stAnswer45" role="status"></div>';
  const examples=ready.map(d=>'<details class="st31fold"><summary>'+esc(d.title)+' · v'+esc(d.version)+'</summary>'+
   (d.sections||[]).slice(0,3).map(s=>'<p><b>'+esc(s.heading)+'</b><br>'+esc(s.text.slice(0,320))+'</p>').join('')+'</details>').join('');
- return '<div class="stKnowledge45">'+studioCard31('Kho tri thức · '+ready.length+' nguồn đã chọn',
-   '<p>'+esc(a.name)+' · '+mode+'. Chọn tài liệu cho bản nháp, sau đó phát hành riêng để áp dụng. Quyền đọc được kiểm tra lại khi sử dụng.</p>'+issue+
-   (rows||'<p>Chưa có tài liệu trong phạm vi được đọc.</p>'),button('knowledge','Mở kho','ArrowUpRight','st31button quiet'))+
-   (ready.length?studioCard31('Tra thử trong nguồn đã chọn',probe+'<p>Ba mục đầu của mỗi nguồn trong bản nháp. Dữ liệu chỉ hiển thị trong thẻ này.</p>'+examples):'')+'</div>';
+ return '<div class="stKnowledge45">'+studioCard31('Bộ tri thức · '+mode,
+   '<p>Chọn bộ cho bản nháp của '+esc(a.name)+', sau đó phát hành riêng để áp dụng. Khi bộ thay đổi, Agent chỉ dùng tài liệu được phép ở lần tra cứu tiếp theo.</p>'+issue+
+   (groups||'<p>Chưa có bộ tri thức.</p>'),button('knowledge','Mở kho','ArrowUpRight','st31button quiet'))+
+   (ready.length?studioCard31('Tra thử · '+ready.length+' tài liệu',probe+'<p>Ba mục đầu của mỗi tài liệu trong bản nháp. Dữ liệu chỉ hiển thị trong thẻ này.</p>'+examples):'')+
+   studioCard31('Tài liệu riêng lẻ','<p>Tài liệu chọn thêm vẫn được dùng khi bỏ chọn bộ. Mỗi tài liệu chỉ được tính một lần.</p>'+(rows||'<p>Chưa có tài liệu trong phạm vi được đọc.</p>'))+'</div>';
 }
 function studioLimits31(a,c){
  const numField=(k,l,max)=>'<label class="st31field"><span>'+l+'</span><input type="number" min="1" max="'+max+'" step="1" data-studio-input="'+k+'" value="'+esc(c[k])+'" required></label>';
@@ -266,7 +320,7 @@ function studioView31(a){
   studioBtn31('compare','So sánh thay đổi','GitCompare')+studioBtn31('tab:history','Lịch sử phiên bản','History')+
   studioBtn31('pin',isPinned(a)?'Bỏ ghim':'Ghim Agent',isPinned(a)?'PinOff':'Pin')+
   studioBtn31('reset','Đặt lại bản nháp','RotateCcw')+'</div></details>'+
-  studioBtn31('publish','Phát hành riêng','Upload','dark')+'</div>';
+  release47.buttonFor(a)+studioBtn31('publish','Phát hành riêng','Upload','dark')+'</div>';
  return '<div id="studio31" class="'+(showTrial31?'hasTrial':'')+(zoom31?' isZoom':'')+'">'+
   '<section class="st31editor">'+crumb+head+actions+
   '<nav id="st31tabs" aria-label="Thiết lập Agent">'+studioTabsHTML31()+'</nav><div id="st31body">'+buildBody31(a)+'</div>'+
@@ -325,8 +379,8 @@ function studioChange31(el){
   return true;
  }
  if(key==='knowledge'){
-  const id=decodeURIComponent(index),d=api45.doc(id);
-  if(el.checked&&!usableDoc45(d,c)){el.checked=false;notice('Nguồn này không được phép sử dụng.');return true}
+  const id=decodeURIComponent(index);
+  if(!ownRef46(id)||el.checked&&!knowledgeSources46(c).valid.has(id)){el.checked=false;notice('Nguồn này không được phép sử dụng.');return true}
   const ids=new Set(c.knowledge||[]);
   if(el.checked)ids.add(id);else ids.delete(id);
   c.knowledge=[...ids];
@@ -348,7 +402,7 @@ function studioChange31(el){
 }
 function specError31(c){
  if(c.available&&studioCloud45(c)&&!['public','internal'].some(k=>security45.policy(k).cloud))return 'Chính sách hiện tại chặn cloud. Hãy chọn mô hình nội bộ.';
- if(c.knowledge?.length&&selectedDocs45(c).length!==c.knowledge.length)return 'Mở Tri thức để gỡ nguồn bị chặn hoặc chọn mô hình phù hợp.';
+ if(c.knowledge?.length&&knowledgeSources46(c).denied.length)return 'Mở Tri thức để kiểm tra bộ trống hoặc nguồn bị chặn.';
  if(!c.instructions.trim())return 'Hãy thêm chỉ dẫn cho Agent.';
  if(c.available&&(!c.tools.length||!c.sources.length))return 'Cần ít nhất một công cụ và một nguồn được phép dùng.';
  if(!Number.isSafeInteger(c.maxTokens)||c.maxTokens<1||c.maxTokens>8192)return 'Giới hạn token phải là số nguyên từ 1 đến 8.192.';
@@ -357,7 +411,10 @@ function specError31(c){
  return '';
 }
 function value31(k,x){
- if(k==='knowledge')return (x||[]).map(id=>api45.doc(id)?.title||'Tài liệu không còn quyền xem').join(', ')||'Không có';
+ if(k==='knowledge'){
+  const names=new Map(knowledge45.collections().map(set=>[setRef46(set.id),'Bộ · '+set.title]));
+  return (x||[]).filter(ownRef46).map(id=>names.get(id)||api45.doc(id)?.title||'Nguồn không còn quyền xem').join(', ')||'Không có';
+ }
  if(Array.isArray(x))return x.join(', ')||'Không có';
  if(k==='routine')return schedules31[x];
  if(typeof x==='boolean')return x?'Bật':'Tắt';
@@ -385,7 +442,8 @@ function handleStudio31(command){
  byId('studio31').querySelector('.st31more')?.removeAttribute('open');
  if(kind==='probe')return probeDocs45(rec.draft);
  if(kind==='clearDenied'){
-  rec.draft.knowledge=selectedDocs45(rec.draft).map(d=>d.id);
+  const {valid}=knowledgeSources46(rec.draft);
+  rec.draft.knowledge=rec.draft.knowledge.filter(id=>!ownRef46(id)||valid.has(id));
   persistStudio31();updateBadge31(a);byId('st31body').innerHTML=buildBody31(a);refreshTrial31();return;
  }
  if(kind==='panel')return setTrial31(!showTrial31,true);
@@ -409,11 +467,11 @@ function handleStudio31(command){
  if(kind==='dismiss')return;
  if(kind==='commit'){
   if(specError31(rec.draft)||!changeSet31(rec.versions.at(-1).spec,rec.draft).length)return;
-  rec.versions.push({n:rec.versions.length+1,when:Date.now(),spec:copySpec31(rec.draft)});
+  rec.versions.push({n:rec.versions.length+1,when:Date.now(),spec:copyForRole46(rec.draft,rec.versions.at(-1).spec)});
   trialSessions31.delete(a.id+'/live');trialVersion31='live';
  }else if(kind==='take'){
   const selected=rec.versions.find(v=>v.n===Number(key));if(!selected)return;
-  rec.draft=copySpec31(selected.spec);trialVersion31='draft';preview31=false;
+  rec.draft=copyForRole46(selected.spec,rec.draft);trialVersion31='draft';preview31=false;
  }else return;
  persistStudio31();updateBadge31(a);byId('st31body').innerHTML=buildBody31(a);refreshTrial31();
  if(!storageOK31)return notice('Không lưu được thay đổi. Phiên bản chỉ có trong bộ nhớ cho đến khi tải lại.');

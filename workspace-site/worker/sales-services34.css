@@ -26,6 +26,11 @@
 #sv34 .svpill.done{background:#def5ed;color:#17694f}
 #sv34 .svdetail{display:grid;grid-template-columns:minmax(0,1fr) minmax(236px,29%);align-items:start;gap:17px}
 #sv34 .svfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:12px;margin-bottom:16px}
+#sv34 .svfields:is(.svvehicle,.svpurchase){grid-template-columns:repeat(6,minmax(0,1fr))}
+#sv34 :is(.svvehicle,.svpurchase) label{grid-column:span 2;min-width:0}
+#sv34 :is(.svvehicle,.svpurchase) label:nth-child(n+4){grid-column:span 3}
+#sv34 .svpurchase label:first-child{grid-column:span 3}
+#sv34 .svpurchase label:nth-child(2){grid-column:span 1}
 #sv34 label{display:grid;gap:6px;font-size:13px;font-weight:500;color:#5e6270}
 #sv34 strong{font-size:13px;color:#202127;font-weight:500;overflow-wrap:anywhere;white-space:pre-line}
 #sv34 :is(input,select,textarea){padding:8px 10px;font-weight:400;width:100%;outline:none}
@@ -44,6 +49,15 @@
  #sv34 .svrow{flex-wrap:wrap}
  #sv34 .svrow small{order:4;flex-basis:100%;padding-left:38px}
  #sv34 .svactions{justify-content:flex-start}
+}
+@container salesdesk (max-width:950px){
+ #sv34 .svpurchase label:nth-child(2){grid-column:span 3}
+ #sv34 .svpurchase label:nth-child(3){grid-column:span 3}
+ #sv34 .svpurchase label:first-child{grid-column:1/-1}
+}
+@container salesdesk (max-width:520px){
+ #sv34 .svvehicle label{grid-column:span 3}
+ #sv34 .svvehicle label:first-child,#sv34 .svvehicle label:nth-child(n+4),#sv34 .svpurchase label:nth-child(n+4){grid-column:1/-1}
 }
 @media(max-width:620px){
  #sv34 :is(input,select,textarea){font-size:16px}

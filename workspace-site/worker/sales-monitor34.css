@@ -87,6 +87,24 @@
 #monitor34 .mnButtons{margin:15px 0 2px}
 #monitor34 .mnFooter{margin-top:17px;align-items:flex-start;gap:7px}
 #monitor34 .mnFooter .ico{margin-top:2px;width:14px;height:14px}
+#monitor34 .mnOutcomeHead,#monitor34 .mnUsage{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--mn-sub)}
+#monitor34 .mnOutcomeHead p{flex:1 1 260px}
+#monitor34 .mnUsage strong{font-size:18px;color:var(--mn-fg);font-weight:600}
+#monitor34 .mnOutcomes button[aria-pressed=true]{background:#f0f5ff;box-shadow:inset 0 0 0 1px #c8dafa}
+#monitor34 .mnOutcomes button[aria-pressed=true] strong{color:var(--mn-blue)}
+#monitor34 .mnStat.rejected>span:before{background:#8791a2}
+#monitor34 .mnCaseList{max-height:350px;overflow:auto}
+#monitor34 .mnCase{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;text-align:left;padding:11px 6px;width:100%;border-top:1px solid #eeeef1;border-radius:0}
+#monitor34 .mnCase:hover{background:#f7f9fc;color:var(--mn-blue)}
+#monitor34 .mnCase:focus-visible{outline-offset:-2px}
+#monitor34 .mnCase>.ico{color:#777f8c}
+#monitor34 .mnCase .mnTile{background:#edf3ff;color:var(--mn-blue)}
+#monitor34 .mnOutcomeTail{display:grid;justify-items:end;gap:3px}
+#monitor34 .mnInputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,166px),1fr));gap:12px}
+#monitor34 .mnInputs .mnField{margin:0}
+#monitor34 .mnEstimate{color:var(--mn-sub);font-variant-numeric:tabular-nums}
+#monitor34 .mnEstimate b{color:var(--mn-fg);font-weight:600}
+#monitor34 .mnMeasured{font-size:12px;padding:4px 8px;border-radius:6px;background:#edf3ff;color:var(--mn-blue)}
 @container salesdesk (max-width:850px){
  #monitor34 .mnSplit{grid-template-columns:minmax(0,1fr)}
  #monitor34 .mnFigures{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -101,4 +119,10 @@
  #monitor34 .mnFilters button{padding-inline:7px}
  #monitor34 .mnStat strong{font-size:20px}
  #monitor34 .mnStat>span{gap:4px}
+ #monitor34 .mnCase{grid-template-columns:auto minmax(0,1fr) auto;row-gap:6px}
+ #monitor34 .mnOutcomeTail{grid-column:2;grid-row:2;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ #monitor34 .mnCase .mnName>*{white-space:normal;overflow-wrap:anywhere}
+ #monitor34 .mnCase>.ico{grid-column:3;grid-row:1/3}
+ #monitor34 .mnOutcomes .mnStat>span{font-size:12px;gap:5px}
+ #monitor34 .mnOutcomes .mnStat>span:before{flex:none}
 }

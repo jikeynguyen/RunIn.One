@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node employee.cjs",
-    "validate": "node check-sales.cjs",
+    "validate": "node check-sales.cjs && node scripts/check-services48.cjs && node scripts/check-goals.cjs && node scripts/check-deadline.cjs && node scripts/check-impact.cjs",
     "test": "npm run build && npm run validate"
   }
 }

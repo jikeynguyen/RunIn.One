@@ -1,5 +1,7 @@
 // A task keeps its original brief, its Agent turns and its approval reference.
 const task29=id=>tasks.find(t=>t.id===id);
+// Keep the complete session snapshot, but hide staff-only plans from the other preview roles.
+const visibleTasks29=()=>goal47.isLocal()?tasks:tasks.filter(t=>!t.goal47);
 const workRoute29=t=>'viec/'+t.id;
 const active29=()=>page.startsWith('viec/')?task29(page.slice(5)):null;
 const latest29=t=>t&&runs.find(r=>r.task===t.id);
@@ -138,6 +140,7 @@ function state29(t){
  const days=t.dueDate?(Date.parse(t.dueDate)-Date.parse(day28().slice(0,10)))/86400000:0;
  const diff=t.due?days*1440+mins(t.due)-mins(now):Infinity;
  const late=diff<0,soon=diff<=60;
+ if(goal47.usable(t))return goal47.state(t,{late,soon,diff,job,record,showUpdate:false});
  let owner='Minh',lane='mine',decision=true,next='',verb='Xem việc';
  if(record?.state==='rejected'){
   lane='done';next='Đã từ chối · '+record.feedback43;verb='Xem lý do';

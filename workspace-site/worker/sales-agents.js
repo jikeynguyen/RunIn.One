@@ -51,12 +51,12 @@ function pinAction(a){
  return act('pin:'+a.id,icon(isPinned(a)?'PinOff':'Pin'),'aPin'+(isPinned(a)?' aPinned':''),text+' · '+a.name);
 }
 function directory(){
- return '<div class="aTitle"><div><h1>Agent của tôi</h1><p>Chọn tên Agent để xem cấu hình và chạy thử. Chọn Giao việc để mở chat.</p></div>'+button('create-agent','Tạo Agent cá nhân','Plus','primary')+'</div>'+
+ return '<div class="aTitle"><div><h1>Agent của tôi</h1><p>Chọn tên Agent để xem cấu hình và chạy thử. Chọn Giao việc để mở chat.</p></div>'+button('create-agent','Tạo Agent cá nhân','Plus','primary')+'</div>'+release47.strip()+
  '<div class="aFilter"><div class="aTabs">'+[['all','Tất cả'],['pins','Đã ghim'],['Cá nhân','Cá nhân'],['Phòng ban','Phòng ban'],['Công ty','Công ty']].map(([v,t])=>act('filter:'+v,esc(t),filter===v?'on':'')).join('')+'</div><label>'+icon('Search')+'<input type="search" id="agentFind" placeholder="Tìm Agent hoặc kỹ năng…" aria-label="Tìm Agent hoặc kỹ năng" value="'+esc(agentTerm)+'"></label></div><div id="agentGallery" class="aGallery">'+gallery()+'</div>';
 }
 function gallery(){
  const results=agents26.filter(a=>(filter==='all'||(filter==='pins'?isPinned(a):a.scope===filter))&&compact([a.name,a.desc,a.tag,...a.skills,...a.sources].join(' ')).includes(compact(agentTerm)));
- return results.map(a=>'<article><div class="aBetween">'+act('agent/'+a.id,badge(a,'lg'),'st31openFace','Mở '+a.name)+'<span>'+esc(a.scope)+'</span>'+pinAction(a)+'</div>'+act('agent/'+a.id,'<b>'+esc(a.name)+'</b><span>@'+esc(a.tag)+'</span>','aName')+'<p>'+esc(a.desc)+'</p><div class="aMini">'+a.skills.slice(0,2).map(s=>'<span>'+esc(s)+'</span>').join('')+'</div><div class="aBetween">'+act('assign:'+a.id,'Giao việc '+icon('ArrowUpRight'),'aLink')+act('agent/'+a.id,'Cấu hình','aSoft')+'</div></article>').join('')||body('Không có Agent phù hợp. '+button('clearSearch','Xem tất cả','','aLink'));
+ return release47.cards(filter,agentTerm)+results.map(a=>'<article><div class="aBetween">'+act('agent/'+a.id,badge(a,'lg'),'st31openFace','Mở '+a.name)+'<span>'+esc(a.scope)+'</span>'+pinAction(a)+'</div>'+act('agent/'+a.id,'<b>'+esc(a.name)+'</b><span>@'+esc(a.tag)+'</span>','aName')+'<p>'+esc(a.desc)+'</p><div class="aMini">'+a.skills.slice(0,2).map(s=>'<span>'+esc(s)+'</span>').join('')+'</div><div class="aBetween">'+act('assign:'+a.id,'Giao việc '+icon('ArrowUpRight'),'aLink')+act('agent/'+a.id,'Cấu hình','aSoft')+'</div></article>').join('')||body('Không có Agent phù hợp. '+button('clearSearch','Xem tất cả','','aLink'));
 }
 function builder(){
  return '<h1>Tạo Agent cá nhân</h1><p class="aText">Mô tả một việc thường làm. RunIn sẽ gợi ý Agent và giữ nguyên phạm vi dữ liệu của bạn.</p><div class="aComposer"><input aria-label="Mô tả công việc" id="aSpec" maxlength="260" value="'+esc(newSpec)+'" placeholder="Ví dụ, giúp tôi kiểm tra tồn kho kiosk trước mỗi cuộc họp">'+button('design','Xem đề xuất','Bot','primary')+'</div>'+

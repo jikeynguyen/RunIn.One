@@ -1,0 +1,22 @@
+#kb45 .kingest46 [hidden]{display:none!important}
+#kb45 .kingest46 .kiDrop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin:0 0 9px;padding:18px 10px;background:#f7faff;border:1px dashed #aec2e4;border-radius:12px;color:#4a6183;cursor:pointer;text-align:center}
+#kb45 .kingest46 .kiDrop b,#kb45 .kingest46 .kiDrop .ico{color:#2358b8}
+#kb45 .kingest46 .kiDrop .ico{width:22px;height:22px;margin-bottom:4px}
+#kb45 .kingest46 .kiDrop:hover,#kb45 .kingest46 .kiDrop:focus-within,#kb45 .kingest46 .kiDrop.isOver{background:#edf4ff;border-color:#326bd0}
+#kb45 .kingest46 .kiDrop:focus-within{outline:2px solid #5b85cf;outline-offset:2px}
+#kb45 .kingest46 #kupload45{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0}
+#kb45 .kingest46 .kiFile,#kb45 .kingest46 .kiControls,#kb45 .kingest46 .kiBody>span{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#kb45 .kingest46 .kiFile{padding:6px 8px 6px 12px;background:#f5f7fb;border-radius:9px;margin-bottom:7px}
+#kb45 .kingest46 #kiName46,#kb45 .kingest46 #kiHeading46{flex:1;min-width:0;font-weight:550;overflow-wrap:anywhere}
+#kb45 .kingest46 button{min-height:30px;padding:5px 7px}
+#kb45 .kingest46 button:disabled{opacity:.4;cursor:default}
+#kb45 .kingest46 #kstatus45{color:#60738c;font-size:12px;overflow-wrap:anywhere}
+#kb45 .kingest46 #kstatus45[data-tone=ok]{color:#13715c}
+#kb45 .kingest46 #kstatus45[data-tone=warn]{color:#905009}
+#kb45 .kingest46 #kstatus45[data-tone=loading]{color:#2358b8}
+#kb45 .kingest46 #kiLength46{font-weight:400;font-variant-numeric:tabular-nums}
+#kb45 .kingest46 .kiBody{margin-bottom:8px}
+#kb45 .kingest46 #kiPreview46{background:#f6f9fd;border-radius:9px;padding-inline:13px}
+#kb45 .kingest46 #kiPreview46 summary{font-weight:550;color:#285298}
+#kb45 .kingest46 #kiHeading46{text-align:center;font-size:12px}
+#kb45 .kingest46 #kiText46{white-space:pre-wrap;tab-size:4;max-height:170px;overflow:auto;overflow-wrap:anywhere;line-height:1.65;color:#334c6d;padding-block:9px 14px}

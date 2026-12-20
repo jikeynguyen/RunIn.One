@@ -61,7 +61,7 @@ const links38=(()=>{
   overrides.set(t.id,id);
   return true;
  }
- const linked=id=>tasks.filter(t=>(of(t)?.id||'')===id);
+ const linked=id=>visibleTasks29().filter(t=>(of(t)?.id||'')===id);
 
  // Navigation preferences use the same employee and role scope as the rail.
  // Only opaque IDs are persisted here. Other tabs can have different projects.
