@@ -1,9 +1,13 @@
 """Document parsing, embeddings, access control and hybrid (pgvector + keyword) search."""
 import asyncio
 import hashlib
+import html as html_lib
 import io
 import math
+import os
 import re
+import subprocess
+import tempfile
 import unicodedata
 
 from sqlalchemy import delete, select
@@ -14,7 +18,7 @@ from .config import settings
 from .models import Document, DocumentChunk, DocumentVersion, Organization
 
 DIM = 384
-UNSUPPORTED = "Định dạng chưa hỗ trợ. Vui lòng tải PDF, Word (.docx), Excel (.xlsx), Markdown hoặc văn bản."
+UNSUPPORTED = "Định dạng chưa hỗ trợ. Vui lòng tải PDF, Word (.doc, .docx), Excel (.xls, .xlsx), PowerPoint (.ppt, .pptx), RTF, Markdown hoặc văn bản (.txt)."
 HEADING = re.compile(r"^(điều|mục|chương|bước|phần)\s+\d+", re.IGNORECASE)
 STOP = set("la va cua co bao nhieu toi da duoc cho the nao khi tren trong mot cac nhung nay do thi ma de voi tu den ve gi sao nhu muc dieu buoc chuong phan".split())
 SENSITIVE_LEVELS = ("sensitive", "confidential")
@@ -54,6 +58,182 @@ def _split_markdown(text: str) -> list[Section]:
             buf.append(line)
     flush()
     return out or [("Nội dung", "Nội dung", text.strip())]
+
+
+def _extract_docx(data: bytes) -> list[Section]:
+    from docx import Document as Docx
+    d = Docx(io.BytesIO(data))
+    out, title, buf = [], "Nội dung", []
+    for p in d.paragraphs:
+        if (p.style.name or "").lower().startswith("heading") and p.text.strip():
+            if buf:
+                out.append((title, title, "\n".join(buf)))
+            title, buf = p.text.strip(), []
+        elif p.text.strip():
+            buf.append(p.text.strip())
+    for t in d.tables:
+        for row in t.rows:
+            line = " | ".join(c.text.strip() for c in row.cells)
+            if line.strip(" |"):
+                buf.append(line)
+    if buf:
+        out.append((title, title, "\n".join(buf)))
+    return out
+
+
+def _extract_xlsx(data: bytes) -> list[Section]:
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    out = []
+    for ws in wb.worksheets:
+        rows = [" | ".join("" if v is None else str(v) for v in r) for r in ws.iter_rows(values_only=True)]
+        rows = [r for r in rows if r.strip(" |")]
+        for i in range(0, len(rows), 25):
+            out.append((f"Trang tính {ws.title}", f"Trang tính {ws.title}, dòng {i + 1}–{min(i + 25, len(rows))}", "\n".join(rows[i:i + 25])))
+    return out
+
+
+def _extract_rtf(data: bytes) -> list[Section]:
+    from striprtf.striprtf import rtf_to_text
+    raw = None
+    for enc in ("utf-8", "cp1258", "latin-1"):
+        try:
+            raw = data.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    text = rtf_to_text(raw or data.decode("utf-8", errors="replace")).strip()
+    if not text:
+        raise ValueError("Tệp RTF không có nội dung văn bản.")
+    return _split_markdown(text)
+
+
+def _extract_html_text(data: bytes) -> list[Section]:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raw = data.decode("utf-16", errors="replace")
+    else:
+        raw = data.decode("utf-8", errors="replace")
+    raw = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.IGNORECASE | re.DOTALL)
+    raw = re.sub(r"</(p|div|tr|li|h[1-6]|br)>", "\n", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"<[^>]+>", " ", raw)
+    text = html_lib.unescape(raw)
+    lines = [" ".join(ln.split()) for ln in text.splitlines()]
+    cleaned = "\n".join(ln for ln in lines if ln).strip()
+    if not cleaned:
+        raise ValueError("Không trích xuất được nội dung văn bản.")
+    return _split_markdown(cleaned)
+
+
+def _extract_doc(data: bytes) -> list[Section]:
+    head = data[:512].lstrip()
+    if data.startswith(b"PK"):
+        return _extract_docx(data)
+    if head.startswith(b"{\\rtf"):
+        return _extract_rtf(data)
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")) or b"<html" in head.lower() or b"<!doc" in head.lower():
+        return _extract_html_text(data)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        in_path = os.path.join(tmp, "input.doc")
+        with open(in_path, "wb") as f:
+            f.write(data)
+        env = dict(os.environ, HOME=tmp)
+        try:
+            subprocess.run(
+                [
+                    "soffice", "--headless", "--norestore", "--nolockcheck",
+                    f"-env:UserInstallation=file://{tmp}/profile",
+                    "--convert-to", "docx", "--outdir", tmp, in_path,
+                ],
+                capture_output=True, text=True, timeout=25, env=env,
+            )
+            out_docx = os.path.join(tmp, "input.docx")
+            if os.path.exists(out_docx) and os.path.getsize(out_docx) > 0:
+                with open(out_docx, "rb") as f:
+                    secs = _extract_docx(f.read())
+                if secs:
+                    return secs
+        except Exception:
+            pass
+
+        for cmd in (["antiword", "-m", "UTF-8.txt", in_path], ["catdoc", "-d", "utf-8", in_path]):
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=15, env=env)
+                txt = (res.stdout or "").strip()
+                if res.returncode == 0 and len(txt) > 10:
+                    return _split_markdown(txt)
+            except Exception:
+                continue
+
+    raise ValueError("Không trích xuất được nội dung từ tệp Word (.doc) này.")
+
+
+def _extract_xls(data: bytes) -> list[Section]:
+    if data.startswith(b"PK"):
+        return _extract_xlsx(data)
+    import xlrd
+    wb = xlrd.open_workbook(file_contents=data)
+    out: list[Section] = []
+    for sh in wb.sheets():
+        rows: list[str] = []
+        for rx in range(sh.nrows):
+            vals = []
+            for cx in range(sh.ncols):
+                v = sh.cell_value(rx, cx)
+                if v is None or v == "":
+                    vals.append("")
+                elif isinstance(v, float) and v.is_integer():
+                    vals.append(str(int(v)))
+                else:
+                    vals.append(str(v).strip())
+            line = " | ".join(vals)
+            if line.strip(" |"):
+                rows.append(line)
+        for i in range(0, len(rows), 25):
+            out.append((f"Trang tính {sh.name}", f"Trang tính {sh.name}, dòng {i + 1}–{min(i + 25, len(rows))}", "\n".join(rows[i:i + 25])))
+    if not out:
+        raise ValueError("Tệp Excel (.xls) không có dữ liệu.")
+    return out
+
+
+def _extract_pptx(data: bytes) -> list[Section]:
+    from pptx import Presentation
+    prs = Presentation(io.BytesIO(data))
+    out: list[Section] = []
+    for idx, slide in enumerate(prs.slides, 1):
+        lines: list[str] = []
+        title = f"Slide {idx}"
+        for shape in slide.shapes:
+            if getattr(shape, "has_text_frame", False):
+                txt = "\n".join(p.text.strip() for p in shape.text_frame.paragraphs if p.text.strip())
+                if txt:
+                    if title == f"Slide {idx}" and getattr(slide.shapes, "title", None) is shape:
+                        title = f"Slide {idx}: {txt.splitlines()[0][:80]}"
+                    lines.append(txt)
+            if getattr(shape, "has_table", False):
+                for row in shape.table.rows:
+                    tline = " | ".join(c.text.strip() for c in row.cells)
+                    if tline.strip(" |"):
+                        lines.append(tline)
+        if lines:
+            out.append((title, f"Slide {idx}", "\n".join(lines)))
+    if not out:
+        raise ValueError("Tệp PowerPoint (.pptx) không có nội dung văn bản.")
+    return out
+
+
+def _extract_ppt(data: bytes) -> list[Section]:
+    if data.startswith(b"PK"):
+        return _extract_pptx(data)
+    with tempfile.TemporaryDirectory() as tmp:
+        in_path = os.path.join(tmp, "input.ppt")
+        with open(in_path, "wb") as f:
+            f.write(data)
+        res = subprocess.run(["catppt", "-d", "utf-8", in_path], capture_output=True, text=True, timeout=15)
+        txt = (res.stdout or "").strip()
+        if res.returncode == 0 and len(txt) > 10:
+            return _split_markdown(txt)
+    raise ValueError("Không trích xuất được nội dung từ tệp PowerPoint (.ppt) này.")
 
 
 def extract_sections(filename: str, data: bytes) -> list[Section]:
@@ -98,32 +278,19 @@ def extract_sections(filename: str, data: bytes) -> list[Section]:
             raise ValueError("Tệp PDF không có chữ hoặc ảnh đọc được.")
         return out
     if name.endswith(".docx"):
-        from docx import Document as Docx
-        d = Docx(io.BytesIO(data))
-        out, title, buf = [], "Nội dung", []
-        for p in d.paragraphs:
-            if (p.style.name or "").lower().startswith("heading") and p.text.strip():
-                if buf:
-                    out.append((title, title, "\n".join(buf)))
-                title, buf = p.text.strip(), []
-            elif p.text.strip():
-                buf.append(p.text.strip())
-        for t in d.tables:
-            for row in t.rows:
-                buf.append(" | ".join(c.text.strip() for c in row.cells))
-        if buf:
-            out.append((title, title, "\n".join(buf)))
-        return out
+        return _extract_docx(data)
+    if name.endswith(".doc"):
+        return _extract_doc(data)
     if name.endswith(".xlsx"):
-        from openpyxl import load_workbook
-        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        out = []
-        for ws in wb.worksheets:
-            rows = [" | ".join("" if v is None else str(v) for v in r) for r in ws.iter_rows(values_only=True)]
-            rows = [r for r in rows if r.strip(" |")]
-            for i in range(0, len(rows), 25):
-                out.append((f"Trang tính {ws.title}", f"Trang tính {ws.title}, dòng {i + 1}–{min(i + 25, len(rows))}", "\n".join(rows[i:i + 25])))
-        return out
+        return _extract_xlsx(data)
+    if name.endswith(".xls"):
+        return _extract_xls(data)
+    if name.endswith(".pptx"):
+        return _extract_pptx(data)
+    if name.endswith(".ppt"):
+        return _extract_ppt(data)
+    if name.endswith(".rtf"):
+        return _extract_rtf(data)
     raise ValueError(UNSUPPORTED)
 
 

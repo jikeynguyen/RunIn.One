@@ -12,6 +12,7 @@ from .rag import reindex_all_documents
 from .routers import admin, auth as auth_router
 from .routers import account_links, chat, integrations, knowledge, listening, quotes, suite, workspace
 from .seed import seed, seed_knowledge, seed_sprint5
+from .seed_enterprise_pack import seed_enterprise_pack
 from .seed_suite import seed_suite
 
 
@@ -32,6 +33,7 @@ async def lifespan(_: FastAPI):
         await seed_knowledge(db)
         await seed_sprint5(db)
         await seed_suite(db)
+        await seed_enterprise_pack(db)
         await reindex_all_documents(db)
         await nocobase_client.bootstrap_sync(db)
         await agenticos_client.sync_default_agents(db)

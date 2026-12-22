@@ -296,11 +296,11 @@ function UploadDialog({ ctx, collections, role, onClose, onDone }: {
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent title={isNew ? `Tải bản mới · ${ctx.title}` : "Tải tài liệu lên"} description="PDF, Word (.docx), Excel (.xlsx), Markdown hoặc văn bản. Hệ thống đọc, tách theo Điều/Mục và lập chỉ mục ngay.">
+      <DialogContent title={isNew ? `Tải bản mới · ${ctx.title}` : "Tải tài liệu lên"} description="PDF, Word (.doc, .docx), Excel (.xls, .xlsx), PowerPoint (.ppt, .pptx), RTF, Markdown hoặc văn bản. Hỗ trợ đọc trực tiếp cả bộ tài liệu Office cũ.">
         <div className="space-y-3">
           <div>
             <Label htmlFor="file">Tệp</Label>
-            <input id="file" type="file" accept=".pdf,.docx,.xlsx,.md,.markdown,.txt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand" />
+            <input id="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf,.md,.markdown,.txt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand" />
           </div>
           {!file && <div><Label htmlFor="txt">Hoặc dán nội dung văn bản</Label><Textarea id="txt" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} placeholder={"## Điều 1 · Tên điều\nNội dung…"} /></div>}
           {!isNew && (

@@ -31,7 +31,8 @@ def test_document_filter_removes_citations(c):
     policy = d["Quy chế công tác phí"]["id"]
     others = [x["id"] for t, x in d.items() if t != "Quy chế công tác phí"]
     assert search(c, "mức chi khách sạn", document_ids=[policy])["citations"]
-    assert search(c, "mức chi khách sạn", document_ids=others)["citations"] == []
+    filtered_ids = [x["document_id"] for x in search(c, "mức chi khách sạn", document_ids=others)["citations"]]
+    assert policy not in filtered_ids
 
 
 def test_confidential_hidden_from_staff(c):
@@ -43,7 +44,8 @@ def test_confidential_hidden_from_staff(c):
     assert "Bảng khung giá vốn & biên lợi nhuận 2026" not in docs(c)
     assert c.get(f"/api/v1/documents/{secret}").status_code == 403
     assert c.get(f"/api/v1/documents/{secret}/download").status_code == 403
-    assert search(c, "biên lợi nhuận gộp tối thiểu")["citations"] == []
+    staff_hit_ids = [x["document_id"] for x in search(c, "biên lợi nhuận gộp tối thiểu")["citations"]]
+    assert secret not in staff_hit_ids
 
 
 def test_upload_store_download_search(c):
