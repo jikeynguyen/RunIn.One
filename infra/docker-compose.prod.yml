@@ -1,0 +1,228 @@
+name: runin-platform-prod
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: ["127.0.0.1:5439:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init-dbs.sh:/docker-entrypoint-initdb.d/01-init-dbs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [runin_net]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--save", ""]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [runin_net]
+
+  object-store:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER}
+      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+    command: ["/data"]
+    volumes:
+      - objectdata:/data
+    networks: [runin_net]
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    volumes: ["./litellm/config.yaml:/app/config.yaml:ro"]
+    ports: ["127.0.0.1:4000:4000"]
+    networks: [runin_net]
+
+  nocobase:
+    image: node:24.15.0-bookworm-slim
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "dist/server/standalone.js"]
+    environment:
+      NODE_ENV: production
+      APP_BASE_PATH: /main
+      APP_SERVER_HOST: 0.0.0.0
+      APP_SERVER_PORT: "13000"
+      APP_CONFIG_FILE: /app/config.yml
+      DB_DIALECT: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: nocobase
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      RUNIN_NOCOBASE_KEY: ${RUNIN_NOCOBASE_KEY}
+    volumes:
+      - ../nocobase/dist:/app/dist:ro
+      - ../nocobase/config.yml:/app/config.yml:ro
+      - nocobase_storage:/app/storage
+    mem_limit: 768m
+    ports: ["127.0.0.1:13000:13000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [runin_net]
+
+  agenticos-migrate:
+    image: ghcr.io/vstorm-co/agenticos-backend:latest
+    restart: "no"
+    command: ["agenticos", "db", "upgrade"]
+    environment:
+      ENVIRONMENT: production
+      SECRET_KEY: ${AGENTICOS_SECRET_KEY}
+      API_KEY: ${AGENTICOS_INTERNAL_API_KEY}
+      VAULT_MASTER_KEY: ${AGENTICOS_VAULT_MASTER_KEY}
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: agenticos
+      REDIS_HOST: valkey
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [runin_net]
+
+  agenticos-app:
+    image: ghcr.io/vstorm-co/agenticos-backend:latest
+    restart: unless-stopped
+    stop_grace_period: 40s
+    command: >-
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      --workers 1 --timeout-worker-healthcheck 60 --ws websockets-sansio
+    environment:
+      DEBUG: "false"
+      ENVIRONMENT: production
+      SECRET_KEY: ${AGENTICOS_SECRET_KEY}
+      API_KEY: ${AGENTICOS_INTERNAL_API_KEY}
+      VAULT_MASTER_KEY: ${AGENTICOS_VAULT_MASTER_KEY}
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: agenticos
+      REDIS_HOST: valkey
+      BROWSER_EGRESS_PROXY: ""
+    volumes:
+      - agenticos_media:/app/media
+    mem_limit: 1g
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      agenticos-migrate: {condition: service_completed_successfully}
+      valkey: {condition: service_healthy}
+    networks: [runin_net]
+
+  agenticos-worker:
+    image: ghcr.io/vstorm-co/agenticos-backend:latest
+    restart: unless-stopped
+    stop_grace_period: 45s
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DEBUG: "false"
+      ENVIRONMENT: production
+      SECRET_KEY: ${AGENTICOS_SECRET_KEY}
+      API_KEY: ${AGENTICOS_INTERNAL_API_KEY}
+      VAULT_MASTER_KEY: ${AGENTICOS_VAULT_MASTER_KEY}
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: agenticos
+      REDIS_HOST: valkey
+      BROWSER_EGRESS_PROXY: ""
+      WORKER_MEMORY_LIMIT: 900m
+    volumes:
+      - agenticos_media:/app/media
+    mem_limit: 1200m
+    depends_on:
+      agenticos-migrate: {condition: service_completed_successfully}
+      valkey: {condition: service_healthy}
+    networks: [runin_net]
+
+  mcp-gateway:
+    build: ../services/mcp-gateway
+    restart: unless-stopped
+    environment:
+      BFF_URL: http://bff-gateway:8100
+    ports: ["127.0.0.1:8200:8200"]
+    networks: [runin_net]
+
+  bff-gateway:
+    build: ../services/bff-gateway
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://valkey:6379/0
+      JWT_SECRET: ${JWT_SECRET}
+      COOKIE_SECURE: "true"
+      LITELLM_URL: http://litellm:4000
+      AGENTICOS_URL: http://agenticos-app:8000
+      AGENTICOS_PUBLIC_URL: ""
+      AGENTICOS_API_KEY: ${AGENTICOS_API_KEY}
+      AGENTICOS_ADMIN_EMAIL: ${AGENTICOS_ADMIN_EMAIL:-admin@runin.one}
+      AGENTICOS_ADMIN_PASSWORD: ${AGENTICOS_ADMIN_PASSWORD:-}
+      NOCOBASE_URL: http://nocobase:13000/main
+      NOCOBASE_PUBLIC_URL: https://runin.one/main
+      RUNIN_NOCOBASE_KEY: ${RUNIN_NOCOBASE_KEY}
+      CORS_ORIGINS: https://runin.one,https://www.runin.one
+      S3_ENDPOINT: http://object-store:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      S3_BUCKET: runin-docs
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LOCAL_EMBED_MODEL: intfloat/multilingual-e5-small
+      ASSETS_DIR: /srv/assets
+      PUBLIC_BASE_URL: https://runin.one
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      MCP_GATEWAY_URL: http://mcp-gateway:8200
+    volumes:
+      - fastembed_cache:/root/.cache/fastembed
+      - ../apps/workspace-web/public:/srv/assets:ro
+    mem_limit: 1536m
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+    ports: ["127.0.0.1:8100:8100"]
+    networks: [runin_net]
+
+  workspace-web:
+    build:
+      context: ../apps/workspace-web
+      network: host
+      args:
+        BFF_INTERNAL_URL: http://bff-gateway:8100
+        NEXT_PUBLIC_AGENTICOS_URL: ""
+    restart: unless-stopped
+    environment:
+      BFF_INTERNAL_URL: http://bff-gateway:8100
+    mem_limit: 512m
+    depends_on:
+      - bff-gateway
+    ports: ["127.0.0.1:3100:3100"]
+    networks: [runin_net]
+
+networks:
+  runin_net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  objectdata:
+  fastembed_cache:
+  nocobase_storage:
+  agenticos_media:

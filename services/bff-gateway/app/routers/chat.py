@@ -1,0 +1,323 @@
+import asyncio
+import hashlib
+import json
+from datetime import datetime, timezone
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from ..auth import Session, get_session
+from ..clients import agenticos as agenticos_client
+from ..clients import nocobase as nocobase_client
+from ..config import settings
+from ..db import SessionLocal, get_db
+from ..models import AgentProfile, ChatMessage, ChatThread, ServiceRequest, TokenUsageLog
+from ..pii import mask_pii, unmask_pii
+from ..rag import hybrid_search
+from .workspace import RESTRICTED, RequestBody, create_request, normalize
+
+router = APIRouter()
+MODEL_ALIAS = "runin-fast"
+MODEL_LABEL = "gpt-4o-mini"
+MAX_TOKENS = 700
+MAX_STEPS = 4
+
+SYSTEM = (
+    "Bạn là trợ lý nghiệp vụ của {org}, vai trò: {agent}. Trả lời tiếng Việt, ngắn gọn, đúng trọng tâm.\n"
+    "- Chỉ khẳng định điều có trong 'Tài liệu liên quan' (trích dẫn [1], [2]) hoặc kết quả công cụ. Không bịa số liệu.\n"
+    "- Dữ liệu doanh nghiệp (khách hàng, công nợ, yêu cầu, phê duyệt): dùng search_tools rồi execute_readonly; chỉ trả phần cần thiết.\n"
+    "- Dữ liệu cá nhân người dùng đã liên kết (Gmail, Google Calendar, Telegram cá nhân): cũng dùng search_tools rồi execute_readonly (searchGmail, listGoogleCalendar, listPersonalTelegramDialogs, getPersonalTelegramMessages). Nếu công cụ báo connected=false, hướng dẫn người dùng vào mục 'Kết nối của tôi' (/settings/connections) để liên kết 1 chạm.\n"
+    "- Chỉ gọi draft_service_request khi người dùng yêu cầu tạo phiếu/đề nghị. Phiếu luôn chờ người duyệt; không bao giờ nói là đã gửi hay đã duyệt.\n"
+    "- Nếu kết quả công cụ rỗng hoặc lỗi, thử lại một lần với điều kiện lọc đơn giản hơn trước khi kết luận. Số tiền ghi dạng 1.234.567 đồng.\n"
+    "- Nếu thiếu căn cứ, nói rõ chưa tìm thấy."
+)
+
+TOOLS = [
+    {"type": "function", "function": {"name": "search_tools", "description": "Tìm hàm đọc dữ liệu doanh nghiệp phù hợp (trả chữ ký hàm).",
+                                      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {"name": "execute_readonly", "description": "Chạy đoạn JS async (thân hàm) chỉ đọc, dùng await api.xxx(); return kết quả đã lọc gọn.",
+                                      "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}},
+    {"type": "function", "function": {"name": "draft_service_request", "description": "Tạo phiếu/đề nghị nháp chờ duyệt.",
+                                      "parameters": {"type": "object", "properties": {
+                                          "app_key": {"type": "string", "enum": ["vehicle", "purchase", "leave", "time", "advance", "it", "quote"]},
+                                          "title": {"type": "string"}, "text": {"type": "string"}}, "required": ["app_key", "text"]}}},
+]
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def cost_micros(prompt: int, completion: int) -> int:
+    return round(prompt * 0.15 + completion * 0.60)
+
+
+class ChatBody(BaseModel):
+    thread_id: int | None = None
+    agent_key: str = "sales_zalo"
+    message: str = Field(min_length=1, max_length=2000)
+    use_knowledge: bool = True
+    document_ids: list[int] | None = None
+    use_enterprise_data: bool = True
+    use_agenticos: bool = False
+    mock_ai: bool = False
+
+
+@router.get("/chat/threads")
+async def threads(sess: Session = Depends(get_session), db=Depends(get_db)):
+    rows = (await db.execute(select(ChatThread).where(ChatThread.organization_id == sess.org.id, ChatThread.user_id == sess.user.id)
+                             .order_by(ChatThread.updated_at.desc()).limit(50))).scalars().all()
+    return {"threads": [{"id": t.id, "title": t.title, "agent_key": t.agent_key, "updated_at": t.updated_at.isoformat() if t.updated_at else None} for t in rows]}
+
+
+@router.get("/chat/threads/{thread_id}/messages")
+async def thread_messages(thread_id: int, sess: Session = Depends(get_session), db=Depends(get_db)):
+    t = await db.get(ChatThread, thread_id)
+    if not t or t.organization_id != sess.org.id or t.user_id != sess.user.id:
+        raise HTTPException(404, "Không tìm thấy cuộc trò chuyện")
+    msgs = (await db.execute(select(ChatMessage).where(ChatMessage.thread_id == t.id).order_by(ChatMessage.id))).scalars().all()
+    return {"thread": {"id": t.id, "title": t.title, "agent_key": t.agent_key},
+            "messages": [{"id": m.id, "role": m.role, "content": m.content, "steps": m.steps_json, "citations": m.citations_json, "draft": m.draft_json,
+                          "model_used": m.model_used, "tokens": m.prompt_tokens + m.completion_tokens, "route_type": m.route_type} for m in msgs]}
+
+
+async def mcp_post(path: str, body: dict, cookie: str) -> dict:
+    async with httpx.AsyncClient(timeout=15) as cl:
+        r = await cl.post(settings.mcp_gateway_url + path, json=body, headers={"cookie": cookie})
+        try:
+            return r.json()
+        except Exception:
+            return {"ok": False, "error": f"MCP trả lỗi {r.status_code}"}
+
+
+async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id: int) -> tuple[str, dict | None]:
+    """Returns (tool result text for the model, draft info or None)."""
+    if name == "search_tools":
+        return json.dumps(await mcp_post("/tools/search", {"query": str(args.get("query", ""))}, cookie), ensure_ascii=False)[:2500], None
+    if name == "execute_readonly":
+        res = await mcp_post("/tools/execute", {"code": str(args.get("code", ""))}, cookie)
+        return json.dumps(res, ensure_ascii=False)[:6000], None
+    if name == "draft_service_request":
+        app_key, text = str(args.get("app_key", "")), str(args.get("text", ""))
+        idem = "chat-" + hashlib.sha1(f"{thread_id}|{app_key}|{text}".encode()).hexdigest()[:20]
+        async with SessionLocal() as db2:
+            try:
+                out = await create_request(app_key, RequestBody(text=text, title=str(args.get("title") or text)[:120], idempotency_key=idem), sess, db2)
+            except HTTPException as e:
+                return json.dumps({"ok": False, "error": e.detail}, ensure_ascii=False), None
+        r = out["request"]
+        draft = {"request_code": r["request_code"], "title": r["title"], "status": r["status"], "app_key": app_key}
+        return json.dumps({"ok": True, **draft}, ensure_ascii=False), draft
+    return json.dumps({"ok": False, "error": "Công cụ không tồn tại"}), None
+
+
+async def call_llm(messages: list[dict]) -> dict:
+    async with httpx.AsyncClient(timeout=45) as cl:
+        r = await cl.post(settings.litellm_url + "/v1/chat/completions",
+                          headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+                          json={"model": MODEL_ALIAS, "messages": messages, "tools": TOOLS, "max_tokens": MAX_TOKENS, "temperature": 0.2})
+    if r.status_code != 200:
+        raise RuntimeError(f"AI trả lỗi {r.status_code}")
+    return r.json()
+
+
+@router.post("/chat/stream")
+async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=Depends(get_db)):
+    if RESTRICTED.search(normalize(body.message)):
+        raise HTTPException(400, "Bỏ thông tin nhạy cảm và giữ nguyên các bước phê duyệt.")
+    agent = (await db.execute(select(AgentProfile).where(AgentProfile.organization_id == sess.org.id, AgentProfile.agent_key == body.agent_key,
+                                                         AgentProfile.enabled.is_(True)))).scalar_one_or_none()
+    if not agent:
+        raise HTTPException(404, "Agent không tồn tại hoặc đang tắt")
+    if body.thread_id:
+        t = await db.get(ChatThread, body.thread_id)
+        if not t or t.organization_id != sess.org.id or t.user_id != sess.user.id:
+            raise HTTPException(404, "Không tìm thấy cuộc trò chuyện")
+    else:
+        t = ChatThread(organization_id=sess.org.id, user_id=sess.user.id, agent_key=agent.agent_key, title=body.message[:60])
+        db.add(t)
+        await db.flush()
+    db.add(ChatMessage(organization_id=sess.org.id, thread_id=t.id, role="user", content=body.message))
+    await db.commit()
+    thread_id, agent_name, agent_prompt, agent_key, agenticos_id = t.id, agent.name, agent.system_prompt, agent.agent_key, agent.agenticos_agent_id
+    cookie = f"runin_session={_cookie_value(sess)}"
+
+    async def gen():
+        steps: list[dict] = []
+        citations: list[dict] = []
+        draft: dict | None = None
+        p_tok = c_tok = 0
+        answer = ""
+        grounded = ""
+        route = "direct"
+        model = "tra-cuu-truc-tiep"
+        agenticos_run_id = ""
+        yield sse("start", {"thread_id": thread_id})
+        try:
+            context = ""
+            if body.use_knowledge:
+                step = {"label": "Tra cứu Kho tri thức", "state": "running"}
+                yield sse("step", step)
+                async with SessionLocal() as db2:
+                    res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=4)
+                citations = res["citations"]
+                grounded = res["grounded_answer"]
+                steps.append({"label": "Tra cứu Kho tri thức", "detail": f"{len(citations)} đoạn từ {res['searched_doc_count']} tài liệu"})
+                yield sse("step", steps[-1])
+                yield sse("citations", {"citations": citations})
+                context = "\n".join(f"[{c['n']}] {c['document_title']} · {c['section_title']}: {c['excerpt'][:350]}" for c in citations)
+
+            if body.mock_ai or not settings.openai_api_key:
+                answer = grounded or "Chế độ tra cứu trực tiếp: chưa bật AI."
+            elif body.use_agenticos and agenticos_id and settings.agenticos_api_key:
+                route, model = "agenticos", f"agenticos/{MODEL_LABEL}"
+                masked, mapping = mask_pii(body.message)
+                prompt_text = (f"Tổ chức: {sess.org.name}. Vai trò: {agent_name}.\n"
+                               + (f"Tài liệu liên quan (trích dẫn [1], [2]):\n{context}\n\n" if context else "")
+                               + f"Trả lời ngắn gọn bằng tiếng Việt theo đúng tài liệu trên.\nCâu hỏi: {masked}")
+                yield sse("step", {"label": "Thực thi qua AgenticOS Runtime", "state": "running"})
+                ag_res = await agenticos_client.run_agent(agenticos_id, prompt_text)
+                agenticos_run_id = str(ag_res.get("run_id") or "")
+                raw_out = str(ag_res.get("output") or ag_res.get("answer") or ag_res.get("response") or "")
+                answer = unmask_pii(raw_out, mapping) or grounded or "AgenticOS chưa trả về nội dung."
+                usage = ag_res.get("usage") or {}
+                p_tok = int(ag_res.get("input_tokens") or usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
+                c_tok = int(ag_res.get("output_tokens") or usage.get("output_tokens") or usage.get("completion_tokens") or 0)
+                steps.append({"label": "Thực thi qua AgenticOS Runtime", "detail": f"Run {agenticos_run_id[:8]}" if agenticos_run_id else ""})
+                yield sse("step", steps[-1])
+            else:
+                route, model = "cloud", MODEL_LABEL
+                masked, mapping = mask_pii(body.message)
+                msgs = [{"role": "system", "content": SYSTEM.format(org=sess.org.name, agent=agent_name) + ("\n" + agent_prompt if agent_prompt else "")},
+                        {"role": "user", "content": (f"Tài liệu liên quan:\n{context}\n\n" if context else "") + f"Câu hỏi: {masked}"}]
+                tools_used = 0
+                for _ in range(MAX_STEPS):
+                    steps.append({"label": "Soạn câu trả lời", "detail": ""})
+                    yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
+                    data = await call_llm(msgs)
+                    steps.pop()
+                    u = data.get("usage", {})
+                    p_tok += u.get("prompt_tokens", 0)
+                    c_tok += u.get("completion_tokens", 0)
+                    msg = data["choices"][0]["message"]
+                    calls = msg.get("tool_calls") or []
+                    if not calls or tools_used >= 3:
+                        answer = unmask_pii(msg.get("content") or "", mapping)
+                        break
+                    msgs.append({"role": "assistant", "content": msg.get("content"), "tool_calls": calls})
+                    for call in calls:
+                        tools_used += 1
+                        name = call["function"]["name"]
+                        try:
+                            args = json.loads(call["function"].get("arguments") or "{}")
+                        except Exception:
+                            args = {}
+                        label = {"search_tools": "Tìm hàm truy vấn dữ liệu", "execute_readonly": "Truy vấn dữ liệu (chỉ đọc)",
+                                 "draft_service_request": "Tạo phiếu nháp chờ duyệt"}.get(name, name)
+                        if name != "draft_service_request" and not body.use_enterprise_data:
+                            result, d = json.dumps({"ok": False, "error": "Người dùng đã tắt dữ liệu doanh nghiệp"}), None
+                        else:
+                            result, d = await run_tool(name, args, sess, cookie, thread_id)
+                        detail = ""
+                        try:
+                            rj = json.loads(result)
+                            if rj.get("ok") is False:
+                                detail = "lỗi: " + str(rj.get("error", ""))[:120]
+                        except Exception:
+                            pass
+                        steps.append({"label": label, "detail": detail})
+                        yield sse("step", steps[-1])
+                        if d:
+                            draft = d
+                            yield sse("draft", d)
+                        msgs.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+                if not answer:
+                    answer = "Mình chưa tổng hợp được câu trả lời trong giới hạn bước cho phép. Bạn thử hỏi cụ thể hơn."
+        except Exception as e:
+            answer = (grounded + "\n\n" if grounded else "") + "Dịch vụ AI tạm thời không phản hồi nên mình chỉ hiển thị căn cứ tìm được. (" + str(e)[:80] + ")"
+            route, model = "direct", "tra-cuu-truc-tiep"
+
+        for i in range(0, len(answer), 48):
+            yield sse("delta", {"text": answer[i:i + 48]})
+            await asyncio.sleep(0)
+        cost = cost_micros(p_tok, c_tok)
+        async with SessionLocal() as db3:
+            m = ChatMessage(organization_id=sess.org.id, thread_id=thread_id, role="assistant", content=answer, steps_json=steps,
+                            citations_json=citations, draft_json=draft, model_used=model, prompt_tokens=p_tok, completion_tokens=c_tok,
+                            cost_usd_micros=cost, route_type=route)
+            db3.add(m)
+            db3.add(TokenUsageLog(organization_id=sess.org.id, user_id=sess.user.id, department=sess.user.department, agent_key=agent_key,
+                                  model=model, route_type=route, prompt_tokens=p_tok, completion_tokens=c_tok, cost_usd_micros=cost))
+            th = await db3.get(ChatThread, thread_id)
+            th.updated_at = datetime.now(timezone.utc)
+            await db3.commit()
+            mid = m.id
+        yield sse("done", {"thread_id": thread_id, "message_id": mid, "model_used": model, "prompt_tokens": p_tok,
+                            "completion_tokens": c_tok, "cost_usd_micros": cost, "route_type": route,
+                            "agenticos_run_id": agenticos_run_id})
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _cookie_value(sess: Session) -> str:
+    from ..auth import make_token
+    return make_token(sess.user.id, sess.org.id)
+
+
+# ---------------------------------------------------------------- monitoring
+@router.get("/monitoring/summary")
+async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
+    q = select(TokenUsageLog).where(TokenUsageLog.organization_id == sess.org.id)
+    if sess.role == "staff":
+        q = q.where(TokenUsageLog.user_id == sess.user.id)
+    logs = (await db.execute(q)).scalars().all()
+    rq = select(ServiceRequest.status, func.count()).where(ServiceRequest.organization_id == sess.org.id)
+    if sess.role == "staff":
+        rq = rq.where(ServiceRequest.created_by_id == sess.user.id)
+    by_status = {s: n for s, n in (await db.execute(rq.group_by(ServiceRequest.status))).all()}
+
+    def agg(key):
+        out: dict[str, dict] = {}
+        for l in logs:
+            k = getattr(l, key) or "Khác"
+            o = out.setdefault(k, {"name": k, "calls": 0, "tokens": 0, "cost_usd": 0.0})
+            o["calls"] += 1
+            o["tokens"] += l.prompt_tokens + l.completion_tokens
+            o["cost_usd"] = round(o["cost_usd"] + l.cost_usd_micros / 1e6, 6)
+        return sorted(out.values(), key=lambda x: -x["calls"])
+
+    adapters = [{"id": "misa_amis", "name": "MISA AMIS", "status": "standby_internal_ledger"}, {"id": "eshop_inventory", "name": "eShop & Kho", "status": "standby_internal_ledger"},
+                {"id": "zalo_oa", "name": "Zalo OA", "status": "standby_internal_ledger"}, {"id": "zalo_personal", "name": "Zalo cá nhân", "status": "standby_internal_ledger"}]
+    mcp_ok = False
+    try:
+        async with httpx.AsyncClient(timeout=3) as cl:
+            r = await cl.get(settings.mcp_gateway_url + "/adapters")
+            adapters, mcp_ok = r.json()["adapters"], True
+    except Exception:
+        pass
+    nb_ok = await nocobase_client.check_health()
+    nb_counts = await nocobase_client.get_summary() if nb_ok else {}
+    ag_ok = await agenticos_client.check_health()
+    litellm_ok = False
+    try:
+        async with httpx.AsyncClient(timeout=3) as cl:
+            litellm_ok = (await cl.get(settings.litellm_url + "/health/liveliness")).status_code == 200
+    except Exception:
+        pass
+    synced_agents = (await db.execute(select(func.count()).select_from(AgentProfile).where(
+        AgentProfile.organization_id == sess.org.id, AgentProfile.agenticos_agent_id != ""))).scalar_one()
+    return {"requests_by_status": by_status,
+            "usage": {"total_calls": len(logs), "direct_calls": sum(1 for l in logs if l.route_type == "direct"),
+                      "cloud_calls": sum(1 for l in logs if l.route_type in ("cloud", "agenticos")), "local_calls": sum(1 for l in logs if l.route_type == "local"),
+                      "prompt_tokens": sum(l.prompt_tokens for l in logs), "completion_tokens": sum(l.completion_tokens for l in logs),
+                      "cost_usd": round(sum(l.cost_usd_micros for l in logs) / 1e6, 6)},
+            "by_department": agg("department"), "by_agent": agg("agent_key"), "mcp": {"online": mcp_ok, "mode": "code-mode-readonly-sandbox"}, "mcp_adapters": adapters,
+            "cores": {
+                "nocobase": {"online": nb_ok, "url": settings.nocobase_public_url, "counts": nb_counts},
+                "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents},
+                "litellm": {"online": litellm_ok, "model": MODEL_LABEL},
+            },
+            "scope": "own" if sess.role == "staff" else "org"}

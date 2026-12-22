@@ -1,0 +1,537 @@
+import re
+import unicodedata
+from datetime import datetime, timezone
+
+import httpx
+import redis.asyncio as aioredis
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import storage
+from ..auth import Session, get_session, require_roles
+from ..clients import agenticos as agenticos_client
+from ..clients import nocobase as nocobase_client
+from ..rag import readable_documents
+from ..config import settings
+from ..db import get_db
+from ..models import (AgentProfile, AppCatalogItem, ApprovalRecord, AuditLog, Customer,
+                      InboxMessage, LearningModule, LearningProgress, ListeningConversation,
+                      Quote, ServiceRequest, User, UserNavPreference, WatchNotice, WorkProject)
+
+router = APIRouter()
+APPROVERS = ("lead", "ceo", "admin")
+FINANCE_ROLES = ("lead", "ceo")
+CODE_PREFIX = {"quote": "BG", "purchase": "MH", "vehicle": "DX", "leave": "NP", "time": "BC", "advance": "TU", "it": "IT",
+               "business": "PA", "contract": "HD", "tender": "HS", "rollout": "KH", "inventory": "TK", "debt": "CN"}
+NEEDS_APPROVAL = {"Phiếu nội bộ", "Báo giá", "Kế hoạch phối hợp"}
+RESTRICTED = re.compile(r"\b(mat khau|otp|api key|token truy cap|khoa bi mat|bo qua (quyen|bao mat|phan quyen|phe duyet)|"
+                        r"tu duyet|chuyen tien|giai ngan|gia von|gia nhap|bang luong)\b")
+
+
+def normalize(s: str) -> str:
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def iso(d):
+    return d.isoformat() if d else None
+
+
+# ---------------------------------------------------------------- health
+@router.get("/health")
+async def health(db: AsyncSession = Depends(get_db)):
+    out = {"status": "ok", "database": "ok", "redis": "ok", "storage": "ok"}
+    try:
+        await db.execute(text("select 1"))
+    except Exception:
+        out.update(status="degraded", database="error")
+    try:
+        r = aioredis.from_url(settings.redis_url)
+        await r.ping()
+        await r.aclose()
+    except Exception:
+        out.update(status="degraded", redis="error")
+    if not await storage.check_s3():
+        out.update(status="degraded", storage="error")
+    out.update(mcp="ok", litellm="ok", nocobase="ok", agenticos="ok")
+    async with httpx.AsyncClient(timeout=3) as cl:
+        for key, url in (("mcp", settings.mcp_gateway_url + "/health"), ("litellm", settings.litellm_url + "/health/liveliness")):
+            try:
+                if (await cl.get(url)).status_code != 200:
+                    out[key] = "error"
+            except Exception:
+                out[key] = "error"
+    if not await nocobase_client.check_health():
+        out["nocobase"] = "error"
+        out["status"] = "degraded"
+    if not await agenticos_client.check_health():
+        out["agenticos"] = "error"
+        out["status"] = "degraded"
+    return out
+
+
+# ---------------------------------------------------------------- bootstrap
+MENU = [
+    ("Không gian cá nhân", [
+        ("today", "Hôm nay", "/today", "Sun", None),
+        ("chat", "Trò chuyện", "/chat", "MessageSquarePlus", None),
+        ("listening", "Listening", "/listening", "Radio", None),
+        ("inbox", "Hộp thư", "/inbox", "Inbox", None),
+        ("apps", "Ứng dụng", "/apps", "LayoutGrid", None),
+    ]),
+    ("Công việc", [
+        ("tasks", "Việc của tôi", "/tasks", "SquareCheckBig", None),
+        ("projects", "Dự án", "/projects", "Folders", None),
+        ("calendar", "Lịch & cuộc họp", "/calendar", "CalendarDays", None),
+        ("approvals", "Phê duyệt", "/approvals", "CheckCheck", None),
+        ("customers", "Khách hàng 360°", "/customers", "Users", None),
+        ("tables", "Bảng dữ liệu", "/tables", "Database", None),
+    ]),
+    ("Tài liệu & Tri thức", [
+        ("docs", "Tài liệu", "/docs", "Files", None),
+        ("knowledge", "Kho tri thức", "/knowledge", "Library", None),
+        ("watch", "Theo dõi văn bản", "/watch", "Newspaper", None),
+        ("learning", "Học tập & đào tạo", "/learning", "GraduationCap", None),
+    ]),
+    ("AI & Tự động hóa", [
+        ("agents", "Agent", "/agents", "Bot", None),
+        ("workflows", "Quy trình", "/workflows", "Workflow", None),
+        ("routines", "Lịch tự động", "/routines", "CalendarClock", None),
+        ("skills", "Kỹ năng", "/skills", "Blocks", None),
+        ("library", "Thư viện", "/library", "Sparkles", None),
+    ]),
+    ("Quản trị", [
+        ("monitoring", "Giám sát", "/monitoring", "Activity", ("lead", "ceo", "admin")),
+        ("connections", "Kết nối", "/connections", "Plug", ("lead", "ceo", "admin")),
+        ("audit", "Nhật ký kiểm toán", "/audit", "ShieldCheck", ("lead", "ceo", "admin")),
+        ("users", "Nhân sự & Vai trò", "/settings/users", "UserCog", ("admin",)),
+        ("security", "Bảo mật & Chính sách AI", "/security", "ShieldAlert", ("admin",)),
+    ]),
+]
+DEFAULT_PINS = {"staff": ["approvals", "customers"], "lead": ["approvals", "monitoring", "tables"],
+                "ceo": ["monitoring", "approvals", "tables"], "admin": ["monitoring", "connections", "security"]}
+
+
+@router.get("/bootstrap")
+async def bootstrap(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    pending = 0
+    if sess.role in APPROVERS:
+        pending = (await db.execute(select(func.count()).select_from(ApprovalRecord).where(
+            ApprovalRecord.organization_id == sess.org.id, ApprovalRecord.decision == "pending"))).scalar_one()
+    listen_waiting = (await db.execute(select(func.count()).select_from(ListeningConversation).where(
+        ListeningConversation.organization_id == sess.org.id, ListeningConversation.status == "waiting_approval"))).scalar_one()
+    inbox_unread = (await db.execute(select(func.count()).select_from(InboxMessage).where(
+        InboxMessage.organization_id == sess.org.id, InboxMessage.is_unread == True))).scalar_one()
+    watch_new = (await db.execute(select(func.count()).select_from(WatchNotice).where(
+        WatchNotice.organization_id == sess.org.id, WatchNotice.status == "new"))).scalar_one()
+    total_learn = (await db.execute(select(func.count()).select_from(LearningModule).where(
+        LearningModule.organization_id == sess.org.id))).scalar_one()
+    done_learn = (await db.execute(select(func.count()).select_from(LearningProgress).where(
+        LearningProgress.organization_id == sess.org.id, LearningProgress.user_id == sess.user.id, LearningProgress.status == "passed"))).scalar_one()
+    learn_pending = max(0, total_learn - done_learn)
+
+    badges = {"approvals": pending, "listening": listen_waiting, "inbox": inbox_unread, "watch": watch_new, "learning": learn_pending}
+    groups = []
+    for title, items in MENU:
+        vis = [{"key": k, "label": l, "href": h, "icon": i, "badge": badges[k] if badges.get(k) else None}
+               for k, l, h, i, roles in items if roles is None or sess.role in roles]
+        if vis:
+            groups.append({"title": title, "items": vis})
+
+    pref = (await db.execute(select(UserNavPreference).where(
+        UserNavPreference.organization_id == sess.org.id, UserNavPreference.user_id == sess.user.id))).scalar_one_or_none()
+    nav_pref = ({"pins": pref.pins_json or [], "hidden": pref.hidden_json or [],
+                 "closed_groups": pref.closed_groups_json or [], "pinned_agents": pref.pinned_agents_json or []}
+                if pref else {"pins": DEFAULT_PINS.get(sess.role, []), "hidden": [], "closed_groups": [], "pinned_agents": ["sales_zalo"]})
+    pinned_projects = [{"id": p.id, "code": p.code, "name": p.name} for p in (await db.execute(
+        select(WorkProject).where(WorkProject.organization_id == sess.org.id, WorkProject.is_pinned == True).order_by(WorkProject.id)
+    )).scalars()]
+    agents_brief = [{"agent_key": a.agent_key, "name": a.name, "department": a.department} for a in (await db.execute(
+        select(AgentProfile).where(AgentProfile.organization_id == sess.org.id, AgentProfile.enabled == True).order_by(AgentProfile.id)
+    )).scalars()]
+    return {"organization": {"id": sess.org.id, "name": sess.org.name, "org_type": sess.org.org_type, "domain": sess.org.domain},
+            "role": sess.role, "menu": groups, "nav_preferences": nav_pref, "pinned_projects": pinned_projects, "agents_brief": agents_brief,
+            "summary": {"pending_approvals": pending, "listening_waiting": listen_waiting, "inbox_unread": inbox_unread}}
+
+
+# ---------------------------------------------------------------- apps
+def app_dict(a: AppCatalogItem) -> dict:
+    return {"app_key": a.app_key, "name": a.name, "department": a.department, "icon": a.icon, "tone": a.tone,
+            "description": a.description, "category": a.category, "agent_key": a.agent_key, "source_label": a.source_label,
+            "review_rule": a.review_rule, "example_prompt": a.example_prompt, "allowed_roles": a.allowed_roles, "enabled": a.enabled}
+
+
+@router.get("/apps")
+async def list_apps(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(AppCatalogItem).where(AppCatalogItem.organization_id == sess.org.id)
+                             .order_by(AppCatalogItem.id))).scalars().all()
+    if sess.role != "admin":
+        rows = [a for a in rows if a.enabled and sess.role in a.allowed_roles]
+    return {"apps": [app_dict(a) for a in rows], "can_manage": sess.role == "admin"}
+
+
+class AppPatch(BaseModel):
+    enabled: bool | None = None
+    allowed_roles: list[str] | None = None
+    name: str | None = Field(default=None, max_length=64)
+    description: str | None = Field(default=None, max_length=140)
+
+
+@router.patch("/apps/{app_key}")
+async def patch_app(app_key: str, body: AppPatch, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    require_roles(sess, "admin")
+    a = (await db.execute(select(AppCatalogItem).where(AppCatalogItem.organization_id == sess.org.id,
+                                                       AppCatalogItem.app_key == app_key))).scalar_one_or_none()
+    if not a:
+        raise HTTPException(404, "Không tìm thấy ứng dụng")
+    changes = body.model_dump(exclude_none=True)
+    if "allowed_roles" in changes:
+        changes["allowed_roles"] = [r for r in changes["allowed_roles"] if r in ("staff", "lead", "ceo", "admin")]
+    for k, v in changes.items():
+        setattr(a, k, v)
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="app.update",
+                    resource_type="app", resource_id=app_key, metadata_json=changes))
+    await db.commit()
+    return app_dict(a)
+
+
+# ---------------------------------------------------------------- requests
+class RequestBody(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    title: str | None = Field(default=None, max_length=300)
+    fields: dict = Field(default_factory=dict)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+
+
+async def request_dict(db: AsyncSession, r: ServiceRequest, names: dict | None = None) -> dict:
+    creator = (names or {}).get(r.created_by_id)
+    if creator is None:
+        u = await db.get(User, r.created_by_id)
+        creator = u.full_name if u else ""
+    return {"id": r.id, "request_code": r.request_code, "app_key": r.app_key, "title": r.title, "payload": r.payload,
+            "status": r.status, "version": r.version, "created_by": creator, "created_by_id": r.created_by_id,
+            "assigned_role": r.assigned_role, "created_at": iso(r.created_at), "updated_at": iso(r.updated_at)}
+
+
+@router.post("/apps/{app_key}/requests")
+async def create_request(app_key: str, body: RequestBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    a = (await db.execute(select(AppCatalogItem).where(AppCatalogItem.organization_id == sess.org.id,
+                                                       AppCatalogItem.app_key == app_key))).scalar_one_or_none()
+    if not a or not a.enabled or sess.role not in a.allowed_roles:
+        raise HTTPException(403, "Ứng dụng này đã ngừng hoặc chưa được cấp cho vai trò hiện tại.")
+    if RESTRICTED.search(normalize(body.text + " " + (body.title or ""))):
+        raise HTTPException(400, "Bỏ thông tin nhạy cảm và giữ nguyên các bước phê duyệt.")
+    if body.idempotency_key:
+        existing = (await db.execute(select(ServiceRequest).where(
+            ServiceRequest.organization_id == sess.org.id, ServiceRequest.idempotency_key == body.idempotency_key,
+            ServiceRequest.created_by_id == sess.user.id))).scalar_one_or_none()
+        if existing:
+            return {"deduplicated": True, "request": await request_dict(db, existing)}
+    n = (await db.execute(select(func.count()).select_from(ServiceRequest).where(
+        ServiceRequest.organization_id == sess.org.id, ServiceRequest.app_key == app_key))).scalar_one()
+    code = f"{CODE_PREFIX.get(app_key, 'YC')}-{n + 1:04d}"
+    needs = a.category in NEEDS_APPROVAL
+    payload = {"text": body.text, **body.fields}
+    cust_id = body.fields.get("customer_id") if isinstance(body.fields.get("customer_id"), int) else None
+    r = ServiceRequest(organization_id=sess.org.id, request_code=code, app_key=app_key, customer_id=cust_id,
+                       title=(body.title or body.text)[:300], payload=payload,
+                       status="pending_approval" if needs else "draft", created_by_id=sess.user.id,
+                       assigned_role="lead", idempotency_key=body.idempotency_key)
+    db.add(r)
+    await db.flush()
+    if needs:
+        db.add(ApprovalRecord(organization_id=sess.org.id, request_id=r.id, version=r.version, decision="pending",
+                              payload_snapshot={"title": r.title, "payload": payload}))
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="request.create",
+                    resource_type="request", resource_id=code, metadata_json={"app": app_key}))
+    await db.commit()
+    await nocobase_client.sync_request(r, sess.user.full_name)
+    if needs:
+        ap_new = (await db.execute(select(ApprovalRecord).where(ApprovalRecord.request_id == r.id, ApprovalRecord.version == r.version))).scalar_one_or_none()
+        if ap_new:
+            await nocobase_client.sync_approval(ap_new, r.request_code)
+    return {"deduplicated": False, "request": await request_dict(db, r)}
+
+
+@router.get("/requests")
+async def list_requests(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    q = select(ServiceRequest).where(ServiceRequest.organization_id == sess.org.id)
+    if sess.role == "staff":
+        q = q.where(ServiceRequest.created_by_id == sess.user.id)
+    rows = (await db.execute(q.order_by(ServiceRequest.id.desc()))).scalars().all()
+    return {"requests": [await request_dict(db, r) for r in rows]}
+
+
+@router.get("/requests/{request_id}")
+async def get_request(request_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    r = await db.get(ServiceRequest, request_id)
+    if not r or r.organization_id != sess.org.id or (sess.role == "staff" and r.created_by_id != sess.user.id):
+        raise HTTPException(404, "Không tìm thấy yêu cầu")
+    return await request_dict(db, r)
+
+
+# ---------------------------------------------------------------- approvals
+async def approval_rows(db: AsyncSession, sess: Session):
+    q = (select(ApprovalRecord, ServiceRequest).join(ServiceRequest, ServiceRequest.id == ApprovalRecord.request_id)
+         .where(ApprovalRecord.organization_id == sess.org.id))
+    if sess.role == "staff":
+        q = q.where(ServiceRequest.created_by_id == sess.user.id)
+    return (await db.execute(q.order_by(ApprovalRecord.id.desc()))).all()
+
+
+@router.get("/approvals")
+async def list_approvals(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    names = {u.id: u.full_name for u in (await db.execute(select(User))).scalars().all()}
+    apps = {a.app_key: a.name for a in (await db.execute(select(AppCatalogItem).where(
+        AppCatalogItem.organization_id == sess.org.id))).scalars().all()}
+    rows = await approval_rows(db, sess)
+    snaps = {(ap.request_id, ap.version): (ap.payload_snapshot or {"title": r.title, "payload": r.payload}) for ap, r in rows}
+    q_map = {(q.request_id, q.version): q.id for q in (await db.execute(select(Quote).where(Quote.organization_id == sess.org.id))).scalars() if q.request_id}
+    items = []
+    for ap, r in rows:
+        snap = snaps[(ap.request_id, ap.version)]
+        prev = snaps.get((ap.request_id, ap.version - 1)) if ap.version > 1 else None
+        can_revise = ((r.created_by_id == sess.user.id or sess.role in APPROVERS)
+                      and ap.version == r.version and ap.decision in ("approved", "revision_requested"))
+        items.append({"id": ap.id, "request_id": r.id, "request_code": r.request_code,
+                      "quote_id": q_map.get((r.id, ap.version)),
+                      "title": snap.get("title") or r.title, "app_name": apps.get(r.app_key, r.app_key),
+                      "payload": snap.get("payload") if isinstance(snap.get("payload"), dict) else r.payload,
+                      "created_by": names.get(r.created_by_id, ""), "created_by_id": r.created_by_id,
+                      "version": ap.version, "decision": ap.decision, "can_revise": can_revise,
+                      "previous_snapshot": prev, "comment": ap.comment,
+                      "decided_by": names.get(ap.decided_by_id) if ap.decided_by_id else None,
+                      "decided_at": iso(ap.decided_at), "created_at": iso(ap.created_at)})
+    return {"approvals": items, "can_decide": sess.role in APPROVERS}
+
+
+class Decision(BaseModel):
+    decision: str
+    comment: str = ""
+
+
+@router.post("/approvals/{approval_id}/decision")
+async def decide(approval_id: int, body: Decision, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    require_roles(sess, *APPROVERS)
+    if body.decision not in ("approved", "revision_requested", "rejected"):
+        raise HTTPException(400, "Quyết định không hợp lệ")
+    ap = await db.get(ApprovalRecord, approval_id)
+    if not ap or ap.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy hồ sơ duyệt")
+    r = await db.get(ServiceRequest, ap.request_id)
+    if ap.decision != "pending":
+        raise HTTPException(409, "Hồ sơ đã được quyết định, phiên bản này đã khóa")
+    if r.created_by_id == sess.user.id:
+        raise HTTPException(403, "Không thể tự duyệt hồ sơ do chính mình tạo")
+    ap.decision, ap.comment, ap.decided_by_id, ap.decided_at = body.decision, body.comment, sess.user.id, datetime.now(timezone.utc)
+    r.status = body.decision
+    q = (await db.execute(select(Quote).where(Quote.request_id == r.id, Quote.version == ap.version))).scalar_one_or_none()
+    if q:
+        q.status = body.decision
+        from .quotes import sync_customer_active_quotes
+        await sync_customer_active_quotes(db, sess.org.id, q.customer_id)
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="approval.decide",
+                    resource_type="request", resource_id=r.request_code, metadata_json={"decision": body.decision, "version": ap.version}))
+    await db.commit()
+    await nocobase_client.sync_request(r)
+    await nocobase_client.sync_approval(ap, r.request_code, sess.user.full_name)
+    if q:
+        cust = await db.get(Customer, q.customer_id)
+        await nocobase_client.sync_quote(q, cust.customer_code if cust else "", cust.name if cust else "")
+        if cust:
+            await nocobase_client.sync_customer(cust)
+    return {"ok": True, "request_code": r.request_code, "status": r.status}
+
+
+class ReviseBody(BaseModel):
+    title: str = Field(min_length=2, max_length=300)
+    text: str = Field(min_length=1, max_length=2000)
+    revision_note: str = Field(default="", max_length=500)
+
+
+@router.post("/requests/{request_id}/revise")
+async def revise_request(request_id: int, body: ReviseBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    r = await db.get(ServiceRequest, request_id)
+    if not r or r.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy hồ sơ")
+    if r.created_by_id != sess.user.id and sess.role not in APPROVERS:
+        raise HTTPException(403, "Bạn không có quyền lập phiên bản mới cho hồ sơ này")
+    if r.status not in ("approved", "revision_requested"):
+        raise HTTPException(409, "Chỉ được lập phiên bản mới sau khi bản hiện tại đã duyệt hoặc có yêu cầu sửa")
+    if RESTRICTED.search(normalize(body.title + " " + body.text + " " + body.revision_note)):
+        raise HTTPException(400, "Bỏ thông tin nhạy cảm trước khi trình lại.")
+
+    r.version += 1
+    new_payload = dict(r.payload or {})
+    new_payload["text"] = body.text.strip()
+    if body.revision_note.strip():
+        new_payload["revision_note"] = body.revision_note.strip()
+    r.title = body.title.strip()
+    r.payload = new_payload
+    r.status = "pending_approval"
+
+    db.add(ApprovalRecord(
+        organization_id=sess.org.id, request_id=r.id, version=r.version, decision="pending",
+        payload_snapshot={"title": r.title, "payload": new_payload},
+    ))
+    prev_q = (await db.execute(select(Quote).where(Quote.request_id == r.id).order_by(Quote.version.desc()).limit(1))).scalar_one_or_none()
+    if prev_q:
+        db.add(Quote(
+            organization_id=sess.org.id, customer_id=prev_q.customer_id, request_id=r.id,
+            quote_code=prev_q.quote_code, title=r.title, version=r.version, status="pending_approval",
+            items_json=prev_q.items_json, delivery_schedule_json=prev_q.delivery_schedule_json,
+            subtotal_vnd=prev_q.subtotal_vnd, vat_total_vnd=prev_q.vat_total_vnd,
+            grand_total_vnd=prev_q.grand_total_vnd, note=body.revision_note.strip() or prev_q.note,
+            created_by_id=sess.user.id,
+        ))
+        from .quotes import sync_customer_active_quotes
+        await sync_customer_active_quotes(db, sess.org.id, prev_q.customer_id)
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="request.revise",
+                    resource_type="request", resource_id=r.request_code, metadata_json={"new_version": r.version}))
+    await db.commit()
+    await nocobase_client.sync_request(r, sess.user.full_name)
+    ap_v = (await db.execute(select(ApprovalRecord).where(ApprovalRecord.request_id == r.id, ApprovalRecord.version == r.version))).scalar_one_or_none()
+    if ap_v:
+        await nocobase_client.sync_approval(ap_v, r.request_code)
+    return {"ok": True, "request_code": r.request_code, "version": r.version, "status": r.status}
+
+
+# ---------------------------------------------------------------- customers
+def customer_dict(c: Customer, finance: bool) -> dict:
+    d = {"id": c.id, "customer_code": c.customer_code, "name": c.name, "segment": c.segment, "contact_name": c.contact_name,
+         "contact_phone": c.contact_phone, "open_opportunities_vnd": c.open_opportunities_vnd,
+         "active_quotes_vnd": c.active_quotes_vnd, "status": c.status, "financial_access": finance}
+    if finance:
+        d.update(debt_total_vnd=c.debt_total_vnd, debt_overdue_vnd=c.debt_overdue_vnd, misa_vouchers=c.misa_vouchers, financial_note=None)
+    else:  # server-side redaction
+        d.update(debt_total_vnd=None, debt_overdue_vnd=None, misa_vouchers=[],
+                 financial_note="Cần quyền quản lý hoặc tài chính để xem sổ công nợ chi tiết")
+    return d
+
+
+@router.get("/customers")
+async def list_customers(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    try:
+        r = aioredis.from_url(settings.redis_url)
+        key = f"nb:pull:cust:{sess.org.id}"
+        if not await r.get(key):
+            await nocobase_client.pull_customers(db, sess.org.id)
+            await r.set(key, "1", ex=5)
+        await r.aclose()
+    except Exception:
+        pass
+    rows = (await db.execute(select(Customer).where(Customer.organization_id == sess.org.id).order_by(Customer.id))).scalars().all()
+    fin = sess.role in FINANCE_ROLES
+    return {"customers": [customer_dict(c, fin) for c in rows], "financial_access": fin}
+
+
+@router.get("/customers/{customer_id}")
+async def get_customer(customer_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    c = await db.get(Customer, customer_id)
+    if not c or c.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy khách hàng")
+    d = customer_dict(c, sess.role in FINANCE_ROLES)
+    q_rows = (await db.execute(select(Quote).where(Quote.organization_id == sess.org.id, Quote.customer_id == c.id)
+                               .order_by(Quote.id.desc()))).scalars().all()
+    d["quotes"] = [{"id": q.id, "quote_code": q.quote_code, "title": q.title, "version": q.version, "status": q.status,
+                    "items_count": len(q.items_json or []), "delivery_batches": len(q.delivery_schedule_json or []),
+                    "subtotal_vnd": q.subtotal_vnd, "vat_total_vnd": q.vat_total_vnd, "grand_total_vnd": q.grand_total_vnd,
+                    "created_at": iso(q.created_at)} for q in q_rows]
+    d["listening_count"] = (await db.execute(select(func.count()).select_from(ListeningConversation).where(
+        ListeningConversation.organization_id == sess.org.id, ListeningConversation.customer_id == c.id))).scalar_one()
+    return d
+
+
+# ---------------------------------------------------------------- agents
+def agent_dict(a: AgentProfile) -> dict:
+    return {"id": a.id, "agent_key": a.agent_key, "name": a.name, "department": a.department, "description": a.description,
+            "system_prompt": a.system_prompt, "autonomy_max": a.autonomy_max, "autonomy_current": a.autonomy_current,
+            "scope": a.scope, "enabled": a.enabled, "allowed_tools": a.allowed_tools,
+            "agenticos_agent_id": a.agenticos_agent_id or ""}
+
+
+@router.get("/agents")
+async def list_agents(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(AgentProfile).where(
+        AgentProfile.organization_id == sess.org.id,
+        or_(AgentProfile.scope != "personal", AgentProfile.created_by_id == sess.user.id)).order_by(AgentProfile.id))).scalars().all()
+    return {"agents": [agent_dict(a) for a in rows]}
+
+
+class AgentBody(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    department: str = Field(default="", max_length=80)
+    description: str = Field(default="", max_length=400)
+    system_prompt: str = Field(default="", max_length=4000)
+    autonomy: str = "B"
+
+
+@router.post("/agents")
+async def create_agent(body: AgentBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    if body.autonomy not in ("A", "B", "C"):
+        raise HTTPException(400, "Mức chủ động không hợp lệ")
+    scope = "personal" if sess.role == "staff" else "department"
+    key = f"custom_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    ag_id = await agenticos_client.create_and_publish_agent(body.name, body.description, body.system_prompt)
+    a = AgentProfile(organization_id=sess.org.id, agent_key=key, name=body.name, department=body.department or sess.user.department,
+                     description=body.description, system_prompt=body.system_prompt, autonomy_max=body.autonomy,
+                     autonomy_current=body.autonomy, scope=scope, created_by_id=sess.user.id, allowed_tools=[],
+                     agenticos_agent_id=ag_id)
+    db.add(a)
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="agent.create",
+                    resource_type="agent", resource_id=key, metadata_json={"agenticos_agent_id": ag_id}))
+    await db.commit()
+    return agent_dict(a)
+
+
+# ---------------------------------------------------------------- today
+@router.get("/today")
+async def today(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    mine = (await db.execute(select(ServiceRequest).where(
+        ServiceRequest.organization_id == sess.org.id, ServiceRequest.created_by_id == sess.user.id)
+        .order_by(ServiceRequest.id.desc()))).scalars().all()
+    my_tasks = [await request_dict(db, r) for r in mine if r.status in ("draft", "revision_requested")]
+    waiting = [await request_dict(db, r) for r in mine if r.status == "pending_approval"]
+    needs_action = []
+    if sess.role in APPROVERS:
+        for ap, r in await approval_rows(db, sess):
+            if ap.decision == "pending" and r.created_by_id != sess.user.id:
+                needs_action.append({"approval_id": ap.id, "request_code": r.request_code, "title": r.title})
+    agents = (await db.execute(select(AgentProfile).where(AgentProfile.organization_id == sess.org.id,
+                                                          AgentProfile.enabled.is_(True)))).scalars().all()
+    return {"my_tasks": my_tasks, "needs_action": needs_action, "waiting": waiting,
+            "agents": [{"agent_key": a.agent_key, "name": a.name, "department": a.department} for a in agents][:4],
+            "to_read": [{"id": d.id, "title": d.title, "version": f"v{d.current_version}.0", "effective_date": d.effective_date, "issuer": d.issuer}
+                        for d in (await readable_documents(db, sess))[:3]]}
+
+
+# ------------------------------------------------------- agent autonomy (AGT-04)
+class AgentPatch(BaseModel):
+    autonomy_current: str | None = None
+    autonomy_max: str | None = None
+    enabled: bool | None = None
+
+
+@router.patch("/agents/{agent_id}")
+async def patch_agent(agent_id: int, body: AgentPatch, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    a = await db.get(AgentProfile, agent_id)
+    if not a or a.organization_id != sess.org.id or (a.scope == "personal" and a.created_by_id != sess.user.id):
+        raise HTTPException(404, "Không tìm thấy Agent")
+    changes = body.model_dump(exclude_none=True)
+    for k in ("autonomy_current", "autonomy_max"):
+        if k in changes and changes[k] not in ("A", "B", "C"):
+            raise HTTPException(400, "Mức chủ động không hợp lệ")
+    if ("autonomy_max" in changes or "enabled" in changes) and sess.role not in APPROVERS:
+        raise HTTPException(403, "Chỉ Trưởng phòng trở lên được đổi giới hạn hoặc bật/tắt Agent")
+    new_max = changes.get("autonomy_max", a.autonomy_max)
+    new_cur = changes.get("autonomy_current", a.autonomy_current)
+    if "ABC".index(new_cur) > "ABC".index(new_max):
+        raise HTTPException(400, f"Doanh nghiệp chỉ cho phép tối đa mức {new_max} cho Agent này")
+    for k, v in changes.items():
+        setattr(a, k, v)
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="agent.update",
+                    resource_type="agent", resource_id=a.agent_key, metadata_json=changes))
+    await db.commit()
+    return agent_dict(a)

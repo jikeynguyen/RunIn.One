@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+.DS_Store
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.pytest_cache/

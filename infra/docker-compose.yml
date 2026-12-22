@@ -1,0 +1,101 @@
+name: runin-platform
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: ["127.0.0.1:5439:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [runin_net]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    ports: ["127.0.0.1:6389:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [runin_net]
+
+  object-store:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER}
+      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    command: ["/data"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: [objectdata:/data]
+    networks: [runin_net]
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    volumes: ["./litellm/config.yaml:/app/config.yaml:ro"]
+    ports: ["127.0.0.1:4000:4000"]
+    networks: [runin_net]
+
+  mcp-gateway:
+    build: ../services/mcp-gateway
+    environment:
+      BFF_URL: http://bff-gateway:8100
+    ports: ["127.0.0.1:8200:8200"]
+    networks: [runin_net]
+
+  bff-gateway:
+    build: ../services/bff-gateway
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://valkey:6379/0
+      JWT_SECRET: ${JWT_SECRET}
+      COOKIE_SECURE: "false"
+      LITELLM_URL: http://litellm:4000
+      AGENTICOS_URL: http://host.docker.internal:8000
+      AGENTICOS_API_KEY: ${AGENTICOS_API_KEY:-}
+      AGENTICOS_ADMIN_EMAIL: ${AGENTICOS_ADMIN_EMAIL:-admin@runin.one}
+      AGENTICOS_ADMIN_PASSWORD: ${AGENTICOS_ADMIN_PASSWORD:-}
+      NOCOBASE_URL: http://host.docker.internal:13000/main
+      RUNIN_NOCOBASE_KEY: ${RUNIN_NOCOBASE_KEY:-}
+      CORS_ORIGINS: http://localhost:3100,http://127.0.0.1:3100
+      S3_ENDPOINT: http://object-store:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      S3_BUCKET: runin-docs
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LOCAL_EMBED_MODEL: intfloat/multilingual-e5-small
+      ASSETS_DIR: /srv/assets
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      MCP_GATEWAY_URL: http://mcp-gateway:8200
+    volumes:
+      - fastembed_cache:/root/.cache/fastembed
+      - ../apps/workspace-web/public:/srv/assets:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+      object-store: {condition: service_started}
+    ports: ["127.0.0.1:8100:8100"]
+    networks: [runin_net]
+
+networks:
+  runin_net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  objectdata:
+  fastembed_cache:

@@ -1,0 +1,33 @@
+# LiteLLM gateway: Agents only ever call runin-fast / runin-balanced / runin-deep.
+# Switching the AI source = change the `model` line below. Agents stay untouched.
+model_list:
+  - model_name: runin-fast
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: runin-balanced
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: runin-deep
+    litellm_params:
+      model: openai/gpt-4o-mini   # dev tiết kiệm. Cần mạnh hơn: openai/gpt-4o hoặc vLLM nội bộ
+      api_key: os.environ/OPENAI_API_KEY
+
+  # --- Đợt 2+: AI nội bộ (vLLM trên 2x DL380 + GPU). Bỏ comment và thay các khối ở trên ---
+  # - model_name: runin-balanced
+  #   litellm_params:
+  #     model: openai/google/gemma-3-27b-it     # hoặc openai/Qwen/Qwen3-32B
+  #     api_base: http://vllm:8000/v1
+  #     api_key: none
+  # --- Gemini ---
+  # - model_name: runin-deep
+  #   litellm_params: { model: gemini/gemini-2.5-pro, api_key: os.environ/GEMINI_API_KEY }
+  # --- Anthropic ---
+  # - model_name: runin-deep
+  #   litellm_params: { model: anthropic/claude-sonnet-4-5, api_key: os.environ/ANTHROPIC_API_KEY }
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  drop_params: true
