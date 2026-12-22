@@ -10,9 +10,9 @@ from .config import settings
 from .db import Base, SessionLocal, engine
 from .rag import reindex_all_documents
 from .routers import admin, auth as auth_router
-from .routers import account_links, chat, integrations, knowledge, listening, quotes, suite, workspace
+from .routers import account_links, chat, governance, integrations, knowledge, listening, quotes, suite, workspace
 from .seed import seed, seed_knowledge, seed_sprint5
-from .seed_enterprise_pack import seed_enterprise_pack
+from .seed_enterprise_pack import seed_cos_bod_pack, seed_enterprise_pack
 from .seed_suite import seed_suite
 
 
@@ -34,6 +34,7 @@ async def lifespan(_: FastAPI):
         await seed_sprint5(db)
         await seed_suite(db)
         await seed_enterprise_pack(db)
+        await seed_cos_bod_pack(db)
         await reindex_all_documents(db)
         await nocobase_client.bootstrap_sync(db)
         await agenticos_client.sync_default_agents(db)
@@ -53,3 +54,4 @@ app.include_router(admin.router, prefix="/api/v1")
 app.include_router(suite.router, prefix="/api/v1")
 app.include_router(integrations.router, prefix="/api/v1")
 app.include_router(account_links.router, prefix="/api/v1")
+app.include_router(governance.router, prefix="/api/v1")

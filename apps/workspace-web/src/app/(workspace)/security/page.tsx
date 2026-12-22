@@ -33,9 +33,10 @@ export default function SecurityPage() {
         autonomy_ceiling: form.autonomy_ceiling,
         require_approval_external_send: form.require_approval_external_send,
         blocked_keywords: kwText.split(",").map((s) => s.trim()).filter(Boolean),
+        authority_matrix: form.authority_matrix,
       },
     });
-    setMsg("Đã lưu chính sách bảo mật & AI cho tổ chức.");
+    setMsg("Đã lưu chính sách bảo mật & Ma trận thẩm quyền BGĐ cho tổ chức.");
     await reload();
   }
 
@@ -53,49 +54,92 @@ export default function SecurityPage() {
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải chính sách…</p>}
 
       {form && (
-        <Card className="mt-4 max-w-2xl p-5 space-y-4">
-          <div className="flex items-center gap-2 border-b border-line pb-3">
-            <ShieldAlert size={18} className="text-brand" />
-            <span className="text-sm font-semibold">Quy tắc bảo vệ dữ liệu doanh nghiệp</span>
-            <Badge tone="green">Hiệu lực ngay trên BFF</Badge>
-          </div>
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center gap-2 border-b border-line pb-3">
+              <ShieldAlert size={18} className="text-brand" />
+              <span className="text-sm font-semibold">Quy tắc bảo vệ dữ liệu doanh nghiệp</span>
+              <Badge tone="green">Hiệu lực ngay trên BFF</Badge>
+            </div>
 
-          <label className="flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
+            <label className="flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
+              <div>
+                <p className="font-medium">Che PII trước khi gọi AI Cloud</p>
+                <p className="text-xs text-ink-muted">Tự động ẩn SĐT, email, CCCD trước khi đi qua LiteLLM Gateway.</p>
+              </div>
+              <input type="checkbox" disabled={!data?.can_edit} checked={form.pii_masking} onChange={(e) => setForm({ ...form, pii_masking: e.target.checked })} />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
+              <div>
+                <p className="font-medium">Bắt buộc duyệt trước khi gửi ra ngoài (ZAL-09)</p>
+                <p className="text-xs text-ink-muted">Không cho phép AI tự gửi tin nhắn Zalo OA/Email nếu chưa có người xác nhận.</p>
+              </div>
+              <input type="checkbox" disabled={!data?.can_edit} checked={form.require_approval_external_send} onChange={(e) => setForm({ ...form, require_approval_external_send: e.target.checked })} />
+            </label>
+
             <div>
-              <p className="font-medium">Che PII trước khi gọi AI Cloud</p>
-              <p className="text-xs text-ink-muted">Tự động ẩn SĐT, email, CCCD trước khi đi qua LiteLLM Gateway.</p>
+              <Label htmlFor="sec-ceil">Trần mức chủ động tối đa của Agent</Label>
+              <Select id="sec-ceil" disabled={!data?.can_edit} value={form.autonomy_ceiling} onChange={(e) => setForm({ ...form, autonomy_ceiling: e.target.value })}>
+                <option value="A">A · Chỉ phát hiện &amp; tóm tắt</option>
+                <option value="B">B · Chuẩn bị bản nháp chờ duyệt</option>
+                <option value="C">C · Phối hợp &amp; thực hiện theo quy tắc</option>
+              </Select>
             </div>
-            <input type="checkbox" disabled={!data?.can_edit} checked={form.pii_masking} onChange={(e) => setForm({ ...form, pii_masking: e.target.checked })} />
-          </label>
 
-          <label className="flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
             <div>
-              <p className="font-medium">Bắt buộc duyệt trước khi gửi ra ngoài (ZAL-09)</p>
-              <p className="text-xs text-ink-muted">Không cho phép AI tự gửi tin nhắn Zalo OA/Email nếu chưa có người xác nhận.</p>
+              <Label htmlFor="sec-kw">Từ khóa chặn truy vấn (cách nhau dấu phẩy)</Label>
+              <Input id="sec-kw" disabled={!data?.can_edit} value={kwText} onChange={(e) => setKwText(e.target.value)} />
             </div>
-            <input type="checkbox" disabled={!data?.can_edit} checked={form.require_approval_external_send} onChange={(e) => setForm({ ...form, require_approval_external_send: e.target.checked })} />
-          </label>
+          </Card>
 
-          <div>
-            <Label htmlFor="sec-ceil">Trần mức chủ động tối đa của Agent</Label>
-            <Select id="sec-ceil" disabled={!data?.can_edit} value={form.autonomy_ceiling} onChange={(e) => setForm({ ...form, autonomy_ceiling: e.target.value })}>
-              <option value="A">A · Chỉ phát hiện &amp; tóm tắt</option>
-              <option value="B">B · Chuẩn bị bản nháp chờ duyệt</option>
-              <option value="C">C · Phối hợp &amp; thực hiện theo quy tắc</option>
-            </Select>
-          </div>
-
-          <div>
-            <Label htmlFor="sec-kw">Từ khóa chặn truy vấn (cách nhau dấu phẩy)</Label>
-            <Input id="sec-kw" disabled={!data?.can_edit} value={kwText} onChange={(e) => setKwText(e.target.value)} />
-          </div>
-
-          {data?.can_edit && (
-            <div className="flex justify-end pt-2">
-              <Button onClick={() => void save()}>Lưu chính sách</Button>
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-line pb-3">
+              <span className="text-sm font-semibold">Ma trận Thẩm quyền &amp; Ngưỡng Ngoại lệ BGĐ (COS-BOD-03)</span>
+              <Badge tone="blue">BOD-PROC-05</Badge>
             </div>
-          )}
-        </Card>
+            <p className="text-xs text-ink-muted">Đề nghị vượt bất kỳ ngưỡng nào dưới đây sẽ tự động gắn mã <code>EXC</code> và chuyển Ban Giám đốc phê duyệt.</p>
+            {form.authority_matrix && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="am-disc">Trần chiết khấu TP KD (%)</Label>
+                  <Input id="am-disc" type="number" step="0.5" disabled={!data?.can_edit} value={form.authority_matrix.max_discount_pct}
+                    onChange={(e) => setForm({ ...form, authority_matrix: { ...form.authority_matrix!, max_discount_pct: Number(e.target.value) } })} />
+                </div>
+                <div>
+                  <Label htmlFor="am-margin">Biên lợi nhuận tối thiểu (%)</Label>
+                  <Input id="am-margin" type="number" step="0.5" disabled={!data?.can_edit} value={form.authority_matrix.min_margin_pct}
+                    onChange={(e) => setForm({ ...form, authority_matrix: { ...form.authority_matrix!, min_margin_pct: Number(e.target.value) } })} />
+                </div>
+                <div>
+                  <Label htmlFor="am-exp">Hạn mức chi trình BGĐ (triệu đ)</Label>
+                  <Input id="am-exp" type="number" disabled={!data?.can_edit} value={Math.round(form.authority_matrix.bod_expense_vnd / 1_000_000)}
+                    onChange={(e) => setForm({ ...form, authority_matrix: { ...form.authority_matrix!, bod_expense_vnd: Number(e.target.value) * 1_000_000 } })} />
+                </div>
+                <div>
+                  <Label htmlFor="am-bid">Ngưỡng gói thầu trình BGĐ (tỷ đ)</Label>
+                  <Input id="am-bid" type="number" step="0.5" disabled={!data?.can_edit} value={Number((form.authority_matrix.bod_bid_vnd / 1_000_000_000).toFixed(2))}
+                    onChange={(e) => setForm({ ...form, authority_matrix: { ...form.authority_matrix!, bod_bid_vnd: Number(e.target.value) * 1_000_000_000 } })} />
+                </div>
+                <div>
+                  <Label htmlFor="am-sla">SLA duyệt thường (giờ)</Label>
+                  <Input id="am-sla" type="number" disabled={!data?.can_edit} value={form.authority_matrix.sla_hours}
+                    onChange={(e) => setForm({ ...form, authority_matrix: { ...form.authority_matrix!, sla_hours: Number(e.target.value) } })} />
+                </div>
+                <div>
+                  <Label htmlFor="am-usla">SLA duyệt khẩn (giờ)</Label>
+                  <Input id="am-usla" type="number" disabled={!data?.can_edit} value={form.authority_matrix.urgent_sla_hours}
+                    onChange={(e) => setForm({ ...form, authority_matrix: { ...form.authority_matrix!, urgent_sla_hours: Number(e.target.value) } })} />
+                </div>
+              </div>
+            )}
+            {data?.can_edit && (
+              <div className="flex justify-end pt-2">
+                <Button onClick={() => void save()}>Lưu chính sách &amp; Ma trận thẩm quyền</Button>
+              </div>
+            )}
+          </Card>
+        </div>
       )}
     </div>
   );

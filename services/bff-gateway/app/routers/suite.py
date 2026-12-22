@@ -18,7 +18,7 @@ from ..models import (
     UserNavPreference, WatchNotice, WorkProject, WorkTask,
 )
 from ..rag import readable_documents
-from ..seed_suite import DEFAULT_CONNECTIONS, DEFAULT_POLICY
+from ..seed_suite import DEFAULT_AUTHORITY_MATRIX, DEFAULT_CONNECTIONS, DEFAULT_POLICY
 
 router = APIRouter()
 ADMIN_OR_LEAD = ("lead", "ceo", "admin")
@@ -662,13 +662,17 @@ class SecurityPolicyPatch(BaseModel):
     autonomy_ceiling: str
     require_approval_external_send: bool
     blocked_keywords: list[str] = Field(default_factory=list)
+    authority_matrix: dict | None = None
 
 
 @router.get("/security/policy")
 async def get_security_policy(sess: Session = Depends(get_session)):
     require_roles(sess, *ADMIN_OR_LEAD)
     cfg = dict(sess.org.settings_json or {})
-    return {"policy": {**DEFAULT_POLICY, **(cfg.get("security_policy") or {})}, "can_edit": sess.role == "admin"}
+    saved = cfg.get("security_policy") or {}
+    merged = {**DEFAULT_POLICY, **saved}
+    merged["authority_matrix"] = {**DEFAULT_AUTHORITY_MATRIX, **(saved.get("authority_matrix") or {})}
+    return {"policy": merged, "can_edit": sess.role == "admin"}
 
 
 @router.patch("/security/policy")
@@ -677,12 +681,27 @@ async def update_security_policy(body: SecurityPolicyPatch, sess: Session = Depe
     if body.autonomy_ceiling not in ("A", "B", "C"):
         raise HTTPException(400, "Giới hạn mức chủ động phải là A, B hoặc C")
     cfg = dict(sess.org.settings_json or {})
+    prev_am = ((cfg.get("security_policy") or {}).get("authority_matrix")) or {}
+    am = {**DEFAULT_AUTHORITY_MATRIX, **prev_am}
+    if body.authority_matrix:
+        for k, lo, hi in [
+            ("max_discount_pct", 0, 50),
+            ("min_margin_pct", 0, 80),
+            ("bod_expense_vnd", 1_000_000, 10_000_000_000),
+            ("bod_bid_vnd", 10_000_000, 500_000_000_000),
+            ("sla_hours", 1, 240),
+            ("urgent_sla_hours", 1, 48),
+        ]:
+            if k in body.authority_matrix and body.authority_matrix[k] is not None:
+                v = float(body.authority_matrix[k])
+                am[k] = round(min(max(v, lo), hi), 2) if k.endswith("_pct") else int(min(max(v, lo), hi))
     policy = {
         "pii_masking": body.pii_masking,
         "autonomy_ceiling": body.autonomy_ceiling,
         "require_approval_external_send": body.require_approval_external_send,
         "blocked_keywords": [k.strip() for k in body.blocked_keywords if k.strip()][:30],
         "session_hours": settings.session_hours,
+        "authority_matrix": am,
     }
     cfg["security_policy"] = policy
     sess.org.settings_json = cfg

@@ -53,9 +53,13 @@ export interface RequestItem {
   version: number; created_by: string; created_by_id: number; created_at: string | null; updated_at: string | null;
 }
 export interface ApprovalSnapshot { title?: string; payload?: Record<string, unknown> }
+export interface ExceptionInfo {
+  code: string; reasons: string[]; sla_hours: number; escalated_to: string; rule_ref?: string;
+}
 export interface ApprovalItem {
   id: number; request_id: number; request_code: string; quote_id?: number | null; title: string; app_name: string; payload: Record<string, unknown>;
-  created_by: string; created_by_id: number; version: number; decision: string; can_revise: boolean;
+  created_by: string; created_by_id: number; assigned_role?: string; exception?: ExceptionInfo | null;
+  version: number; decision: string; can_revise: boolean;
   previous_snapshot: ApprovalSnapshot | null; comment: string; decided_by: string | null; decided_at: string | null; created_at: string | null;
 }
 export interface QuoteLineItem {
@@ -196,9 +200,32 @@ export interface LibraryTemplate {
 export interface ConnectionItem {
   id: string; name: string; category: string; status: string; endpoint: string; note: string;
 }
+export interface AuthorityMatrix {
+  max_discount_pct: number;
+  min_margin_pct: number;
+  bod_expense_vnd: number;
+  bod_bid_vnd: number;
+  sla_hours: number;
+  urgent_sla_hours: number;
+}
 export interface SecurityPolicy {
   pii_masking: boolean; autonomy_ceiling: string; require_approval_external_send: boolean;
-  blocked_keywords: string[]; session_hours: number;
+  blocked_keywords: string[]; session_hours: number; authority_matrix?: AuthorityMatrix;
+}
+export interface BoardKpiItem {
+  code: string; name: string; value_label: string; status: "green" | "amber" | "red";
+  owner: string; rule_code: string; trigger_action: string;
+}
+export interface BoardDecisionItem {
+  id: number; decision_code: string; title: string; category: string; exception_code: string;
+  summary: string; owner_name: string; due_label: string; status: "open" | "in_progress" | "done";
+  decided_by_name: string; created_at: string | null;
+}
+export interface BoardPack {
+  kpis: BoardKpiItem[];
+  decisions: BoardDecisionItem[];
+  authority_matrix: AuthorityMatrix;
+  cutoff_note: string;
 }
 export interface AgenticMcpConn {
   id: string; name: string; label?: string | null; url: string; catalog_key?: string | null;

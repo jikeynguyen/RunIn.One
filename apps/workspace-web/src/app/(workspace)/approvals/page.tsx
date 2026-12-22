@@ -98,7 +98,10 @@ export default function ApprovalsPage() {
               <li key={a.id}>
                 <button onClick={() => selectItem(a)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50">
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{a.title}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                      <span className="truncate">{a.title}</span>
+                      {a.exception && <Badge tone="red">Ngoại lệ BGĐ · {a.exception.code}</Badge>}
+                    </span>
                     <span className="text-xs text-ink-muted">{a.request_code} · v{a.version} · {a.app_name} · {a.created_by} · {fmtDate(a.created_at)}</span>
                   </span>
                   <Badge tone={statusTone(a.decision)}>{STATUS_LABEL[a.decision]}</Badge>
@@ -118,17 +121,26 @@ export default function ApprovalsPage() {
                   <p className="text-xs text-ink-muted">{open.request_code} · phiên bản {open.version}</p>
                   <h2 className="mt-1 text-base font-semibold">{open.title}</h2>
                 </div>
-                {open.quote_id && (
-                  <a
-                    href={`/api/v1/quotes/${open.quote_id}/pdf`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-xs font-medium text-brand hover:bg-brand-50"
-                  >
-                    <FileDown size={13} /> Tải PDF báo giá
-                  </a>
-                )}
+                <Badge tone={statusTone(open.decision)}>{STATUS_LABEL[open.decision]}</Badge>
               </div>
+              {open.exception && (
+                <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800 space-y-1">
+                  <p className="font-semibold">Cảnh báo vượt ngưỡng thẩm quyền ({open.exception.code} · SLA {open.exception.sla_hours}h)</p>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {open.exception.reasons.map((rs, i) => <li key={i}>{rs}</li>)}
+                  </ul>
+                </div>
+              )}
+              {open.quote_id && (
+                <a
+                  href={`/api/v1/quotes/${open.quote_id}/pdf`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-xs font-medium text-brand hover:bg-brand-50"
+                >
+                  <FileDown size={13} /> Tải PDF báo giá
+                </a>
+              )}
               <div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Badge tone={statusTone(open.decision)}>{STATUS_LABEL[open.decision]}</Badge>

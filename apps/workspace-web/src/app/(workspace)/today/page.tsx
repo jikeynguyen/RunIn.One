@@ -1,12 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bot, CheckCheck, Clock, Inbox, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, Bot, CheckCheck, CheckCircle2, Clock, Inbox, Plus, Sparkles } from "lucide-react";
+import { api, type BoardDecisionItem, type BoardKpiItem, type BoardPack, type Today } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useFetch } from "@/lib/use-fetch";
-import type { Today } from "@/lib/api";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, statusTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { NumberTicker } from "@/components/magic/number-ticker";
 import { AnimatedList } from "@/components/magic/animated-list";
@@ -16,9 +20,27 @@ function Empty({ text }: { text: string }) {
   return <p className="px-4 py-6 text-center text-sm text-ink-muted">{text}</p>;
 }
 
+const KPI_TONE: Record<BoardKpiItem["status"], "green" | "amber" | "red"> = {
+  green: "green",
+  amber: "amber",
+  red: "red",
+};
+const KPI_LABEL: Record<BoardKpiItem["status"], string> = {
+  green: "Đạt chuẩn",
+  amber: "Cảnh báo",
+  red: "Báo động đỏ",
+};
+
 export default function TodayPage() {
   const { me } = useSession();
+  const isMgr = me.role === "lead" || me.role === "ceo" || me.role === "admin";
   const { data, loading, error } = useFetch<Today>("/today");
+  const bp = useFetch<BoardPack>(isMgr ? "/governance/board-pack" : null);
+
+  const [govMsg, setGovMsg] = useState("");
+  const [decOpen, setDecOpen] = useState(false);
+  const [decForm, setDecForm] = useState({ title: "", category: "Chiến lược", owner_name: "", due_label: "Trong 48 giờ", summary: "" });
+
   const now = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
   const lastWord = me.user.full_name.trim().split(/\s+/).slice(-1)[0] || me.user.full_name;
   const first = me.user.full_name.toLowerCase().includes("quản trị")
@@ -32,12 +54,44 @@ export default function TodayPage() {
     { label: "Agent sẵn có", value: data?.agents.length ?? 0, icon: Bot },
   ];
 
+  async function triggerTask(k: BoardKpiItem) {
+    setGovMsg("");
+    await api("/tasks", {
+      method: "POST",
+      json: {
+        title: `[${k.rule_code}] ${k.trigger_action}`,
+        detail: `Kích hoạt từ ${k.code} (${k.name}) · Giá trị hiện tại: ${k.value_label}`,
+        assignee_name: k.owner,
+        priority: k.status === "red" ? "high" : "medium",
+        due_label: "Trong 48 giờ",
+        is_goal: false,
+      },
+    });
+    setGovMsg(`Đã giao việc xử lý "${k.rule_code}" cho ${k.owner} trong mục Việc của tôi.`);
+    await bp.reload();
+  }
+
+  async function toggleDecision(d: BoardDecisionItem) {
+    const next = d.status === "done" ? "open" : "done";
+    await api(`/governance/decisions/${d.id}`, { method: "PATCH", json: { status: next } });
+    await bp.reload();
+  }
+
+  async function saveDecision() {
+    await api("/governance/decisions", { method: "POST", json: decForm });
+    setDecOpen(false);
+    setDecForm({ title: "", category: "Chiến lược", owner_name: "", due_label: "Trong 48 giờ", summary: "" });
+    setGovMsg("Đã ghi nhận Quyết định mới vào Sổ Quyết định Điều hành (BOD-DEC).");
+    await bp.reload();
+  }
+
   return (
     <div className="page">
       <p className="text-xs capitalize text-ink-muted">{now}</p>
       <h1 className="page-title mt-0.5">Chào {first}, đây là việc của bạn hôm nay</h1>
       <p className="page-sub">{me.organization.name}</p>
       {error && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+      {govMsg && <p className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{govMsg}</p>}
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (
@@ -52,6 +106,65 @@ export default function TodayPage() {
           </Card>
         ))}
       </div>
+
+      {isMgr && bp.data && (
+        <div className="mt-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Board Pack Ban Giám đốc · KPI Control Loop (COS-BOD)</h2>
+              <p className="text-2xs text-ink-muted">{bp.data.cutoff_note}</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setDecOpen(true)}><Plus size={13} /> Ghi quyết định BGĐ</Button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            {bp.data.kpis.map((k) => (
+              <Card key={k.code} className="flex flex-col justify-between p-3.5 space-y-2.5">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-2xs font-semibold text-ink-muted">{k.code}</span>
+                    <Badge tone={KPI_TONE[k.status]}>{KPI_LABEL[k.status]}</Badge>
+                  </div>
+                  <p className="text-xs font-semibold">{k.name}</p>
+                  <p className="text-sm font-semibold text-brand">{k.value_label}</p>
+                  <p className="text-2xs text-ink-muted">Owner: {k.owner}</p>
+                </div>
+                {k.status !== "green" ? (
+                  <Button size="sm" variant="soft" className="w-full" onClick={() => void triggerTask(k)}>
+                    <AlertTriangle size={12} /> Giao việc ngay ({k.rule_code})
+                  </Button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-2xs text-emerald-700"><CheckCircle2 size={12} /> Trong ngưỡng an toàn</span>
+                )}
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Sổ Quyết định Điều hành (LOG_DECISIONS · BOD-DEC)</CardTitle>
+              <span className="text-2xs text-ink-muted">{bp.data.decisions.length} nghị quyết</span>
+            </CardHeader>
+            <ul className="divide-y divide-line">
+              {bp.data.decisions.slice(0, 6).map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="blue">{d.decision_code}</Badge>
+                      {d.exception_code && <Badge tone="red">{d.exception_code}</Badge>}
+                      <span className="font-semibold">{d.title}</span>
+                    </div>
+                    <p className="mt-0.5 text-2xs text-ink-muted">Thực thi: {d.owner_name} · Hạn: {d.due_label} · Duyệt: {d.decided_by_name}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => void toggleDecision(d)}>
+                    {d.status === "done" ? "Đã hoàn thành" : "Đang mở · Đánh dấu xong"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
@@ -127,6 +240,30 @@ export default function TodayPage() {
           ) : <Empty text="Chưa có tài liệu nào để đọc." />}
         </Card>
       </div>
+
+      {decOpen && (
+        <Dialog open onOpenChange={(v) => !v && setDecOpen(false)}>
+          <DialogContent title="Ghi nhận Quyết định Điều hành (BOD-DEC)" description="Mọi quyết định quan trọng được lưu vết kèm người thực thi và hạn chót.">
+            <div className="space-y-3">
+              <div><Label htmlFor="dc-t">Nội dung quyết định</Label><Input id="dc-t" value={decForm.title} onChange={(e) => setDecForm({ ...decForm, title: e.target.value })} placeholder="VD: Chốt hạn mức tín dụng quý 1..." /></div>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label htmlFor="dc-c">Nhóm</Label>
+                  <Select id="dc-c" value={decForm.category} onChange={(e) => setDecForm({ ...decForm, category: e.target.value })}>
+                    <option value="Chiến lược">Chiến lược</option><option value="Ngân sách">Ngân sách</option><option value="Ngoại lệ">Ngoại lệ</option><option value="Rủi ro">Rủi ro</option><option value="Dự án">Dự án</option>
+                  </Select>
+                </div>
+                <div><Label htmlFor="dc-d">Hạn xử lý</Label><Input id="dc-d" value={decForm.due_label} onChange={(e) => setDecForm({ ...decForm, due_label: e.target.value })} /></div>
+              </div>
+              <div><Label htmlFor="dc-o">Người chịu trách nhiệm</Label><Input id="dc-o" value={decForm.owner_name} onChange={(e) => setDecForm({ ...decForm, owner_name: e.target.value })} placeholder="Trưởng phòng / PMO" /></div>
+              <div><Label htmlFor="dc-s">Chi tiết &amp; căn cứ</Label><Textarea rows={2} id="dc-s" value={decForm.summary} onChange={(e) => setDecForm({ ...decForm, summary: e.target.value })} /></div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setDecOpen(false)}>Hủy</Button>
+                <Button disabled={decForm.title.trim().length < 3} onClick={() => void saveDecision()}>Lưu Decision Log</Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

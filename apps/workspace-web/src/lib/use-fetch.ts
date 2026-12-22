@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 
-export function useFetch<T>(path: string) {
+export function useFetch<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(path));
 
   const reload = useCallback(async () => {
+    if (!path) {
+      setLoading(false);
+      return;
+    }
     try {
       setData(await api<T>(path));
       setError("");

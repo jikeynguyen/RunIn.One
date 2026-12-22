@@ -6,10 +6,11 @@ from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from .models import (
     AgentProfile, AgentSkill, AutomationRoutine, AutomationWorkflow,
-    Document, KnowledgeCollection, LearningModule, Organization, User, WatchNotice,
+    BoardDecision, Document, KnowledgeCollection, LearningModule, Organization, User, WatchNotice,
 )
 from .rag import ingest_version
 
@@ -257,4 +258,94 @@ async def seed_enterprise_pack(db: AsyncSession) -> None:
 
     cfg["enterprise_pack_version"] = "v1"
     thh.settings_json = cfg
+    await db.commit()
+
+
+COS_BOD_DOCS = [
+    ("cos_bod_01_tong_quan_bgd.md", "COS-BOD-01 · Tổng quan Ban Giám đốc & Go-live 14 ngày", "Ban Giám đốc · PMO"),
+    ("cos_bod_02_vai_tro_raci.md", "COS-BOD-02 · Vai trò, Trách nhiệm & Ma trận RACI BGĐ", "Ban Giám đốc · PMO"),
+    ("cos_bod_03_chinh_sach_guardrails.md", "COS-BOD-03 · Chính sách & Ma trận Thẩm quyền (Guardrails)", "Ban Giám đốc · PMO"),
+    ("cos_bod_04_8_quy_trinh_bod_proc.md", "COS-BOD-04 · Hệ thống 8 Quy trình điều hành (BOD-PROC-01..08)", "Ban Giám đốc · PMO"),
+    ("cos_bod_05_du_lieu_base_dim_fact_log.md", "COS-BOD-05 · Hệ thống Dữ liệu Điều hành (DIM / FACT / LOG)", "Ban Giám đốc · PMO"),
+    ("cos_bod_06_18_kpi_va_rulebook_trigger_action.md", "COS-BOD-06 · Từ điển 18 KPI BGĐ & Rulebook Trigger → Action", "Ban Giám đốc · PMO"),
+]
+
+
+async def seed_cos_bod_pack(db: AsyncSession) -> None:
+    thh = (await db.execute(select(Organization).where(Organization.slug == "thh"))).scalar_one_or_none()
+    if not thh:
+        return
+    cfg = dict(thh.settings_json or {})
+    if cfg.get("cos_bod_pack_version") == "v1":
+        return
+    owner = (await db.execute(select(User).where(User.email == "admin@thh.vn"))).scalar_one_or_none()
+    if not owner:
+        return
+
+    cslug = "cos-bod-pmo"
+    coll = (await db.execute(select(KnowledgeCollection).where(
+        KnowledgeCollection.organization_id == thh.id, KnowledgeCollection.slug == cslug
+    ))).scalar_one_or_none()
+    if not coll:
+        coll = KnowledgeCollection(
+            organization_id=thh.id, slug=cslug, name="Company OS Ban Giám đốc (COS-BOD)",
+            description="Khung vận hành Ban Giám đốc: RACI, Ma trận thẩm quyền, 8 BOD-PROC, 18 KPI và Go-live 14 ngày.",
+            scope="org", allowed_roles=list(ALL_ROLES),
+        )
+        db.add(coll)
+        await db.flush()
+
+    existing_titles = set((await db.execute(select(Document.title).where(Document.organization_id == thh.id))).scalars().all())
+    cos_dir = Path(__file__).resolve().parent.parent / "enterprise_docs" / "cos_bod"
+    if cos_dir.is_dir():
+        for fname, title, issuer in COS_BOD_DOCS:
+            fp = cos_dir / fname
+            if not fp.is_file() or title in existing_titles:
+                continue
+            doc = Document(
+                organization_id=thh.id, collection_id=coll.id, title=title, filename=fname,
+                scope="org", security_level="internal", allowed_roles=list(ALL_ROLES),
+                owner_user_id=owner.id, issuer=issuer, effective_date="2026", current_version=1,
+            )
+            db.add(doc)
+            await db.flush()
+            await ingest_version(db, doc, owner.id, fname, fp.read_bytes(), "text/markdown")
+
+    exec_ag = (await db.execute(select(AgentProfile).where(
+        AgentProfile.organization_id == thh.id, AgentProfile.agent_key == "exec_brief"
+    ))).scalar_one_or_none()
+    if exec_ag:
+        exec_ag.system_prompt = (
+            "Bạn là trợ lý Ban Giám đốc & PMO theo chuẩn Company OS (COS-BOD-01..06). "
+            "Luôn đối chiếu ma trận thẩm quyền (chiết khấu >3%, biên <15%, chi >=50tr, gói >=5 tỷ), "
+            "18 KPI (BOD-KPI-01..18), Rulebook Trigger->Action (R01..R10), Decision Log (BOD-DEC) và lộ trình Go-live 14 ngày. "
+            "Chỉ tổng hợp phần dữ liệu người hỏi được phép xem."
+        )
+
+    if not (await db.execute(select(BoardDecision.id).where(BoardDecision.organization_id == thh.id).limit(1))).first():
+        db.add_all([
+            BoardDecision(
+                organization_id=thh.id, decision_code="BOD-DEC-202612-01", category="Chiến lược",
+                title="Áp dụng kỷ luật No Data, No Meeting & chốt số tháng trước ngày 05",
+                summary="Toàn bộ phòng ban cập nhật KPI & Action Log trên RunIn.One; bỏ làm slide báo cáo thủ công (COS-BOD-01 / BOD-PROC-02).",
+                owner_name="Quản trị Hệ thống", due_label="Trước ngày 05/01/2027", status="in_progress", decided_by_name="Lê Công Đăng",
+            ),
+            BoardDecision(
+                organization_id=thh.id, decision_code="BOD-DEC-202612-02", category="Ngoại lệ",
+                exception_code="EXC-2612-001",
+                title="Khóa cứng ngưỡng trình BGĐ: Chiết khấu >3%, Biên <15%, Chi >=50 triệu",
+                summary="Mọi đề nghị vượt ngưỡng tự động gắn mã EXC và chuyển Ban Giám đốc phê duyệt trong SLA 48h (khẩn 4h) theo COS-BOD-03.",
+                owner_name="Trần Phương Lan", due_label="Hiệu lực ngay", status="done", decided_by_name="Lê Công Đăng",
+            ),
+            BoardDecision(
+                organization_id=thh.id, decision_code="BOD-DEC-202612-03", category="Rủi ro",
+                title="Xử lý công nợ quá hạn THCS Sao Khuê & Bắc Nam theo Rule R02",
+                summary="Kế toán đối soát chứng từ MISA và TP Kinh doanh làm việc với khách hàng trong 48h để giữ DSO <= 45 ngày.",
+                owner_name="Trần Phương Lan", due_label="Trong 48 giờ", status="open", decided_by_name="Lê Công Đăng",
+            ),
+        ])
+
+    cfg["cos_bod_pack_version"] = "v1"
+    thh.settings_json = cfg
+    flag_modified(thh, "settings_json")
     await db.commit()

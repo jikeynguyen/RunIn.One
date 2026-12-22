@@ -16,9 +16,10 @@ from ..clients import nocobase as nocobase_client
 from ..rag import readable_documents
 from ..config import settings
 from ..db import get_db
-from ..models import (AgentProfile, AppCatalogItem, ApprovalRecord, AuditLog, Customer,
+from ..models import (AgentProfile, AppCatalogItem, ApprovalRecord, AuditLog, BoardDecision, Customer,
                       InboxMessage, LearningModule, LearningProgress, ListeningConversation,
                       Quote, ServiceRequest, User, UserNavPreference, WatchNotice, WorkProject)
+from .governance import evaluate_exception, next_decision_code, next_exception_code
 
 router = APIRouter()
 APPROVERS = ("lead", "ceo", "admin")
@@ -234,11 +235,17 @@ async def create_request(app_key: str, body: RequestBody, sess: Session = Depend
     code = f"{CODE_PREFIX.get(app_key, 'YC')}-{n + 1:04d}"
     needs = a.category in NEEDS_APPROVAL
     payload = {"text": body.text, **body.fields}
+    exc = evaluate_exception(app_key, body.text + " " + (body.title or ""), body.fields, sess.org.settings_json)
+    assigned_role = "lead"
+    if exc:
+        exc_code = await next_exception_code(db, sess.org.id)
+        payload["exception"] = {"code": exc_code, **exc}
+        assigned_role = "ceo"
     cust_id = body.fields.get("customer_id") if isinstance(body.fields.get("customer_id"), int) else None
     r = ServiceRequest(organization_id=sess.org.id, request_code=code, app_key=app_key, customer_id=cust_id,
                        title=(body.title or body.text)[:300], payload=payload,
                        status="pending_approval" if needs else "draft", created_by_id=sess.user.id,
-                       assigned_role="lead", idempotency_key=body.idempotency_key)
+                       assigned_role=assigned_role, idempotency_key=body.idempotency_key)
     db.add(r)
     await db.flush()
     if needs:
@@ -300,6 +307,7 @@ async def list_approvals(sess: Session = Depends(get_session), db: AsyncSession 
                       "title": snap.get("title") or r.title, "app_name": apps.get(r.app_key, r.app_key),
                       "payload": snap.get("payload") if isinstance(snap.get("payload"), dict) else r.payload,
                       "created_by": names.get(r.created_by_id, ""), "created_by_id": r.created_by_id,
+                      "assigned_role": r.assigned_role, "exception": (r.payload or {}).get("exception"),
                       "version": ap.version, "decision": ap.decision, "can_revise": can_revise,
                       "previous_snapshot": prev, "comment": ap.comment,
                       "decided_by": names.get(ap.decided_by_id) if ap.decided_by_id else None,
@@ -334,6 +342,19 @@ async def decide(approval_id: int, body: Decision, sess: Session = Depends(get_s
         await sync_customer_active_quotes(db, sess.org.id, q.customer_id)
     db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="approval.decide",
                     resource_type="request", resource_id=r.request_code, metadata_json={"decision": body.decision, "version": ap.version}))
+    exc_info = (r.payload or {}).get("exception")
+    if body.decision == "approved" and isinstance(exc_info, dict):
+        creator = await db.get(User, r.created_by_id)
+        dec_code = await next_decision_code(db, sess.org.id)
+        db.add(BoardDecision(
+            organization_id=sess.org.id, decision_code=dec_code, category="Ngoại lệ",
+            exception_code=str(exc_info.get("code") or ""),
+            title=f"Phê duyệt ngoại lệ {r.request_code}: {r.title}"[:260],
+            summary="; ".join(exc_info.get("reasons") or []) or body.comment,
+            owner_name=creator.full_name if creator else "",
+            due_label=f"SLA {exc_info.get('sla_hours', 48)}h", status="open",
+            decided_by_name=sess.user.full_name,
+        ))
     await db.commit()
     await nocobase_client.sync_request(r)
     await nocobase_client.sync_approval(ap, r.request_code, sess.user.full_name)

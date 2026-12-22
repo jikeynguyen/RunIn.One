@@ -8,12 +8,22 @@ from .models import (
     WatchNotice, WorkProject, WorkTask,
 )
 
+DEFAULT_AUTHORITY_MATRIX = {
+    "max_discount_pct": 3,
+    "min_margin_pct": 15,
+    "bod_expense_vnd": 50_000_000,
+    "bod_bid_vnd": 5_000_000_000,
+    "sla_hours": 48,
+    "urgent_sla_hours": 4,
+}
+
 DEFAULT_POLICY = {
     "pii_masking": True,
     "autonomy_ceiling": "C",
     "require_approval_external_send": True,
     "blocked_keywords": ["mật khẩu", "otp", "api key", "giá vốn", "bảng lương", "chuyển tiền"],
     "session_hours": 12,
+    "authority_matrix": dict(DEFAULT_AUTHORITY_MATRIX),
 }
 
 DEFAULT_CONNECTIONS = [
