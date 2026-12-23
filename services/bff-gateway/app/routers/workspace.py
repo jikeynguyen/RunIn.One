@@ -459,7 +459,7 @@ async def update_request(request_id: int, body: UpdateRequestBody, sess: Session
     if r.status not in ("draft", "pending_approval"):
         raise HTTPException(409, "Phiếu đã khóa quyết định; hãy lập phiên bản mới nếu cần sửa")
 
-    joined = " ".join([body.title or "", body.text or "", json.dumps(body.fields or {}, ensure_ascii=False)]) if False else ((body.title or "") + " " + (body.text or ""))
+    joined = (body.title or "") + " " + (body.text or "")
     if RESTRICTED.search(normalize(joined)):
         raise HTTPException(400, "Bỏ thông tin nhạy cảm và giữ nguyên các bước phê duyệt.")
 
@@ -499,6 +499,7 @@ async def update_request(request_id: int, body: UpdateRequestBody, sess: Session
         metadata_json={"version": r.version},
     ))
     await db.commit()
+    await db.refresh(r)
     await nocobase_client.sync_request(r)
     return {"ok": True, "request": await request_dict(db, r)}
 
@@ -732,6 +733,7 @@ async def decide(approval_id: int, body: Decision, sess: Session = Depends(get_s
             decided_by_name=sess.user.full_name,
         ))
     await db.commit()
+    await db.refresh(r)
     await nocobase_client.sync_request(r)
     await nocobase_client.sync_approval(ap, r.request_code, sess.user.full_name)
     if q:
