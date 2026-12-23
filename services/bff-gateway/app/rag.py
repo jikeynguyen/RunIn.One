@@ -362,7 +362,9 @@ def embed_text(text: str, is_query: bool = False) -> list[float]:
         else:
             payload = text[:6000]
         vec = next(embedder.embed([payload]))
-        return [float(x) for x in vec]
+        raw = [float(x) for x in vec]
+        n = math.sqrt(sum(x * x for x in raw)) or 1.0
+        return [x / n for x in raw]
     return _hash_embed(text)
 
 
@@ -511,11 +513,12 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
 
 
 async def reindex_all_documents(db: AsyncSession) -> None:
-    """Re-embed all existing chunks with local ONNX neural embedder once per model."""
+    """Re-embed all existing chunks with L2-normalized local ONNX neural embedder once per model."""
     if _get_embedder() is None:
         return
+    tag = f"{settings.local_embed_model}#l2"
     orgs = (await db.execute(select(Organization))).scalars().all()
-    if all((o.settings_json or {}).get("rag_embed_model") == settings.local_embed_model for o in orgs):
+    if all((o.settings_json or {}).get("rag_embed_model") == tag for o in orgs):
         return
     docs = {d.id: d for d in (await db.execute(select(Document))).scalars().all()}
     chunks = (await db.execute(select(DocumentChunk))).scalars().all()
@@ -525,6 +528,11 @@ async def reindex_all_documents(db: AsyncSession) -> None:
         ch.embedding = await asyncio.to_thread(embed_text, f"{title_ctx}{ch.content}", False)
     for o in orgs:
         s = dict(o.settings_json or {})
-        s["rag_embed_model"] = settings.local_embed_model
+        s["rag_embed_model"] = tag
         o.settings_json = s
     await db.commit()
+    try:
+        await db.execute(text("REINDEX INDEX ix_doc_chunks_emb_hnsw"))
+        await db.commit()
+    except Exception:
+        pass
