@@ -411,6 +411,7 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
     rows = (await db.execute(select(DocumentChunk, dist).where(DocumentChunk.document_id.in_(by_id.keys()))
                              .order_by(dist).limit(200))).all()
     scored = []
+    fallback_sem: list[tuple[float, DocumentChunk, Document]] = []
     for ch, d in rows:
         doc = by_id[ch.document_id]
         if ch.version_number != doc.current_version:
@@ -420,12 +421,23 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
         kw = matched / len(qtok)
         sim = 1.0 - float(d)
         bigrams = sum(1 for a, b in zip(qtok, qtok[1:]) if f"{a} {b}" in ch.content_normalized)
-        kw_ok = matched > 0 and (len(qtok) == 1 or matched >= 2) and kw >= 0.4
-        sem_ok = using_e5 and sim >= 0.835
+        kw_ok = matched > 0 and (len(qtok) == 1 or matched >= 2 or bigrams >= 1) and kw >= 0.25
+        sem_ok = using_e5 and sim >= 0.74
         if not (kw_ok or sem_ok):
+            if using_e5 and sim >= 0.66:
+                fallback_sem.append((sim, ch, doc))
             continue
         score = (0.55 * sim + 0.35 * kw + min(0.1, 0.05 * bigrams)) if using_e5 else (0.65 * kw + 0.25 * sim + min(0.1, 0.05 * bigrams))
         scored.append((score, ch, doc))
+    if not scored and fallback_sem:
+        fallback_sem.sort(key=lambda x: -x[0])
+        seen_fb: set[int] = set()
+        for sim_s, ch, doc in fallback_sem:
+            if doc.id not in seen_fb:
+                scored.append((sim_s, ch, doc))
+                seen_fb.add(doc.id)
+                if len(scored) >= min(3, limit):
+                    break
     scored.sort(key=lambda x: -x[0])
     picked: list[tuple[float, DocumentChunk, Document]] = []
     seen_docs: set[int] = set()

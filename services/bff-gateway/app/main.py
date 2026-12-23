@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 
+from .agent_catalog import ensure_prototype_agents
 from .auth import Session
 from .clients import agenticos as agenticos_client
 from .clients import google_live, nocobase as nocobase_client
@@ -93,6 +94,7 @@ async def lifespan(_: FastAPI):
         await seed_suite(db)
         await seed_enterprise_pack(db)
         await seed_cos_bod_pack(db)
+        await ensure_prototype_agents(db)
         await reindex_all_documents(db)
         await nocobase_client.bootstrap_sync(db)
         await agenticos_client.sync_default_agents(db)

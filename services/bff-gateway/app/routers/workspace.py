@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import storage
+from ..agent_catalog import agent_meta
 from ..auth import Session, get_session, require_roles
 from ..clients import agenticos as agenticos_client
 from ..clients import nocobase as nocobase_client
@@ -313,9 +314,14 @@ async def bootstrap(sess: Session = Depends(get_session), db: AsyncSession = Dep
     pinned_projects = [{"id": p.id, "code": p.code, "name": p.name} for p in (await db.execute(
         select(WorkProject).where(WorkProject.organization_id == sess.org.id, WorkProject.is_pinned == True).order_by(WorkProject.id)
     )).scalars()]
-    agents_brief = [{"agent_key": a.agent_key, "name": a.name, "department": a.department} for a in (await db.execute(
-        select(AgentProfile).where(AgentProfile.organization_id == sess.org.id, AgentProfile.enabled == True).order_by(AgentProfile.id)
-    )).scalars()]
+    agents_brief = [
+        {"agent_key": a.agent_key, "name": a.name, "department": a.department, **agent_meta(a.agent_key, a.name)}
+        for a in (
+            await db.execute(
+                select(AgentProfile).where(AgentProfile.organization_id == sess.org.id, AgentProfile.enabled == True).order_by(AgentProfile.id)
+            )
+        ).scalars()
+    ]
     return {"organization": {"id": sess.org.id, "name": sess.org.name, "org_type": sess.org.org_type, "domain": sess.org.domain},
             "role": sess.role, "menu": groups, "nav_preferences": nav_pref, "pinned_projects": pinned_projects, "agents_brief": agents_brief,
             "summary": {"pending_approvals": pending, "listening_waiting": listen_waiting, "inbox_unread": inbox_unread}}
@@ -910,7 +916,7 @@ def agent_dict(a: AgentProfile) -> dict:
     return {"id": a.id, "agent_key": a.agent_key, "name": a.name, "department": a.department, "description": a.description,
             "system_prompt": a.system_prompt, "autonomy_max": a.autonomy_max, "autonomy_current": a.autonomy_current,
             "scope": a.scope, "enabled": a.enabled, "allowed_tools": a.allowed_tools,
-            "agenticos_agent_id": a.agenticos_agent_id or ""}
+            "agenticos_agent_id": a.agenticos_agent_id or "", **agent_meta(a.agent_key, a.name)}
 
 
 @router.get("/agents")

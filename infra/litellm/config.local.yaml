@@ -4,35 +4,35 @@ model_list:
       model: openai/qwen2.5:3b
       api_base: http://ollama:11434/v1
       api_key: ollama
-      num_ctx: 3072
+      num_ctx: 4096
       num_thread: 4
   - model_name: runin-cloud
     litellm_params:
       model: openai/qwen2.5:3b
       api_base: http://ollama:11434/v1
       api_key: ollama
-      num_ctx: 3072
+      num_ctx: 4096
       num_thread: 4
   - model_name: runin-fast
     litellm_params:
       model: openai/qwen2.5:3b
       api_base: http://ollama:11434/v1
       api_key: ollama
-      num_ctx: 3072
+      num_ctx: 4096
       num_thread: 4
   - model_name: runin-balanced
     litellm_params:
       model: openai/qwen2.5:3b
       api_base: http://ollama:11434/v1
       api_key: ollama
-      num_ctx: 3072
+      num_ctx: 4096
       num_thread: 4
   - model_name: runin-deep
     litellm_params:
       model: openai/qwen2.5:3b
       api_base: http://ollama:11434/v1
       api_key: ollama
-      num_ctx: 3072
+      num_ctx: 4096
       num_thread: 4
 
 litellm_settings:

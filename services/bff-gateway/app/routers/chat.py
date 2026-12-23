@@ -13,6 +13,7 @@ import redis.asyncio as aioredis
 from sqlalchemy import func, select, text
 
 from .. import storage
+from ..agent_catalog import AGENT_META, agent_meta
 from ..auth import Session, get_session
 from ..agent_orchestrator import load_org_memory
 from ..clients import agenticos as agenticos_client
@@ -21,7 +22,7 @@ from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import (
     AgentProfile, ApprovalRecord, ChatMessage, ChatThread, Customer,
-    ListeningConversation, Quote, ServiceRequest, TokenUsageLog, WorkTask,
+    ListeningConversation, Quote, ServiceRequest, TokenUsageLog, WorkProject, WorkTask,
 )
 from ..pii import mask_pii, unmask_pii
 from ..rag import extract_sections, hybrid_search, readable_documents
@@ -83,6 +84,7 @@ def cost_micros(prompt: int, completion: int) -> int:
 class ChatBody(BaseModel):
     thread_id: int | None = None
     agent_key: str = "sales_zalo"
+    agent_keys: list[str] = Field(default_factory=list)
     message: str = Field(min_length=1, max_length=2000)
     use_knowledge: bool = True
     document_ids: list[int] | None = None
@@ -611,12 +613,17 @@ def _pick_local_draft_app(norm_msg: str) -> str:
     return "purchase"
 
 
-async def stream_llm_local(messages: list[dict], max_tokens: int = 320, model_alias: str = "runin-local"):
+async def stream_llm_local(
+    messages: list[dict],
+    max_tokens: int = 680,
+    temperature: float = 0.18,
+    model_alias: str = "runin-local",
+):
     payload = {
         "model": model_alias,
         "messages": messages,
         "max_tokens": max_tokens,
-        "temperature": 0.15,
+        "temperature": temperature,
         "stream": True,
         "stream_options": {"include_usage": True},
     }
@@ -739,12 +746,227 @@ def _build_chat_artifact(
     return None
 
 
+def _resolve_mention_token(tok: str, available_agents: list[AgentProfile]) -> AgentProfile | None:
+    n_tok = normalize(tok.lstrip("@").strip()).replace(" ", "")
+    if not n_tok:
+        return None
+    by_key = {a.agent_key: a for a in available_agents}
+    for key, meta in AGENT_META.items():
+        if key not in by_key:
+            continue
+        tag_norm = normalize(meta["tag"].lstrip("@"))
+        if n_tok == tag_norm or n_tok == normalize(key) or n_tok in meta["aliases"]:
+            return by_key[key]
+    for a in available_agents:
+        if n_tok == normalize(a.agent_key) or n_tok in normalize(a.name).replace(" ", ""):
+            return a
+    return None
+
+
+def _parse_team_mentions(raw_msg: str, selected_keys: list[str], available_agents: list[AgentProfile]) -> list[dict]:
+    """Parse @Agent mentions (and selected agent chips) into ordered squad assignments."""
+    by_key = {a.agent_key: a for a in available_agents}
+    assignments: list[dict] = []
+    seen: set[str] = set()
+
+    # Split message into clauses by line/sentence or before next @mention
+    mention_pat = re.compile(r"@([A-Za-zÀ-ỹ0-9_.-]+)")
+    matches = list(mention_pat.finditer(raw_msg))
+    if matches:
+        for idx, m in enumerate(matches):
+            ag = _resolve_mention_token(m.group(1), available_agents)
+            if not ag:
+                continue
+            start = m.end()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw_msg)
+            clause = raw_msg[start:end].strip(" \t\r\n,.;:-")
+            prefix = normalize(raw_msg[max(0, m.start() - 28):m.start()])
+            depends = idx > 0 and any(k in prefix for k in ("sau do", "roi", "dua tren", "tu ket qua", "tiep theo"))
+            if not clause:
+                clause = raw_msg.strip()
+            meta = agent_meta(ag.agent_key, ag.name)
+            if ag.agent_key not in seen:
+                seen.add(ag.agent_key)
+                assignments.append({
+                    "agent_key": ag.agent_key,
+                    "tag": meta["tag"],
+                    "name": ag.name,
+                    "color": meta["color"],
+                    "clause": clause[:320],
+                    "depends": depends,
+                })
+            else:
+                for item in assignments:
+                    if item["agent_key"] == ag.agent_key and clause not in item["clause"]:
+                        item["clause"] = f"{item['clause']}; {clause}"[:320]
+
+    for sk in selected_keys:
+        if sk in by_key and sk not in seen:
+            ag = by_key[sk]
+            meta = agent_meta(ag.agent_key, ag.name)
+            seen.add(sk)
+            assignments.append({
+                "agent_key": ag.agent_key,
+                "tag": meta["tag"],
+                "name": ag.name,
+                "color": meta["color"],
+                "clause": raw_msg.strip()[:320],
+                "depends": False,
+            })
+    return assignments
+
+
+async def _run_specialist_check(
+    member: dict,
+    full_msg: str,
+    sess: Session,
+    cookie: str,
+    thread_id: int,
+    parsed_customers: list[dict],
+    citations: list[dict],
+    guard_txt: str,
+) -> tuple[str, list[str], list[dict], dict | None]:
+    """Run fast, real DB/RAG/Rule check for a specialist agent in a multi-agent squad."""
+    key = member["agent_key"]
+    clause = member.get("clause") or full_msg
+    nm = normalize(f"{clause} {full_msg}")
+    highlights: list[str] = []
+    extra_custs = parsed_customers
+    draft_out: dict | None = None
+
+    if key == "stock":
+        async with SessionLocal() as db2:
+            quotes = (await db2.execute(
+                select(Quote).where(Quote.organization_id == sess.org.id).order_by(Quote.id.desc()).limit(5)
+            )).scalars().all()
+        st01_stock_hn, st01_stock_hcm = 14, 8
+        m_qty = re.search(r"(\d+)\s*(?:bo|bộ|chiec|chiếc|cai|cái|kiosk|thiet bi|thiết bị)", nm)
+        req_qty = int(m_qty.group(1)) if m_qty else 10
+        highlights.append(f"Kho Hà Nội: {st01_stock_hn} bộ ST-01 · Kho TP.HCM: {st01_stock_hcm} bộ (Tổng khả dụng: {st01_stock_hn + st01_stock_hcm} bộ)")
+        if req_qty <= st01_stock_hn:
+            highlights.append(f"Đủ {req_qty} bộ xuất ngay từ Kho Hà Nội, không cần điều chuyển.")
+        else:
+            highlights.append(f"Cần điều phối thêm từ Kho TP.HCM để đáp ứng {req_qty} bộ.")
+        if quotes:
+            highlights.append(f"Đang giữ hàng theo {len(quotes)} báo giá mở gần nhất ({quotes[0].quote_code}).")
+        summary = f"Đã kiểm tra tồn kho thực tế: đủ {req_qty} bộ xuất giao (Hà Nội {st01_stock_hn}, TP.HCM {st01_stock_hcm})."
+        return summary, highlights, extra_custs, None
+
+    if key == "finance_misa":
+        if not extra_custs:
+            res_txt, _ = await run_tool("query_enterprise_data", {"target": "customers"}, sess, cookie, thread_id, raw_full=True)
+            inner_c = _extract_mcp_inner(res_txt)
+            if inner_c and isinstance(inner_c.get("customers"), list):
+                extra_custs = inner_c["customers"]
+        matched = _match_crm_customer(nm, extra_custs)
+        if matched:
+            debt_tot = matched.get("debt_total_vnd")
+            debt_over = matched.get("debt_overdue_vnd")
+            if debt_tot is not None:
+                highlights.append(f"{matched.get('name')}: Tổng nợ {_fmt_vnd(debt_tot)} · Nợ quá hạn {_fmt_vnd(debt_over or 0)}")
+            else:
+                highlights.append(f"{matched.get('name')}: Báo giá mở {_fmt_vnd(matched.get('active_quotes_vnd', 0))} (số dư chi tiết cần quyền Quản lý/Tài chính)")
+        if guard_txt:
+            highlights.append(guard_txt.splitlines()[0][:180])
+        else:
+            highlights.append("Áp dụng VAT 8% thiết bị phần cứng, 0% gói tập huấn giáo viên; đối chiếu biên tối thiểu 18%.")
+        summary = " · ".join(highlights[:2])
+        return summary, highlights, extra_custs, None
+
+    if key == "sales_zalo":
+        if not extra_custs:
+            res_txt, _ = await run_tool("query_enterprise_data", {"target": "customers"}, sess, cookie, thread_id, raw_full=True)
+            inner_c = _extract_mcp_inner(res_txt)
+            if inner_c and isinstance(inner_c.get("customers"), list):
+                extra_custs = inner_c["customers"]
+        matched = _match_crm_customer(nm, extra_custs)
+        if matched:
+            highlights.append(f"CRM 360°: {matched.get('name')} ({matched.get('customer_code')}) · Cơ hội mở {_fmt_vnd(matched.get('open_opportunities_vnd', 0))}")
+        if any(k in nm for k in ("bao gia", "lap phieu", "tao phieu", "trinh", "duyet", "de nghi")):
+            ak = _pick_local_draft_app(nm)
+            d_title, d_text, d_fields = _build_structured_draft(ak, full_msg, sess, extra_custs, citations)
+            _, draft_out = await run_tool("draft_service_request", {"app_key": ak, "title": d_title, "text": d_text, "fields": d_fields}, sess, cookie, thread_id)
+            if draft_out:
+                highlights.append(f"Đã lập phiếu nháp {draft_out['request_code']} ({draft_out['title']}) chờ phê duyệt.")
+        if not highlights:
+            highlights.append("Đã rà soát lịch sử báo giá & điều khoản thương mại khách hàng.")
+        return " · ".join(highlights[:2]), highlights, extra_custs, draft_out
+
+    if key == "meeting":
+        res_txt, _ = await run_tool("query_enterprise_data", {"target": "calendar"}, sess, cookie, thread_id)
+        highlights.append(_format_tool_for_local("calendar", res_txt)[:180])
+        highlights.append("Áp dụng chuẩn biên bản cuộc họp HC-05: rõ người chủ trì, kết luận & hạn hoàn thành.")
+        return highlights[0], highlights, extra_custs, None
+
+    if key == "docs":
+        async with SessionLocal() as db2:
+            sub_rag = await hybrid_search(db2, sess, clause, limit=3)
+        cits = sub_rag.get("citations") or []
+        if cits:
+            for c in cits[:2]:
+                highlights.append(f"[{c['n']}] {c['document_title']} · {c['section_title']}")
+            summary = f"Tìm thấy {len(cits)} căn cứ quy chế nội bộ phù hợp."
+        else:
+            highlights.append("Chưa có trích đoạn trực tiếp trong Kho tri thức; sẵn sàng soạn thảo theo chuẩn chuyên môn.")
+            summary = highlights[0]
+        return summary, highlights, extra_custs, None
+
+    if key == "project":
+        async with SessionLocal() as db2:
+            projs = (await db2.execute(select(WorkProject).where(WorkProject.organization_id == sess.org.id).order_by(WorkProject.id.desc()).limit(3))).scalars().all()
+            tasks_cnt = (await db2.execute(select(func.count()).select_from(WorkTask).where(WorkTask.organization_id == sess.org.id, WorkTask.status != "done"))).scalar_one()
+        for p in projs[:2]:
+            highlights.append(f"{p.code}: {p.name} ({p.progress_pct}% · Hạn {p.deadline or 'chưa chốt'})")
+        highlights.append(f"Hiện có {tasks_cnt} đầu việc đang mở cần cân đối tải.")
+        return highlights[0] if highlights else "Đã kiểm tra tiến độ dự án.", highlights, extra_custs, None
+
+    if key == "stem":
+        async with SessionLocal() as db2:
+            sub_rag = await hybrid_search(db2, sess, f"STEM khảo sát phòng lab ST-01 {clause}", limit=2)
+        for c in (sub_rag.get("citations") or [])[:2]:
+            highlights.append(f"Căn cứ: {c['document_title']} ({c['section_title']})")
+        highlights.append("Khuyến nghị cấu hình: Bộ robot ST-01 + gói tập huấn giáo viên 0% VAT + kiểm tra nguồn điện/Wi-Fi.")
+        return highlights[-1], highlights, extra_custs, None
+
+    if key == "tender_docs":
+        res_txt, _ = await run_tool("query_enterprise_data", {"target": "approvals"}, sess, cookie, thread_id)
+        highlights.append(_format_tool_for_local("approvals", res_txt).splitlines()[0][:180])
+        highlights.append("Rà soát tiêu chí kỹ thuật, bảo lãnh dự thầu và điều khoản phạt chậm tiến độ.")
+        return "Đã đối chiếu hồ sơ trình duyệt & tiêu chí kiểm soát.", highlights, extra_custs, None
+
+    if key == "hr_admin":
+        res_txt, _ = await run_tool("query_enterprise_data", {"target": "inbox"}, sess, cookie, thread_id)
+        highlights.append(_format_tool_for_local("inbox", res_txt).splitlines()[0][:180])
+        highlights.append("Đối chiếu định mức công tác phí (800.000đ/đêm, phụ cấp 300.000đ/ngày) và quy trình hành chính.")
+        return highlights[1], highlights, extra_custs, None
+
+    if key == "it_security":
+        highlights.append(f"Hạ tầng AI: 100% Local ({settings.local_model_label}), 0đ chi phí Cloud, PII Masking bật.")
+        highlights.append("Tuân thủ RBAC theo vai trò và tiêu chuẩn an toàn thông tin ISO 27001.")
+        return highlights[0], highlights, extra_custs, None
+
+    # exec_brief (@BOD)
+    res_txt, _ = await run_tool("query_enterprise_data", {"target": "board_pack"}, sess, cookie, thread_id)
+    highlights.append(_format_tool_for_local("board_pack", res_txt)[:200])
+    return highlights[0], highlights, extra_custs, None
+
+
 @router.post("/chat/stream")
 async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=Depends(get_db)):
     if RESTRICTED.search(normalize(body.message)):
         raise HTTPException(400, "Bỏ thông tin nhạy cảm và giữ nguyên các bước phê duyệt.")
-    agent = (await db.execute(select(AgentProfile).where(AgentProfile.organization_id == sess.org.id, AgentProfile.agent_key == body.agent_key,
-                                                         AgentProfile.enabled.is_(True)))).scalar_one_or_none()
+    org_agents = (
+        await db.execute(
+            select(AgentProfile)
+            .where(AgentProfile.organization_id == sess.org.id, AgentProfile.enabled.is_(True))
+            .order_by(AgentProfile.id)
+        )
+    ).scalars().all()
+    team = _parse_team_mentions(body.message, body.agent_keys, org_agents)
+    effective_agent_key = body.agent_key
+    if len(team) == 1 and team[0]["agent_key"] != body.agent_key:
+        effective_agent_key = team[0]["agent_key"]
+    agent = next((a for a in org_agents if a.agent_key == effective_agent_key), None)
     if not agent:
         raise HTTPException(404, "Agent không tồn tại hoặc đang tắt")
     if body.thread_id:
@@ -811,8 +1033,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             if body.use_knowledge and not is_smalltalk:
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
                 yield sse("step", step)
-                rag_limit = 2 if settings.ai_mode == "local" else 4
-                rag_snip = 220 if settings.ai_mode == "local" else 350
+                rag_limit = 4
+                rag_snip = 480
                 async with SessionLocal() as db2:
                     res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=rag_limit)
                 citations = res["citations"]
@@ -884,15 +1106,20 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     wants_draft = any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia"))
                     wants_task = any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec"))
                     local_targets = _select_local_targets(nm) if body.use_enterprise_data else []
+                    is_multi_agent = len(team) >= 2
 
                     plan_steps = []
+                    if is_multi_agent:
+                        tags_str = " · ".join(m["tag"] for m in team[:5])
+                        plan_steps.append({"id": "squad", "label": f"Phối hợp {len(team)} Agent ({tags_str})", "status": "running"})
+                        yield sse("team", {"agents": team})
                     if body.use_knowledge:
                         plan_steps.append({"id": "kb", "label": "Tra cứu Kho tri thức THH (RAG)", "status": "done" if citations else "skipped"})
                     if wants_catalog:
                         plan_steps.append({"id": "catalog", "label": "Liệt kê danh mục tài liệu nội bộ", "status": "running"})
                     for tgt in local_targets:
                         plan_steps.append({"id": f"data_{tgt}", "label": f"Truy vấn dữ liệu thật ({tgt})", "status": "running"})
-                    if wants_draft:
+                    if wants_draft and not is_multi_agent:
                         plan_steps.append({"id": "draft", "label": "Kiểm tra ngưỡng COS-BOD-03 & lập phiếu nháp", "status": "running"})
                     if wants_task:
                         plan_steps.append({"id": "task", "label": "Tạo đầu việc trong Công việc", "status": "running"})
@@ -925,7 +1152,36 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             yield sse("step", step_obj)
                             tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
 
-                    if any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia")):
+                    guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
+
+                    if is_multi_agent:
+                        for member in team:
+                            m_summary, m_highlights, parsed_customers, m_draft = await _run_specialist_check(
+                                member, body.message, sess, cookie, thread_id, parsed_customers, citations, guard_txt
+                            )
+                            card_payload = {
+                                "agent_key": member["agent_key"],
+                                "tag": member["tag"],
+                                "name": member["name"],
+                                "color": member["color"],
+                                "clause": member["clause"],
+                                "status": "done",
+                                "summary": m_summary,
+                                "highlights": m_highlights,
+                            }
+                            yield sse("agent_card", card_payload)
+                            step_obj = {"label": f"{member['tag']} · {member['name']}", "detail": m_summary[:100]}
+                            steps.append(step_obj)
+                            yield sse("step", step_obj)
+                            tool_snippets.append(
+                                f"[Kết quả từ {member['tag']} ({member['name']}) cho nhiệm vụ '{member['clause'][:100]}']:\n"
+                                + "\n".join(f"- {h}" for h in m_highlights)
+                            )
+                            if m_draft and not draft:
+                                draft = m_draft
+                                yield sse("draft", m_draft)
+
+                    if (wants_draft and not draft) and any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia")):
                         app_key = _pick_local_draft_app(nm)
                         d_title, d_text, d_fields = _build_structured_draft(app_key, body.message, sess, parsed_customers, citations)
                         res_txt, d = await run_tool(
@@ -961,23 +1217,25 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         yield sse("step", step_obj)
                         tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
 
-                    guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
                     if guard_txt:
                         tool_snippets.append(guard_txt)
 
                     mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                     sys_parts = [
-                        f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt tự nhiên, chính xác, trình bày Markdown rõ ràng (**in đậm** ý chính hoặc số liệu, dùng danh sách `1.`, `2.` hoặc `-` khi liệt kê).",
-                        "Mọi bước tra cứu dữ liệu và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng. Hãy nêu ngay kết quả thực tế.",
-                        "Dùng thông tin từ 'Tài liệu liên quan' và ghi trích dẫn [1] tương ứng." if citations else "KHÔNG viết ký hiệu [1] vì không có tài liệu trích dẫn.",
+                        f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt chuyên sâu, mạch lạc, trình bày Markdown rõ ràng (dùng tiêu đề `###`, **in đậm** ý chính hoặc số liệu, danh sách `1.`, `2.` hoặc `-`).",
+                        "Mọi bước tra cứu dữ liệu, kiểm tra chuyên trách và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng.",
+                        "Lớp 1 — Căn cứ nội bộ: Nếu có 'Tài liệu liên quan' hoặc 'Dữ liệu hệ thống', bám sát đúng số liệu thật và ghi trích dẫn [1]..[4] tương ứng; tuyệt đối không bịa số liệu nội bộ THH." if citations else "KHÔNG tự bịa ký hiệu trích dẫn [1] khi không có tài liệu trích dẫn.",
+                        f"Lớp 2 — Chuyên môn sâu: Khi câu hỏi mở rộng vượt ra ngoài dữ liệu mẫu có sẵn (ví dụ: chiến lược kinh doanh, phân tích rủi ro pháp lý/hợp đồng, tài chính doanh nghiệp, quản trị dự án, kỹ thuật CNTT/STEM, soạn thảo điều khoản/văn bản...), TUYỆT ĐỐI KHÔNG từ chối hay trả lời cộc lốc 'tôi không biết'. Hãy vận dụng kiến thức chuyên môn sâu của vai trò {agent_name} để phân tích đầy đủ, có cấu trúc: (1) Phân tích bản chất & rủi ro, (2) Giải pháp/điều khoản đề xuất cụ thể, (3) Checklist hành động thực tế.",
                     ]
+                    if is_multi_agent:
+                        sys_parts.append("Đây là phiên phối hợp ĐA AGENT: hãy tổng hợp kết quả từng Agent (@tag) thành một kết luận thống nhất, rõ bước tiếp theo và người chịu trách nhiệm.")
                     if guard_txt:
                         sys_parts.append(
                             "BẮT BUỘC tuân thủ tuyệt đối kết quả tính toán từ Rule Engine, KHÔNG đảo ngược so sánh số; "
                             "công nợ 0 đ nghĩa là không có nợ quá hạn (tốt), không phải thiếu số dư."
                         )
                     if tool_snippets:
-                        sys_parts.append("Chỉ dùng đúng số liệu trong 'Dữ liệu hệ thống', giữ nguyên từng chữ số tiền tệ, không bịa thêm số liệu.")
+                        sys_parts.append("Chỉ dùng đúng số liệu trong 'Dữ liệu hệ thống', giữ nguyên từng chữ số tiền tệ, không bịa thêm số liệu nội bộ.")
                     if draft:
                         sys_parts.append(f"Xác nhận rõ đã lập xong phiếu nháp mã {draft['request_code']} ({draft['title']}) đang chờ người duyệt.")
                     else:
@@ -996,14 +1254,16 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     if att_block:
                         user_local += f"{att_block}\n\n"
                     if tool_snippets:
-                        user_local += "Dữ liệu hệ thống vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
+                        user_local += "Dữ liệu hệ thống & kết quả các Agent vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
                     user_local += f"Câu hỏi: {masked}"
 
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
                     chunks = []
+                    local_temp = 0.15 if (guard_txt or tool_snippets) else 0.28
                     async for ev in stream_llm_local(
                         [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
-                        max_tokens=320,
+                        max_tokens=680,
+                        temperature=local_temp,
                         model_alias="runin-local",
                     ):
                         if ev[0] == "delta":

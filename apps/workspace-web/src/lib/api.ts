@@ -34,7 +34,7 @@ export interface Me {
 export interface MenuItem { key: string; label: string; href: string; icon: string; badge: number | null }
 export interface NavPreferences { pins: string[]; hidden: string[]; closed_groups: string[]; pinned_agents: string[] }
 export interface PinnedProject { id: number; code: string; name: string }
-export interface AgentBrief { agent_key: string; name: string; department: string }
+export interface AgentBrief { agent_key: string; name: string; department: string; tag?: string; color?: string; hint?: string }
 export interface MenuGroup { title: string; icon?: string; badge?: number | null; items: MenuItem[]; subgroups?: { title: string; items: MenuItem[] }[] }
 export interface Bootstrap {
   organization: { id: number; name: string; org_type: string; domain: string };
@@ -103,7 +103,7 @@ export interface ListeningStats {
 export interface Agent {
   id: number; agent_key: string; name: string; department: string; description: string; system_prompt: string;
   autonomy_max: string; autonomy_current: string; scope: string; enabled: boolean; allowed_tools: string[];
-  agenticos_agent_id?: string;
+  agenticos_agent_id?: string; tag?: string; color?: string; hint?: string;
 }
 export interface Today {
   my_tasks: RequestItem[]; waiting: RequestItem[]; needs_action: { approval_id: number; request_code: string; title: string }[];
@@ -196,9 +196,27 @@ export interface ChatArtifact {
   citations?: CitationHit[];
   catalog?: { id: number; title: string; issuer: string; version: string }[];
 }
+export interface ChatTeamMember {
+  agent_key: string;
+  tag: string;
+  name: string;
+  color: string;
+  clause: string;
+  depends?: boolean;
+}
+export interface ChatAgentCard {
+  agent_key: string;
+  tag: string;
+  name: string;
+  color: string;
+  clause: string;
+  status: "running" | "done";
+  summary: string;
+  highlights?: string[];
+}
 export interface ChatMsg {
   id: number | string; role: "user" | "assistant"; content: string; steps?: ChatStep[]; citations?: CitationHit[]; draft?: ChatDraft | null;
-  plan?: ChatPlanStep[]; artifact?: ChatArtifact | null;
+  plan?: ChatPlanStep[]; artifact?: ChatArtifact | null; team?: ChatTeamMember[]; agent_cards?: ChatAgentCard[];
   model_used?: string; tokens?: number; route_type?: string; agenticos_run_id?: string; streaming?: boolean;
 }
 export interface UsageRow { name: string; calls: number; tokens: number; cost_usd: number }

@@ -3,9 +3,16 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Bot, CheckCircle2, FileDown, Loader2, MessageSquarePlus, PanelRight, Paperclip, Pencil, Send, Sparkles, X } from "lucide-react";
+import {
+  CheckCircle2, FileDown, Loader2, MessageSquarePlus, PanelRight,
+  Pencil, Sparkles, Target, Users,
+} from "lucide-react";
 import * as D from "@radix-ui/react-dialog";
-import { api, type Agent, type ChatArtifact, type ChatAttachmentItem, type ChatMsg, type ChatPlanStep, type ChatStep, type ChatThread, type CitationHit, type ChatDraft } from "@/lib/api";
+import {
+  api, type Agent, type ChatAgentCard, type ChatArtifact, type ChatAttachmentItem,
+  type ChatDraft, type ChatMsg, type ChatPlanStep, type ChatStep, type ChatTeamMember,
+  type ChatThread, type CitationHit,
+} from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
@@ -14,14 +21,50 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { MarkdownContent } from "@/components/ui/markdown-content";
 import { WorkspaceCanvas } from "@/components/chat/workspace-canvas";
+import { AgentComposer } from "@/components/chat/agent-composer";
+import { AgentFaceAvatar, AgentTagPill, getAgentColorStyle } from "@/components/chat/agent-badge";
+import { GoalPlannerDialog } from "@/components/chat/goal-planner-dialog";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { cn, fmtDate } from "@/lib/utils";
 
-const STARTERS = [
-  "Mô phỏng báo giá Kiosk Bạch Mai 680 triệu, chiết khấu 12%, biên lợi nhuận 14% theo COS-BOD-03",
-  "Khách hàng nào đang có công nợ quá hạn cần thu hồi?",
-  "Tôi có thể tra cứu những tài liệu nào trong Kho tri thức?",
-  "Tạo đề nghị điều xe khảo sát trường An Linh sáng mai 8h, 4 người",
+const QUICK_CHIPS = [
+  {
+    label: "Tóm tắt hôm nay",
+    prompt: "Tóm tắt công việc ưu tiên, hồ sơ chờ duyệt và lịch họp quan trọng hôm nay",
+    agents: ["hr_admin"],
+  },
+  {
+    label: "Mô phỏng báo giá COS-BOD-03",
+    prompt: "Mô phỏng báo giá Kiosk Bạch Mai 680 triệu, chiết khấu 12%, biên lợi nhuận 14% theo COS-BOD-03",
+    agents: ["sales_zalo", "finance_misa"],
+  },
+  {
+    label: "Kiểm tra công nợ quá hạn",
+    prompt: "Khách hàng nào đang có công nợ quá hạn cần thu hồi?",
+    agents: ["finance_misa"],
+  },
+  {
+    label: "Phân tích rủi ro hợp đồng y tế",
+    prompt: "Phân tích các rủi ro pháp lý và tài chính khi ký hợp đồng cung cấp thiết bị y tế cho bệnh viện công, và đề xuất 4 điều khoản bảo vệ doanh nghiệp.",
+    agents: ["tender_docs", "finance_misa"],
+  },
+];
+
+const MULTI_AGENT_SAMPLES = [
+  {
+    title: "Giao chung một yêu cầu",
+    badge: "3 Agent cùng xử lý",
+    desc: "Nhiều Agent cùng xem một yêu cầu và đối chiếu chéo tồn kho, công nợ, báo giá.",
+    agentKeys: ["stock", "finance_misa", "sales_zalo"],
+    prompt: "Rà soát báo giá 10 bộ robot STEM ST-01 cho THCS Sao Khuê, kiểm tra tồn kho và công nợ quá hạn trước khi trình duyệt",
+  },
+  {
+    title: "Chia việc cho từng Agent",
+    badge: "@Kho · @TaiChinh · @Sales",
+    desc: "Gán rõ từng phần việc bằng @tag trong cùng một tin nhắn để tổng hợp đầu ra.",
+    agentKeys: ["stock", "finance_misa", "sales_zalo"],
+    prompt: "@Kho kiểm tra tồn kho 10 bộ robot STEM ST-01.\n@TaiChinh kiểm tra công nợ quá hạn THCS Sao Khuê & tính VAT.\n@Sales lập báo giá nháp trình Trưởng phòng duyệt.",
+  },
 ];
 
 export default function ChatPage() {
@@ -33,11 +76,15 @@ export default function ChatPage() {
 }
 
 function ChatInner() {
-  const { refresh: refreshSession } = useSession();
+  const { me, refresh: refreshSession } = useSession();
   const params = useSearchParams();
   const agents = useFetch<{ agents: Agent[] }>("/agents");
   const threads = useFetch<{ threads: ChatThread[] }>("/chat/threads");
-  const [agentKey, setAgentKey] = useState(params.get("agent") || "sales_zalo");
+  const initialAgent = params.get("agent") || "sales_zalo";
+  const [agentKey, setAgentKey] = useState(initialAgent);
+  const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>(
+    params.get("agent") ? [params.get("agent")!] : []
+  );
   const [threadId, setThreadId] = useState<number | null>(null);
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState(params.get("prompt") || "");
@@ -49,13 +96,13 @@ function ChatInner() {
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [list, setList] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(false);
   const [activeArtifact, setActiveArtifact] = useState<ChatArtifact | null>(null);
   const [canvasOpen, setCanvasOpen] = useState(false);
   const [isLg, setIsLg] = useState(true);
   const [err, setErr] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs]);
   useEffect(() => {
@@ -65,12 +112,16 @@ function ChatInner() {
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
-  }, [input]);
+
+  const toggleAgentKey = useCallback((key: string) => {
+    setSelectedAgentKeys((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      if (next.length > 0 && !next.includes(agentKey)) {
+        setAgentKey(next[0]);
+      }
+      return next;
+    });
+  }, [agentKey]);
 
   const open = useCallback(async (id: number) => {
     const r = await api<{ thread: { id: number; agent_key: string }; messages: (ChatMsg & { steps: ChatStep[]; citations: CitationHit[]; draft: ChatDraft | null })[] }>(`/chat/threads/${id}/messages`);
@@ -80,7 +131,16 @@ function ChatInner() {
     setList(false);
   }, [agentKey]);
 
-  const fresh = () => { setThreadId(null); setMsgs([]); setErr(""); setList(false); setAttachments([]); setActiveArtifact(null); setCanvasOpen(false); };
+  const fresh = () => {
+    setThreadId(null);
+    setMsgs([]);
+    setErr("");
+    setList(false);
+    setAttachments([]);
+    setActiveArtifact(null);
+    setCanvasOpen(false);
+    setSelectedAgentKeys([]);
+  };
 
   async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -107,10 +167,12 @@ function ChatInner() {
     }
   }
 
-  async function send(text: string) {
+  async function send(text: string, overrideAgentKeys?: string[]) {
     const q = text.trim();
     if (!q || busy) return;
     const usedAttachments = [...attachments];
+    const usedKeys = overrideAgentKeys ?? selectedAgentKeys;
+    const primaryKey = usedKeys[0] || agentKey;
     setInput("");
     setAttachments([]);
     setErr("");
@@ -119,7 +181,11 @@ function ChatInner() {
     const displayMsg = usedAttachments.length
       ? `${q}\n\n📎 Đính kèm: ${usedAttachments.map((a) => a.filename).join(", ")}`
       : q;
-    setMsgs((m) => [...m, { id: `u-${Date.now()}`, role: "user", content: displayMsg }, { id: aid, role: "assistant", content: "", steps: [], citations: [], streaming: true }]);
+    setMsgs((m) => [
+      ...m,
+      { id: `u-${Date.now()}`, role: "user", content: displayMsg },
+      { id: aid, role: "assistant", content: "", steps: [], citations: [], agent_cards: [], streaming: true },
+    ]);
     try {
       const r = await fetch("/api/v1/chat/stream", {
         method: "POST",
@@ -127,7 +193,8 @@ function ChatInner() {
         credentials: "include",
         body: JSON.stringify({
           thread_id: threadId,
-          agent_key: agentKey,
+          agent_key: primaryKey,
+          agent_keys: usedKeys,
           message: q,
           use_knowledge: useKb,
           use_enterprise_data: useData,
@@ -151,7 +218,12 @@ function ChatInner() {
           else if (line.startsWith("data:")) {
             const data = JSON.parse(line.slice(5).trim());
             if (ev === "start" && data.thread_id) setThreadId(data.thread_id);
-            else if (ev === "plan") {
+            else if (ev === "team") {
+              patch((x) => ({ ...x, team: data.agents as ChatTeamMember[] }));
+            } else if (ev === "agent_card") {
+              const card = data as ChatAgentCard;
+              patch((x) => ({ ...x, agent_cards: [...(x.agent_cards ?? []), card] }));
+            } else if (ev === "plan") {
               patch((x) => ({ ...x, plan: data.steps as ChatPlanStep[] }));
             } else if (ev === "artifact") {
               const art = data as ChatArtifact;
@@ -169,8 +241,7 @@ function ChatInner() {
             else if (ev === "draft") {
               patch((x) => ({ ...x, draft: data }));
               void refreshSession();
-            }
-            else if (ev === "delta") patch((x) => ({ ...x, content: x.content + data.text }));
+            } else if (ev === "delta") patch((x) => ({ ...x, content: x.content + data.text }));
             else if (ev === "done") patch((x) => ({
               ...x, streaming: false, model_used: data.model_used,
               tokens: (data.prompt_tokens ?? 0) + (data.completion_tokens ?? 0),
@@ -194,7 +265,10 @@ function ChatInner() {
     setMsgs((ms) => ms.map((x) => (x.id === msgId ? { ...x, draft: nextDraft } : x)));
   }
 
-  const agentName = agents.data?.agents.find((a) => a.agent_key === agentKey)?.name ?? "Trợ lý doanh nghiệp";
+  const allAgents = agents.data?.agents ?? [];
+  const fullName = me?.user.full_name?.trim() || "";
+  const firstName = fullName ? fullName.split(/\s+/).slice(-2).join(" ") : "Bạn";
+
   const threadList = (
     <div className="flex h-full flex-col">
       <div className="border-b border-line p-3"><Button variant="outline" className="w-full" onClick={fresh}><MessageSquarePlus size={15} /> Trò chuyện mới</Button></div>
@@ -217,11 +291,20 @@ function ChatInner() {
       <aside className="hidden w-64 shrink-0 border-r border-line bg-white md:block">{threadList}</aside>
       <D.Root open={list} onOpenChange={setList}><SheetContent title="Lịch sử trò chuyện" side="left">{threadList}</SheetContent></D.Root>
 
-      <section className="flex min-w-0 flex-1 flex-col min-h-0">
+      <input
+        ref={fileRef}
+        type="file"
+        multiple
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp"
+        className="hidden"
+        onChange={(e) => void onPickFiles(e)}
+      />
+
+      <section className="flex min-w-0 flex-1 flex-col min-h-0 bg-slate-50/40">
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2.5">
           <Button variant="outline" size="sm" className="md:hidden" onClick={() => setList(true)}>Lịch sử</Button>
           <select value={agentKey} onChange={(e) => setAgentKey(e.target.value)} aria-label="Chọn Agent" className="h-8 rounded-md border border-line bg-white px-2 text-sm font-medium">
-            {(agents.data?.agents ?? []).map((a) => <option key={a.agent_key} value={a.agent_key}>{a.name}</option>)}
+            {allAgents.map((a) => <option key={a.agent_key} value={a.agent_key}>{a.tag ? `${a.tag} · ` : ""}{a.name}</option>)}
           </select>
           <Badge tone="green">100% AI Local (0đ)</Badge>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useKb} onChange={(e) => setUseKb(e.target.checked)} /> Kho tri thức</label>
@@ -236,12 +319,91 @@ function ChatInner() {
 
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
           {msgs.length === 0 ? (
-            <div className="mx-auto max-w-xl pt-6 text-center">
-              <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-brand-50 text-brand"><Bot size={22} /></span>
-              <h1 className="mt-3 text-title font-semibold">{agentName}</h1>
-              <p className="mt-1 text-sm text-ink-muted">Hỏi một lần hoặc đính kèm file PDF/Word/Excel/Ảnh. Phiếu nháp có thể sửa và xuất PDF ngay.</p>
-              <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                {STARTERS.map((s) => <button key={s} onClick={() => void send(s)} className="rounded-lg border border-line px-3 py-2.5 text-left text-sm hover:border-brand/40 hover:bg-brand-50/50">{s}</button>)}
+            <div className="mx-auto max-w-3xl pt-4 pb-8">
+              <div className="text-center">
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                  {firstName} muốn giao việc gì?
+                </h1>
+                <p className="mt-1.5 text-sm text-ink-muted">
+                  Gõ <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800">@</span> để gọi một hay nhiều Agent chuyên trách phối hợp trên dữ liệu thật THH, hoặc hỏi chuyên sâu bất kỳ nghiệp vụ nào.
+                </p>
+              </div>
+
+              {err && <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
+
+              <div className="mt-5">
+                <AgentComposer
+                  agents={allAgents}
+                  selectedKeys={selectedAgentKeys}
+                  onToggleKey={toggleAgentKey}
+                  value={input}
+                  onChange={setInput}
+                  onSubmit={(t) => void send(t)}
+                  busy={busy}
+                  attachments={attachments}
+                  onRemoveAttachment={(id) => setAttachments((p) => p.filter((x) => x.attachment_id !== id))}
+                  onPickFiles={() => fileRef.current?.click()}
+                  uploading={uploading}
+                  popupPosition="bottom"
+                />
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {QUICK_CHIPS.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAgentKeys(c.agents);
+                      void send(c.prompt, c.agents);
+                    }}
+                    className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition-colors hover:border-brand/40 hover:bg-brand-50/60 hover:text-brand-900"
+                  >
+                    {c.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setGoalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand-100"
+                >
+                  <Target size={13} /> Giao mục tiêu nhiều bước
+                </button>
+              </div>
+
+              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                {MULTI_AGENT_SAMPLES.map((card, idx) => (
+                  <button
+                    key={card.title}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAgentKeys(card.agentKeys);
+                      setInput(card.prompt);
+                    }}
+                    className="group rounded-xl border border-line bg-white p-4 text-left shadow-2xs transition-all hover:border-brand/50 hover:shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                        <Users size={14} className="text-brand" /> {card.title}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{card.badge}</span>
+                    </div>
+                    <div className="mt-2 flex items-center gap-1">
+                      {card.agentKeys.map((k) => {
+                        const ag = allAgents.find((a) => a.agent_key === k);
+                        return idx === 0 ? (
+                          <AgentFaceAvatar key={k} color={ag?.color} size="sm" className="-ml-1 first:ml-0 ring-2 ring-white" />
+                        ) : (
+                          <AgentTagPill key={k} tag={ag?.tag || `@${k}`} color={ag?.color} />
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 text-xs text-slate-600 line-clamp-2">{card.desc}</p>
+                    <p className="mt-2 rounded-md bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 whitespace-pre-line line-clamp-3 group-hover:bg-brand-50/50">
+                      {card.prompt}
+                    </p>
+                  </button>
+                ))}
               </div>
             </div>
           ) : (
@@ -259,44 +421,27 @@ function ChatInner() {
           )}
         </div>
 
-        <div className="shrink-0 border-t border-line bg-white px-3 py-3 sm:px-6">
-          {err && <p role="alert" className="mx-auto mb-2 max-w-3xl rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
-          {attachments.length > 0 && (
-            <div className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-1.5">
-              {attachments.map((a) => (
-                <span key={a.attachment_id} className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs text-brand-900">
-                  <Paperclip size={11} />
-                  <span className="max-w-[180px] truncate">{a.filename}</span>
-                  <button type="button" onClick={() => setAttachments((p) => p.filter((x) => x.attachment_id !== a.attachment_id))} aria-label={`Bỏ ${a.filename}`}><X size={12} /></button>
-                </span>
-              ))}
+        {msgs.length > 0 && (
+          <div className="shrink-0 border-t border-line bg-white px-3 py-3 sm:px-6">
+            {err && <p role="alert" className="mx-auto mb-2 max-w-3xl rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
+            <div className="mx-auto max-w-3xl">
+              <AgentComposer
+                agents={allAgents}
+                selectedKeys={selectedAgentKeys}
+                onToggleKey={toggleAgentKey}
+                value={input}
+                onChange={setInput}
+                onSubmit={(t) => void send(t)}
+                busy={busy}
+                attachments={attachments}
+                onRemoveAttachment={(id) => setAttachments((p) => p.filter((x) => x.attachment_id !== id))}
+                onPickFiles={() => fileRef.current?.click()}
+                uploading={uploading}
+                popupPosition="top"
+              />
             </div>
-          )}
-          <form onSubmit={(e) => { e.preventDefault(); void send(input); }} className="mx-auto flex max-w-3xl items-end gap-2">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp"
-              className="hidden"
-              onChange={(e) => void onPickFiles(e)}
-            />
-            <Button type="button" variant="outline" className="h-[42px] shrink-0" onClick={() => fileRef.current?.click()} disabled={uploading || busy} aria-label="Đính kèm tệp" title="Đính kèm PDF, Word, Excel, Ảnh">
-              {uploading ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
-            </Button>
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
-              rows={1}
-              placeholder="Nhập câu hỏi hoặc yêu cầu lập phiếu… (Enter để gửi)"
-              aria-label="Câu hỏi"
-              className="max-h-[168px] min-h-[42px] w-full resize-none overflow-y-auto rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm leading-5 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20"
-            />
-            <Button type="submit" className="h-[42px] shrink-0" disabled={busy || !input.trim()} aria-label="Gửi">{busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}</Button>
-          </form>
-        </div>
+          </div>
+        )}
       </section>
 
       {canvasOpen && activeArtifact && (
@@ -322,6 +467,16 @@ function ChatInner() {
           )}
         </SheetContent>
       </D.Root>
+
+      <GoalPlannerDialog
+        open={goalOpen}
+        onOpenChange={setGoalOpen}
+        agents={allAgents}
+        onRunInChat={(prompt, keys) => {
+          setSelectedAgentKeys(keys);
+          void send(prompt, keys);
+        }}
+      />
     </div>
   );
 }
@@ -378,6 +533,46 @@ function Bubble({
       <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand"><Sparkles size={14} /></span>
       <div className="relative min-w-0 max-w-[92%] flex-1 overflow-hidden rounded-2xl rounded-tl-sm border border-line bg-white px-4 py-3">
         {m.streaming && <BorderBeam />}
+
+        {m.team && m.team.length > 0 && (
+          <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-700">Đội ngũ Agent phối hợp ({m.team.length}):</span>
+              {m.team.map((tm) => (
+                <AgentTagPill key={tm.agent_key} tag={tm.tag} color={tm.color} label={tm.name} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {m.agent_cards && m.agent_cards.length > 0 && (
+          <div className="mb-3 grid gap-2 sm:grid-cols-2">
+            {m.agent_cards.map((c, idx) => {
+              const st = getAgentColorStyle(c.color);
+              return (
+                <div key={`${c.agent_key}-${idx}`} className="rounded-lg border border-line bg-slate-50/60 p-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold", st.chip)}>
+                      <AgentFaceAvatar color={c.color} size="xs" />
+                      <span className="font-mono">{c.tag}</span>
+                      <span>· {c.name}</span>
+                    </span>
+                    <CheckCircle2 size={13} className="shrink-0 text-emerald-600" />
+                  </div>
+                  <p className="mt-1.5 font-medium text-slate-800">{c.summary}</p>
+                  {c.highlights && c.highlights.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+                      {c.highlights.slice(0, 3).map((h, hi) => (
+                        <li key={hi} className="truncate" title={h}>• {h}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {m.plan && m.plan.length > 0 && (
           <div className="mb-2.5 rounded-md border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-[11px]">
             <p className="font-semibold text-slate-700 mb-1">Kế hoạch thực thi của Agent:</p>
@@ -404,7 +599,7 @@ function Bubble({
             ))}
           </ul>
         )}
-        {m.streaming && !m.content && <p className="flex items-center gap-1.5 text-xs text-ink-muted"><Loader2 size={12} className="animate-spin" /> Đang xử lý…</p>}
+        {m.streaming && !m.content && <p className="flex items-center gap-1.5 text-xs text-ink-muted"><Loader2 size={12} className="animate-spin" /> Đang tổng hợp kết quả chuyên sâu…</p>}
         {m.content && <MarkdownContent text={m.content} citations={m.citations} />}
         {m.draft && (
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-sm text-emerald-950">

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bot, Loader2, MessageSquare, Plus, Settings2 } from "lucide-react";
 import { api, type Agent } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { AgentFaceAvatar, AgentTagPill } from "@/components/chat/agent-badge";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,9 +56,16 @@ export default function AgentsPage() {
         {data?.agents.map((a) => (
           <Card key={a.id} className="p-4">
             <div className="flex items-start gap-3">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand-50 text-brand"><Bot size={18} /></span>
+              {a.color ? (
+                <AgentFaceAvatar color={a.color} size="md" className="mt-0.5" />
+              ) : (
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand-50 text-brand"><Bot size={18} /></span>
+              )}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold leading-snug">{a.name}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold leading-snug">{a.name}</p>
+                  {a.tag && <AgentTagPill tag={a.tag} color={a.color} />}
+                </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-ink-muted">{a.department || "Chung"}</span>
                   <Badge tone={a.scope === "default" ? "blue" : "gray"}>{SCOPE[a.scope]}</Badge>
