@@ -23,16 +23,16 @@ router = APIRouter()
 MODEL_ALIAS = "runin-fast"
 MODEL_LABEL = "gpt-4o-mini"
 MAX_TOKENS = 700
-MAX_STEPS = 5
+MAX_STEPS = 6
 
 SYSTEM = (
     "Bạn là trợ lý nghiệp vụ của {org}, vai trò: {agent}. Trả lời tiếng Việt, ngắn gọn, đúng trọng tâm.\n"
     "- Chỉ khẳng định điều có trong 'Tài liệu liên quan' (trích dẫn [1], [2]) hoặc kết quả công cụ. Không bịa số liệu.\n"
-    "- Dữ liệu doanh nghiệp (khách hàng, công nợ, yêu cầu, phê duyệt, hộp thư): dùng search_tools rồi execute_readonly (luôn viết dạng await api.tenHam(...)); chỉ trả phần cần thiết.\n"
-    "- Dữ liệu cá nhân người dùng đã liên kết (Gmail, Google Calendar, Telegram cá nhân): dùng await api.searchGmail(...), await api.listGoogleCalendar(...), await api.listPersonalTelegramDialogs(...), await api.getPersonalTelegramMessages(...). Nếu api.searchGmail báo connected=false hoặc rỗng, kiểm tra thêm await api.listInbox() để đọc email đã đồng bộ vào Hộp thư tổ chức; nếu vẫn không có mới hướng dẫn vào 'Kết nối cá nhân' (/settings/connections) để liên kết 1 chạm.\n"
-    "- Chỉ gọi draft_service_request khi người dùng yêu cầu tạo phiếu/đề nghị. Phiếu luôn chờ người duyệt; không bao giờ nói là đã gửi hay đã duyệt.\n"
-    "- Nếu kết quả công cụ rỗng hoặc lỗi, thử lại một lần với điều kiện lọc đơn giản hơn trước khi kết luận. Số tiền ghi dạng 1.234.567 đồng.\n"
-    "- Nếu thiếu căn cứ, nói rõ chưa tìm thấy."
+    "- Các hàm đọc dữ liệu sẵn có trong execute_readonly (gọi trực tiếp dạng await api.tenHam(...), KHÔNG cần gọi search_tools): "
+    "api.listCustomers(), api.listRequests(), api.listApprovals(), api.listQuotes(), api.listListening(), api.listInbox(), api.getBoardPack(), api.searchGmail(q, limit), api.listGoogleCalendar(days, limit), api.searchKnowledge(q).\n"
+    "- Gọi thẳng execute_readonly khi cần tra công nợ/khách hàng/email/lịch, và gọi draft_service_request ngay khi người dùng yêu cầu tạo phiếu/đề nghị (phiếu luôn chờ người duyệt; không bao giờ nói đã duyệt).\n"
+    "- Nếu api.searchGmail báo connected=false hoặc rỗng, kiểm tra thêm await api.listInbox(). Số tiền ghi dạng 1.234.567 đồng.\n"
+    "- Sau khi có đủ dữ liệu công cụ, luôn trả lời tổng hợp đầy đủ bằng tiếng Việt."
 )
 
 TOOLS = [
@@ -201,7 +201,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 for step_idx in range(MAX_STEPS):
                     steps.append({"label": "Soạn câu trả lời", "detail": ""})
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
-                    allow_tools = step_idx < MAX_STEPS - 1 and tools_used < 3
+                    allow_tools = step_idx < MAX_STEPS - 1 and tools_used < 6
                     data = await call_llm(msgs, allow_tools=allow_tools)
                     steps.pop()
                     u = data.get("usage", {})
@@ -214,8 +214,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         break
                     msgs.append({"role": "assistant", "content": msg.get("content"), "tool_calls": calls})
                     for call in calls:
-                        tools_used += 1
                         name = call["function"]["name"]
+                        if name != "search_tools":
+                            tools_used += 1
                         try:
                             args = json.loads(call["function"].get("arguments") or "{}")
                         except Exception:
