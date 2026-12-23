@@ -25,7 +25,7 @@ from ..models import (
 )
 from ..pii import mask_pii, unmask_pii
 from ..rag import extract_sections, hybrid_search, readable_documents
-from .governance import build_deterministic_guardrail
+from .governance import _matrix, build_deterministic_guardrail
 from .workspace import RESTRICTED, RequestBody, create_request, normalize
 
 router = APIRouter()
@@ -649,6 +649,96 @@ async def stream_llm_local(messages: list[dict], max_tokens: int = 320, model_al
                         yield ("delta", delta)
 
 
+_CRM_GENERIC_TOKENS = {
+    "benh", "vien", "da", "khoa", "truong", "thcs", "thpt", "tieu", "hoc",
+    "cong", "ty", "tnhh", "co", "phan", "tap", "doan", "thiet", "bi",
+    "giao", "duc", "ubnd", "phuong", "so", "ban", "trung", "tam", "quoc", "te",
+}
+
+
+def _match_crm_customer(nm: str, parsed_customers: list[dict]) -> dict | None:
+    for c in parsed_customers:
+        cname_norm = normalize(str(c.get("name") or ""))
+        ccode_norm = normalize(str(c.get("customer_code") or ""))
+        if not cname_norm:
+            continue
+        if cname_norm in nm or (ccode_norm and ccode_norm in nm):
+            return c
+        distinct = [tok for tok in cname_norm.split() if len(tok) >= 2 and tok not in _CRM_GENERIC_TOKENS]
+        if distinct and sum(1 for tok in distinct if tok in nm) >= min(2, len(distinct)):
+            return c
+    return None
+
+
+def _build_chat_artifact(
+    user_msg: str,
+    sess: Session,
+    parsed_customers: list[dict],
+    citations: list[dict],
+    docs_catalog: list[dict],
+    draft: dict | None,
+) -> dict | None:
+    nm = normalize(user_msg)
+    if any(k in nm for k in ("bao gia", "chiet khau", "bien", "loi nhuan", "kiosk", "cos-bod", "mua sam")) or (
+        draft and draft.get("app_key") in ("quote", "purchase")
+    ):
+        amount_vnd = 680_000_000 if ("kiosk" in nm and "bach mai" in nm) else 45_000_000
+        m_ty = re.search(r"(\d+(?:[.,]\d+)?)\s*t[yỷ]", nm)
+        m_tr = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:tri[eệ]u|tr\b)", nm)
+        if m_ty:
+            amount_vnd = int(round(float(m_ty.group(1).replace(",", ".")) * 1_000_000_000))
+        elif m_tr:
+            amount_vnd = int(round(float(m_tr.group(1).replace(",", ".")) * 1_000_000))
+
+        discount_pct = 0.0
+        m_disc = re.search(r"(?:chiet khau|giam gia|ck)\s*(\d+(?:[.,]\d+)?)\s*%", nm)
+        if m_disc:
+            discount_pct = float(m_disc.group(1).replace(",", "."))
+
+        margin_pct = 16.0
+        m_margin = re.search(r"(?:bien|margin|loi nhuan)[^0-9]{0,18}(\d+(?:[.,]\d+)?)\s*%", nm)
+        if m_margin:
+            margin_pct = float(m_margin.group(1).replace(",", "."))
+
+        matched = _match_crm_customer(nm, parsed_customers)
+        cust_name = matched.get("name") if matched else ("Bệnh viện Bạch Mai (Dự án Kiosk)" if "bach mai" in nm else "Khách hàng / Dự án mới")
+        return {
+            "type": "quote_simulator",
+            "title": "Mô phỏng Báo giá & Ma trận COS-BOD-03",
+            "customer_name": cust_name,
+            "customer_in_crm": bool(matched),
+            "customer_id": matched.get("id") if matched else None,
+            "amount_vnd": amount_vnd,
+            "discount_pct": discount_pct,
+            "margin_pct": margin_pct,
+            "authority_matrix": _matrix(sess.org.settings_json),
+            "draft": draft,
+        }
+
+    if parsed_customers and any(k in nm for k in ("cong no", "no qua han", "khach hang", "thu hoi", "misa", "crm")):
+        return {
+            "type": "debt_board",
+            "title": "Bảng Hành động Công nợ 360°",
+            "customers": parsed_customers[:10],
+        }
+
+    if draft:
+        return {
+            "type": "draft_document",
+            "title": draft.get("title") or "Bản thảo phiếu đề nghị",
+            "draft": draft,
+        }
+
+    if citations or docs_catalog:
+        return {
+            "type": "knowledge_brief",
+            "title": "Đối chiếu Kho tri thức & Quy chế THH",
+            "citations": citations[:6],
+            "catalog": docs_catalog[:15],
+        }
+    return None
+
+
 @router.post("/chat/stream")
 async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=Depends(get_db)):
     if RESTRICTED.search(normalize(body.message)):
@@ -789,18 +879,41 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     nm = nm_msg
                     tool_snippets: list[str] = []
                     parsed_customers: list[dict] = []
+                    docs_catalog: list[dict] = []
+                    wants_catalog = any(k in nm for k in ("tai lieu gi", "nhung tai lieu", "danh sach tai lieu", "kho tri thuc co gi", "tra cuu duoc gi", "co tai lieu nao"))
+                    wants_draft = any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia"))
+                    wants_task = any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec"))
+                    local_targets = _select_local_targets(nm) if body.use_enterprise_data else []
 
-                    if any(k in nm for k in ("tai lieu gi", "nhung tai lieu", "danh sach tai lieu", "kho tri thuc co gi", "tra cuu duoc gi", "co tai lieu nao")):
+                    plan_steps = []
+                    if body.use_knowledge:
+                        plan_steps.append({"id": "kb", "label": "Tra cứu Kho tri thức THH (RAG)", "status": "done" if citations else "skipped"})
+                    if wants_catalog:
+                        plan_steps.append({"id": "catalog", "label": "Liệt kê danh mục tài liệu nội bộ", "status": "running"})
+                    for tgt in local_targets:
+                        plan_steps.append({"id": f"data_{tgt}", "label": f"Truy vấn dữ liệu thật ({tgt})", "status": "running"})
+                    if wants_draft:
+                        plan_steps.append({"id": "draft", "label": "Kiểm tra ngưỡng COS-BOD-03 & lập phiếu nháp", "status": "running"})
+                    if wants_task:
+                        plan_steps.append({"id": "task", "label": "Tạo đầu việc trong Công việc", "status": "running"})
+                    plan_steps.append({"id": "canvas", "label": "Dựng Canvas tương tác & tổng hợp trả lời", "status": "running"})
+                    yield sse("plan", {"steps": plan_steps})
+
+                    if wants_catalog:
                         async with SessionLocal() as db_docs:
                             docs_list = await readable_documents(db_docs, sess)
                         if docs_list:
+                            docs_catalog = [
+                                {"id": d.id, "title": d.title, "issuer": d.issuer or d.scope or "Nội bộ", "version": f"v{d.current_version}.0"}
+                                for d in docs_list[:15]
+                            ]
                             titles = [f"- **{d.title}** ({d.issuer or d.scope or 'Nội bộ'})" for d in docs_list[:15]]
                             tool_snippets.append(
                                 f"[danh sách {len(docs_list)} tài liệu hiện có trong Kho tri thức]:\n" + "\n".join(titles)
                             )
 
                     if body.use_enterprise_data:
-                        for tgt in _select_local_targets(nm):
+                        for tgt in local_targets:
                             yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
                             res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id, raw_full=True)
                             if tgt == "customers":
@@ -872,6 +985,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     if mem_short:
                         sys_parts.append(mem_short)
                     sys_local = "\n".join(sys_parts)
+
+                    artifact = _build_chat_artifact(body.message, sess, parsed_customers, citations, docs_catalog, draft)
+                    if artifact:
+                        yield sse("artifact", artifact)
 
                     user_local = ""
                     if context:

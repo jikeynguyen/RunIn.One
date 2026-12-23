@@ -176,8 +176,29 @@ export interface SlaResponse {
   };
   items: SlaItem[];
 }
+export interface ChatPlanStep {
+  id: string;
+  label: string;
+  status: "running" | "done" | "skipped";
+}
+export interface ChatArtifact {
+  type: "quote_simulator" | "debt_board" | "draft_document" | "knowledge_brief";
+  title: string;
+  customer_name?: string;
+  customer_in_crm?: boolean;
+  customer_id?: number | null;
+  amount_vnd?: number;
+  discount_pct?: number;
+  margin_pct?: number;
+  authority_matrix?: { max_discount_pct: number; min_margin_pct: number; bod_expense_vnd: number; bod_bid_vnd: number; sla_hours: number };
+  draft?: ChatDraft | null;
+  customers?: Customer[];
+  citations?: CitationHit[];
+  catalog?: { id: number; title: string; issuer: string; version: string }[];
+}
 export interface ChatMsg {
   id: number | string; role: "user" | "assistant"; content: string; steps?: ChatStep[]; citations?: CitationHit[]; draft?: ChatDraft | null;
+  plan?: ChatPlanStep[]; artifact?: ChatArtifact | null;
   model_used?: string; tokens?: number; route_type?: string; agenticos_run_id?: string; streaming?: boolean;
 }
 export interface UsageRow { name: string; calls: number; tokens: number; cost_usd: number }

@@ -35,6 +35,7 @@ const KPI_LABEL: Record<BoardKpiItem["status"], string> = {
 export default function TodayPage() {
   const { me } = useSession();
   const isMgr = me.role === "lead" || me.role === "ceo" || me.role === "admin";
+  const canDecideBod = me.role === "ceo" || me.role === "admin";
   const { data, loading, error } = useFetch<Today>("/today");
   const bp = useFetch<BoardPack>(isMgr ? "/governance/board-pack" : null);
 
@@ -73,6 +74,7 @@ export default function TodayPage() {
   }
 
   async function toggleDecision(d: BoardDecisionItem) {
+    if (!canDecideBod) return;
     const next = d.status === "done" ? "open" : "done";
     await api(`/governance/decisions/${d.id}`, { method: "PATCH", json: { status: next } });
     await bp.reload();
@@ -119,7 +121,11 @@ export default function TodayPage() {
               <h2 className="text-sm font-semibold">Board Pack Ban Giám đốc · KPI Control Loop (COS-BOD)</h2>
               <p className="text-2xs text-ink-muted">{bp.data.cutoff_note}</p>
             </div>
-            <Button size="sm" variant="outline" onClick={() => setDecOpen(true)}><Plus size={13} /> Ghi quyết định BGĐ</Button>
+            {canDecideBod ? (
+              <Button size="sm" variant="outline" onClick={() => setDecOpen(true)}><Plus size={13} /> Ghi quyết định BGĐ</Button>
+            ) : (
+              <Badge tone="amber">Chế độ chỉ xem · Quyền Trưởng phòng</Badge>
+            )}
           </div>
 
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -161,9 +167,15 @@ export default function TodayPage() {
                     </div>
                     <p className="mt-0.5 text-2xs text-ink-muted">Thực thi: {d.owner_name} · Hạn: {d.due_label} · Duyệt: {d.decided_by_name}</p>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => void toggleDecision(d)}>
-                    {d.status === "done" ? "Đã hoàn thành" : "Đang mở · Đánh dấu xong"}
-                  </Button>
+                  {canDecideBod ? (
+                    <Button size="sm" variant="outline" onClick={() => void toggleDecision(d)}>
+                      {d.status === "done" ? "Đã hoàn thành" : "Đang mở · Đánh dấu xong"}
+                    </Button>
+                  ) : (
+                    <Badge tone={d.status === "done" ? "green" : "amber"}>
+                      {d.status === "done" ? "Đã hoàn thành" : "Đang mở"}
+                    </Badge>
+                  )}
                 </li>
               ))}
             </ul>

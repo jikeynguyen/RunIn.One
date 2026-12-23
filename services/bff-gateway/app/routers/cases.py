@@ -547,6 +547,8 @@ async def sync_cases_now(sess: Session = Depends(get_session), db: AsyncSession 
         if mail_res.get("connected"):
             for em in mail_res.get("emails", []):
                 body_full = (em.get("body") or em.get("snippet") or "")[:4000]
+                if is_promotional_email(em["from"], _extract_email(em["from"]), em["subject"], body_full):
+                    continue
                 await analyze_and_build_case(
                     db, sess,
                     source_channel="gmail",
@@ -562,6 +564,8 @@ async def sync_cases_now(sess: Session = Depends(get_session), db: AsyncSession 
         await db.execute(select(InboxMessage).where(InboxMessage.organization_id == sess.org.id).order_by(InboxMessage.id.desc()).limit(5))
     ).scalars().all()
     for m in inbox_rows:
+        if m.source == "mail" and is_promotional_email(m.sender_name, "", m.subject, m.body):
+            continue
         ext_id = f"inbox:{m.id}"
         exists = (await db.execute(select(WorkCase.id).where(WorkCase.organization_id == sess.org.id, WorkCase.external_thread_id == ext_id))).scalar_one_or_none()
         if not exists:
@@ -578,11 +582,84 @@ async def sync_cases_now(sess: Session = Depends(get_session), db: AsyncSession 
     return {"ok": True, "synced_cases": synced}
 
 
+@router.post("/cases/demo-scenario")
+async def create_demo_scenario_case(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    subject = f"Khẩn: Báo giá 200 Kiosk BV Bạch Mai 680 triệu (CK 12%, biên 14%) & Tạm ứng 35 triệu [{ts}]"
+    body = (
+        "1. Đề nghị phê duyệt báo giá dự án 200 Kiosk Bệnh viện Bạch Mai trị giá 680 triệu, "
+        "chiết khấu 12% (vượt trần 3%) và biên lợi nhuận 14% (dưới 15%).\n"
+        "2. Đề nghị tạm ứng 35 triệu cho đội kỹ thuật đi khảo sát hiện trường trong tuần này.\n"
+        "3. Đặt lịch họp chốt phương án kỹ thuật lúc 14h ngày mai tại Phòng họp THH."
+    )
+    c = await analyze_and_build_case(
+        db, sess,
+        source_channel="internal",
+        external_thread_id=f"demo:{int(datetime.now(timezone.utc).timestamp() * 1000)}",
+        sender_name=sess.user.full_name,
+        subject=subject,
+        body=body,
+    )
+    await db.commit()
+    acts = (await db.execute(select(CaseAction).where(CaseAction.case_id == c.id).order_by(CaseAction.id))).scalars().all()
+    evts = (await db.execute(select(CaseEvent).where(CaseEvent.case_id == c.id).order_by(CaseEvent.id.desc()))).scalars().all()
+    cust = await db.get(Customer, c.customer_id) if c.customer_id else None
+    return {"ok": True, "case": _case_dict(c, acts, evts, cust.name if cust else "")}
+
+
+class CaseActionPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=240)
+    detail: str | None = Field(default=None, max_length=1000)
+    assignee_name: str | None = Field(default=None, max_length=120)
+    department: str | None = Field(default=None, max_length=80)
+
+
+@router.patch("/cases/{case_id}/actions/{action_id}")
+async def patch_case_action(
+    case_id: int,
+    action_id: int,
+    body: CaseActionPatch,
+    sess: Session = Depends(get_session),
+    db: AsyncSession = Depends(get_db),
+):
+    case = (await db.execute(select(WorkCase).where(WorkCase.id == case_id, WorkCase.organization_id == sess.org.id))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(404, "Không tìm thấy Hồ sơ công việc")
+    act = (await db.execute(select(CaseAction).where(CaseAction.id == action_id, CaseAction.case_id == case.id))).scalar_one_or_none()
+    if not act:
+        raise HTTPException(404, "Không tìm thấy hành động")
+    if act.status in ("done", "rejected"):
+        raise HTTPException(409, "Hành động đã hoàn tất hoặc bị từ chối, không thể sửa")
+    if body.title is not None and body.title.strip():
+        act.title = body.title.strip()[:240]
+    if body.detail is not None:
+        act.detail = body.detail.strip()[:1000]
+    if body.assignee_name is not None and body.assignee_name.strip():
+        act.assignee_name = body.assignee_name.strip()[:120]
+    if body.department is not None and body.department.strip():
+        act.department = body.department.strip()[:80]
+    db.add(CaseEvent(
+        organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
+        event_type="action.edited", summary=f"Chỉnh sửa inline: {act.title[:100]}",
+    ))
+    await db.commit()
+    return {
+        "ok": True,
+        "action": {
+            "id": act.id, "action_type": act.action_type, "title": act.title, "detail": act.detail,
+            "department": act.department, "assignee_name": act.assignee_name,
+            "required_role": act.required_role, "traffic_light": act.traffic_light,
+            "rule_ref": act.rule_ref, "status": act.status,
+        },
+    }
+
+
 class ExecuteCaseBody(BaseModel):
     action_ids: list[int] = Field(default_factory=list)
     decision: str = "approve"  # approve | reject
     note: str = ""
     reply_text: str = ""
+    action_edits: list[dict] = Field(default_factory=list)
 
 
 @router.post("/cases/{case_id}/execute")
@@ -593,8 +670,23 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
     actions = (await db.execute(select(CaseAction).where(CaseAction.case_id == case.id).order_by(CaseAction.id))).scalars().all()
     target_ids = set(body.action_ids) if body.action_ids else {a.id for a in actions if a.status in ("pending", "escalated")}
 
+    edits_map = {int(e["id"]): e for e in body.action_edits if isinstance(e, dict) and str(e.get("id", "")).isdigit()}
+    for a in actions:
+        ed = edits_map.get(a.id)
+        if ed and a.status not in ("done", "rejected"):
+            if ed.get("title"):
+                a.title = str(ed["title"]).strip()[:240]
+            if ed.get("detail") is not None:
+                a.detail = str(ed["detail"]).strip()[:1000]
+            if ed.get("assignee_name"):
+                a.assignee_name = str(ed["assignee_name"]).strip()[:120]
+            if ed.get("department"):
+                a.department = str(ed["department"]).strip()[:80]
+
     if body.reply_text.strip():
         case.draft_reply = body.reply_text.strip()[:4000]
+
+    execution_log: list[dict] = []
 
     for a in actions:
         if a.id not in target_ids or a.status in ("done", "rejected"):
@@ -605,6 +697,7 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
                 organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
                 event_type="action.rejected", summary=f"Từ chối: {a.title}",
             ))
+            execution_log.append({"action_id": a.id, "title": a.title, "action_type": a.action_type, "outcome": "Đã từ chối", "status": "rejected", "link": ""})
             continue
 
         # Parallel split: CEO-required items escalate if user is not CEO/Admin
@@ -630,6 +723,7 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
                     organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
                     event_type="action.escalated", summary=f"Đẩy ngoại lệ {exc_code} lên CEO: {a.title[:100]}",
                 ))
+            execution_log.append({"action_id": a.id, "title": a.title, "action_type": a.action_type, "outcome": "Đã chuyển trình Ban Giám đốc (SLA 4h)", "status": "escalated", "link": "/approvals"})
             continue
 
         # Execute action directly
@@ -652,6 +746,7 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
                 organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
                 event_type="action.task_created", summary=f"Đã giao việc cho {t.assignee_name}: {a.title[:100]}",
             ))
+            execution_log.append({"action_id": a.id, "title": a.title, "action_type": a.action_type, "outcome": f"Đã giao việc cho {t.assignee_name}", "status": "executed", "link": "/tasks"})
         elif a.action_type == "calendar":
             ev_date = (a.payload_json or {}).get("event_date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
             ev_time = (a.payload_json or {}).get("time_range") or "14:00"
@@ -679,6 +774,7 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
                 organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
                 event_type="action.calendar_created", summary=f"Đã đặt lịch {ev_date} {ev_time}{g_note}",
             ))
+            execution_log.append({"action_id": a.id, "title": a.title, "action_type": a.action_type, "outcome": f"Đã đặt lịch {ev_date} {ev_time}{g_note}", "status": "done", "link": "/calendar"})
         elif a.action_type in ("quote_approval", "advance_approval", "purchase_approval"):
             ak = "quote" if a.action_type == "quote_approval" else ("advance" if a.action_type == "advance_approval" else "purchase")
             if a.linked_request_id:
@@ -725,6 +821,12 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
                 organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
                 event_type="action.approved", summary=f"Đã duyệt & ghi nhận: {a.title[:110]}",
             ))
+            execution_log.append({
+                "action_id": a.id, "title": a.title, "action_type": a.action_type,
+                "outcome": "Đã duyệt & ghi nhận Quyết định BGĐ" if a.traffic_light == "red" else "Đã duyệt phiếu",
+                "status": "done",
+                "link": "/executive?tab=decisions" if a.traffic_light == "red" else "/approvals",
+            })
         elif a.action_type == "reply":
             sent_note = "Đã ghi nhận bản phản hồi chuẩn"
             to_addr = case.sender_email or _extract_email(case.sender_name)
@@ -758,6 +860,7 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
                 organization_id=sess.org.id, case_id=case.id, actor_name=sess.user.full_name,
                 event_type="action.reply_sent", summary=sent_note,
             ))
+            execution_log.append({"action_id": a.id, "title": a.title, "action_type": a.action_type, "outcome": sent_note, "status": "done", "link": "/inbox"})
 
     # Recompute Case stage
     if all(a.status in ("done", "rejected") for a in actions):
@@ -779,7 +882,7 @@ async def execute_case_actions(case_id: int, body: ExecuteCaseBody, sess: Sessio
     await db.commit()
     events = (await db.execute(select(CaseEvent).where(CaseEvent.case_id == case.id).order_by(CaseEvent.id.desc()))).scalars().all()
     cust = await db.get(Customer, case.customer_id) if case.customer_id else None
-    return {"ok": True, "case": _case_dict(case, actions, events, cust.name if cust else "")}
+    return {"ok": True, "case": _case_dict(case, actions, events, cust.name if cust else ""), "execution_log": execution_log}
 
 
 # ---------------------------------------------------------------- AI Memory & Jobs (Bộ nhớ AI & Tác vụ AI)

@@ -3,9 +3,9 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Bot, CheckCircle2, FileDown, Loader2, MessageSquarePlus, Paperclip, Pencil, Send, Sparkles, X } from "lucide-react";
+import { Bot, CheckCircle2, FileDown, Loader2, MessageSquarePlus, PanelRight, Paperclip, Pencil, Send, Sparkles, X } from "lucide-react";
 import * as D from "@radix-ui/react-dialog";
-import { api, type Agent, type ChatAttachmentItem, type ChatMsg, type ChatStep, type ChatThread, type CitationHit, type ChatDraft } from "@/lib/api";
+import { api, type Agent, type ChatArtifact, type ChatAttachmentItem, type ChatMsg, type ChatPlanStep, type ChatStep, type ChatThread, type CitationHit, type ChatDraft } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
@@ -13,13 +13,14 @@ import { SheetContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { MarkdownContent } from "@/components/ui/markdown-content";
+import { WorkspaceCanvas } from "@/components/chat/workspace-canvas";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { cn, fmtDate } from "@/lib/utils";
 
 const STARTERS = [
-  "Mức chi khách sạn tối đa theo quy chế là bao nhiêu?",
-  "Khách hàng nào đang có báo giá mở và công nợ quá hạn?",
-  "Điều kiện duyệt báo giá là gì?",
+  "Mô phỏng báo giá Kiosk Bạch Mai 680 triệu, chiết khấu 12%, biên lợi nhuận 14% theo COS-BOD-03",
+  "Khách hàng nào đang có công nợ quá hạn cần thu hồi?",
+  "Tôi có thể tra cứu những tài liệu nào trong Kho tri thức?",
   "Tạo đề nghị điều xe khảo sát trường An Linh sáng mai 8h, 4 người",
 ];
 
@@ -48,6 +49,8 @@ function ChatInner() {
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [list, setList] = useState(false);
+  const [activeArtifact, setActiveArtifact] = useState<ChatArtifact | null>(null);
+  const [canvasOpen, setCanvasOpen] = useState(false);
   const [err, setErr] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -69,7 +72,7 @@ function ChatInner() {
     setList(false);
   }, [agentKey]);
 
-  const fresh = () => { setThreadId(null); setMsgs([]); setErr(""); setList(false); setAttachments([]); };
+  const fresh = () => { setThreadId(null); setMsgs([]); setErr(""); setList(false); setAttachments([]); setActiveArtifact(null); setCanvasOpen(false); };
 
   async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -140,7 +143,14 @@ function ChatInner() {
           else if (line.startsWith("data:")) {
             const data = JSON.parse(line.slice(5).trim());
             if (ev === "start" && data.thread_id) setThreadId(data.thread_id);
-            else if (ev === "step") {
+            else if (ev === "plan") {
+              patch((x) => ({ ...x, plan: data.steps as ChatPlanStep[] }));
+            } else if (ev === "artifact") {
+              const art = data as ChatArtifact;
+              patch((x) => ({ ...x, artifact: art }));
+              setActiveArtifact(art);
+              setCanvasOpen(true);
+            } else if (ev === "step") {
               patch((x) => ({
                 ...x,
                 steps: data.state === "running"
@@ -157,6 +167,7 @@ function ChatInner() {
               ...x, streaming: false, model_used: data.model_used,
               tokens: (data.prompt_tokens ?? 0) + (data.completion_tokens ?? 0),
               route_type: data.route_type, agenticos_run_id: data.agenticos_run_id,
+              plan: x.plan?.map((ps) => ({ ...ps, status: ps.status === "running" ? "done" : ps.status })),
             }));
           }
         }
@@ -208,6 +219,11 @@ function ChatInner() {
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useKb} onChange={(e) => setUseKb(e.target.checked)} /> Kho tri thức</label>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useData} onChange={(e) => setUseData(e.target.checked)} /> Dữ liệu doanh nghiệp</label>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useAgenticos} onChange={(e) => setUseAgenticos(e.target.checked)} /> Chạy qua AgenticOS</label>
+          {activeArtifact && (
+            <Button size="sm" variant="outline" className="ml-auto h-7 px-2.5 text-xs" onClick={() => setCanvasOpen((v) => !v)}>
+              <PanelRight size={13} /> {canvasOpen ? "Ẩn Canvas" : "Mở Canvas"}
+            </Button>
+          )}
         </div>
 
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
@@ -222,7 +238,14 @@ function ChatInner() {
             </div>
           ) : (
             <div className="mx-auto max-w-3xl space-y-4">
-              {msgs.map((m) => <Bubble key={m.id} m={m} onDraftUpdated={(d) => updateDraftInMsg(m.id, d)} />)}
+              {msgs.map((m) => (
+                <Bubble
+                  key={m.id}
+                  m={m}
+                  onDraftUpdated={(d) => updateDraftInMsg(m.id, d)}
+                  onOpenArtifact={(art) => { setActiveArtifact(art); setCanvasOpen(true); }}
+                />
+              ))}
               <div ref={bottom} />
             </div>
           )}
@@ -267,11 +290,43 @@ function ChatInner() {
           </form>
         </div>
       </section>
+
+      {canvasOpen && activeArtifact && (
+        <aside className="hidden lg:flex lg:w-[440px] xl:w-[480px] shrink-0 border-l border-line bg-slate-50/70 flex-col min-h-0">
+          <WorkspaceCanvas
+            artifact={activeArtifact}
+            onClose={() => setCanvasOpen(false)}
+            onSaved={() => void refreshSession()}
+            onPrompt={(p) => void send(p)}
+          />
+        </aside>
+      )}
+
+      <D.Root open={canvasOpen && !!activeArtifact} onOpenChange={setCanvasOpen}>
+        <SheetContent title={activeArtifact?.title ?? "Canvas"} side="right" className="lg:hidden w-full max-w-md p-0">
+          {activeArtifact && (
+            <WorkspaceCanvas
+              artifact={activeArtifact}
+              onClose={() => setCanvasOpen(false)}
+              onSaved={() => void refreshSession()}
+              onPrompt={(p) => { setCanvasOpen(false); void send(p); }}
+            />
+          )}
+        </SheetContent>
+      </D.Root>
     </div>
   );
 }
 
-function Bubble({ m, onDraftUpdated }: { m: ChatMsg; onDraftUpdated: (d: ChatDraft) => void }) {
+function Bubble({
+  m,
+  onDraftUpdated,
+  onOpenArtifact,
+}: {
+  m: ChatMsg;
+  onDraftUpdated: (d: ChatDraft) => void;
+  onOpenArtifact: (a: ChatArtifact) => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(m.draft?.title ?? "");
   const [editFields, setEditFields] = useState<{ label: string; value: string }[]>(m.draft?.form_fields ?? []);
@@ -315,6 +370,25 @@ function Bubble({ m, onDraftUpdated }: { m: ChatMsg; onDraftUpdated: (d: ChatDra
       <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand"><Sparkles size={14} /></span>
       <div className="relative min-w-0 max-w-[92%] flex-1 overflow-hidden rounded-2xl rounded-tl-sm border border-line bg-white px-4 py-3">
         {m.streaming && <BorderBeam />}
+        {m.plan && m.plan.length > 0 && (
+          <div className="mb-2.5 rounded-md border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-[11px]">
+            <p className="font-semibold text-slate-700 mb-1">Kế hoạch thực thi của Agent:</p>
+            <ul className="space-y-0.5">
+              {m.plan.map((ps) => (
+                <li key={ps.id} className="flex items-center gap-1.5 text-slate-600">
+                  {ps.status === "done" ? (
+                    <CheckCircle2 size={11} className="text-emerald-600 shrink-0" />
+                  ) : ps.status === "skipped" ? (
+                    <span className="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0" />
+                  ) : (
+                    <Loader2 size={11} className="animate-spin text-brand shrink-0" />
+                  )}
+                  <span>{ps.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {m.steps && m.steps.length > 0 && (
           <ul className="mb-2 space-y-1">
             {m.steps.map((s, i) => (
@@ -404,6 +478,17 @@ function Bubble({ m, onDraftUpdated }: { m: ChatMsg; onDraftUpdated: (d: ChatDra
                 [{c.n}] {c.document_title} · {c.section_title}
               </Link>
             ))}
+          </div>
+        )}
+        {m.artifact && (
+          <div className="mt-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenArtifact(m.artifact!)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand hover:bg-brand-100"
+            >
+              <Sparkles size={12} /> Mở Canvas tương tác: {m.artifact.title}
+            </button>
           </div>
         )}
         {!m.streaming && m.model_used && (
