@@ -156,14 +156,30 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
         return json.dumps(res, ensure_ascii=False)[:max_tool_chars], None
     if name == "draft_service_request":
         app_key, text = str(args.get("app_key", "")), str(args.get("text", ""))
+        fields = args.get("fields") if isinstance(args.get("fields"), dict) else {}
         idem = "chat-" + hashlib.sha1(f"{thread_id}|{app_key}|{text}".encode()).hexdigest()[:20]
         async with SessionLocal() as db2:
             try:
-                out = await create_request(app_key, RequestBody(text=text, title=str(args.get("title") or text)[:120], idempotency_key=idem), sess, db2)
+                out = await create_request(
+                    app_key,
+                    RequestBody(text=text, title=str(args.get("title") or text)[:120], fields=fields, idempotency_key=idem),
+                    sess,
+                    db2,
+                )
             except HTTPException as e:
                 return json.dumps({"ok": False, "error": e.detail}, ensure_ascii=False), None
         r = out["request"]
-        draft = {"request_code": r["request_code"], "title": r["title"], "status": r["status"], "app_key": app_key}
+        payload_r = r.get("payload") or {}
+        draft = {
+            "request_code": r["request_code"],
+            "title": r["title"],
+            "status": r["status"],
+            "app_key": app_key,
+            "app_name": _APP_LABELS.get(app_key, app_key),
+            "form_fields": payload_r.get("form_fields") or [],
+            "summary_text": r["title"],
+            "exception": payload_r.get("exception"),
+        }
         return json.dumps({"ok": True, **draft}, ensure_ascii=False), draft
     return json.dumps({"ok": False, "error": "Công cụ không tồn tại"}), None
 
@@ -370,6 +386,153 @@ def _format_tool_for_local(target: str, res_txt: str) -> str:
     return json.dumps(inner, ensure_ascii=False)[:700]
 
 
+_APP_LABELS = {
+    "purchase": "Đề nghị mua hàng & báo giá",
+    "quote": "Đề nghị báo giá",
+    "vehicle": "Phiếu đề nghị điều xe công tác",
+    "advance": "Phiếu đề nghị tạm ứng",
+    "leave": "Đơn xin nghỉ phép",
+    "it": "Phiếu yêu cầu hỗ trợ CNTT",
+    "time": "Đề nghị công tác / chấm công",
+}
+
+
+def _extract_mcp_inner(res_txt: str) -> dict | None:
+    try:
+        outer = json.loads(res_txt)
+    except Exception:
+        return None
+    inner = outer
+    if isinstance(outer, dict) and isinstance(outer.get("result"), str):
+        try:
+            inner = json.loads(outer["result"])
+        except Exception:
+            inner = outer
+    return inner if isinstance(inner, dict) else None
+
+
+def _clean_draft_topic(user_msg: str) -> str:
+    s = user_msg.strip()
+    patterns = [
+        r"(?i)tra\s*cứu\s+điều\s+kiện\s+duyệt\s+",
+        r"(?i)tra\s*cứu\s+",
+        r"(?i)trong\s+kho\s+tri\s+thức",
+        r"(?i)và\s+thông\s+tin\s+khách\s+hàng[^,\.]*",
+        r"(?i),?\s*(sau\s+đó\s+)?(hãy\s+)?(tạo|lập)\s+(phiếu\s+nháp|phiếu|đề\s+nghị)(\s+chờ\s+duyệt)?\.?$",
+        r"(?i)^(tạo|lập)\s+(phiếu\s+nháp|phiếu|đề\s+nghị)\s*",
+    ]
+    for pat in patterns:
+        s = re.sub(pat, " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,.;:-")
+    return s[:90] if s else "Yêu cầu nghiệp vụ mới"
+
+
+def _build_structured_draft(
+    app_key: str,
+    user_msg: str,
+    sess: Session,
+    parsed_customers: list[dict],
+    citations: list[dict],
+) -> tuple[str, str, dict]:
+    nm = normalize(user_msg)
+    app_label = _APP_LABELS.get(app_key, "Phiếu đề nghị")
+    clean_topic = _clean_draft_topic(user_msg)
+
+    if "kiosk" in nm and "bach mai" in nm:
+        title = "Đề nghị báo giá & mua sắm — Dự án Kiosk Bạch Mai"
+    elif app_key == "vehicle":
+        title = f"Phiếu đề nghị điều xe công tác — {clean_topic}"[:120]
+    elif app_key == "advance":
+        title = f"Phiếu đề nghị tạm ứng — {clean_topic}"[:120]
+    elif app_key == "leave":
+        title = f"Đơn xin nghỉ phép — {sess.user.full_name}"[:120]
+    else:
+        title = f"{app_label} — {clean_topic}"[:120]
+
+    amount_vnd = None
+    m_amt = re.search(r"(\d+(?:[.,]\d+)?)\s*(tỷ|ty|triệu|trieu|tr)\b", user_msg, flags=re.I)
+    if m_amt:
+        num = float(m_amt.group(1).replace(",", "."))
+        unit = normalize(m_amt.group(2))
+        amount_vnd = int(round(num * (1_000_000_000 if "ty" in unit else 1_000_000)))
+
+    discount_pct = None
+    m_disc = re.search(r"(\d+(?:[.,]\d+)?)\s*%", user_msg)
+    if m_disc:
+        discount_pct = float(m_disc.group(1).replace(",", "."))
+
+    matched_cust = None
+    for c in parsed_customers:
+        cname_norm = normalize(str(c.get("name") or ""))
+        if cname_norm and any(tok in nm for tok in cname_norm.split() if len(tok) >= 4):
+            matched_cust = c
+            break
+
+    target_obj = matched_cust.get("name") if matched_cust else ("Dự án Kiosk Bạch Mai" if "bach mai" in nm else clean_topic)
+    crm_note = ""
+    if matched_cust:
+        crm_note = (
+            f"Báo giá mở {_fmt_vnd(matched_cust.get('active_quotes_vnd', 0))}"
+            + (
+                f" · Nợ quá hạn {_fmt_vnd(matched_cust.get('debt_overdue_vnd', 0))}"
+                if matched_cust.get("debt_overdue_vnd") is not None
+                else ""
+            )
+        )
+    elif parsed_customers and "bach mai" in nm:
+        open_q = [c for c in parsed_customers if (c.get("active_quotes_vnd") or 0) > 0]
+        if open_q:
+            top_c = open_q[0]
+            crm_note = f"Đối chiếu CRM: {top_c.get('name')} đang có báo giá mở {_fmt_vnd(top_c.get('active_quotes_vnd', 0))}"
+
+    val_parts = []
+    if amount_vnd:
+        val_parts.append(_fmt_vnd(amount_vnd))
+    if discount_pct is not None:
+        val_parts.append(f"Chiết khấu {discount_pct:g}%")
+    if crm_note:
+        val_parts.append(crm_note)
+
+    over_limit = bool((discount_pct is not None and discount_pct > 10) or (amount_vnd is not None and amount_vnd > 100_000_000))
+    authority = "Vượt ngưỡng · Tự động trình Ban Giám đốc (CEO)" if over_limit else "Trong hạn mức · Trình Trưởng phòng phê duyệt"
+    citation_str = ", ".join(c.get("document_title", "") for c in citations[:2] if c.get("document_title")) or "Quy chế vận hành nội bộ THH"
+
+    form_fields = [
+        {"label": "Loại phiếu", "value": app_label},
+        {"label": "Người đề nghị", "value": f"{sess.user.full_name} · {sess.user.department}"},
+        {"label": "Ngày lập", "value": datetime.now(timezone.utc).strftime("%d/%m/%Y")},
+        {"label": "Khách hàng / Dự án", "value": str(target_obj)},
+    ]
+    if val_parts:
+        form_fields.append({"label": "Giá trị / Đối chiếu CRM", "value": " · ".join(val_parts)})
+    form_fields.extend([
+        {"label": "Nội dung đề xuất", "value": clean_topic},
+        {"label": "Căn cứ quy chế", "value": citation_str},
+        {"label": "Thẩm quyền duyệt", "value": authority},
+    ])
+
+    fields: dict = {
+        "form_fields": form_fields,
+        "app_label": app_label,
+        "requester_name": sess.user.full_name,
+        "department": sess.user.department,
+    }
+    if amount_vnd:
+        fields["amount_vnd"] = amount_vnd
+    if discount_pct is not None:
+        fields["discount_pct"] = discount_pct
+    if matched_cust and isinstance(matched_cust.get("id"), int):
+        fields["customer_id"] = matched_cust["id"]
+
+    lines = [f"PHIẾU {app_label.upper()}", ""]
+    for f in form_fields:
+        lines.append(f"• {f['label']}: {f['value']}")
+    lines.append("")
+    lines.append("Trạng thái: Bản nháp đã lập tự động bởi AI Agent, đang chờ cấp có thẩm quyền phê duyệt.")
+    formatted_text = "\n".join(lines)
+    return title, formatted_text, fields
+
+
 def _pick_local_draft_app(norm_msg: str) -> str:
     if "tam ung" in norm_msg:
         return "advance"
@@ -536,11 +699,16 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 else:
                     nm = nm_msg
                     tool_snippets: list[str] = []
+                    parsed_customers: list[dict] = []
 
                     if body.use_enterprise_data:
                         for tgt in _select_local_targets(nm):
                             yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
                             res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id, raw_full=True)
+                            if tgt == "customers":
+                                inner_c = _extract_mcp_inner(res_txt)
+                                if inner_c and isinstance(inner_c.get("customers"), list):
+                                    parsed_customers = inner_c["customers"]
                             step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
                             steps.append(step_obj)
                             yield sse("step", step_obj)
@@ -548,15 +716,17 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
 
                     if any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia")):
                         app_key = _pick_local_draft_app(nm)
+                        d_title, d_text, d_fields = _build_structured_draft(app_key, body.message, sess, parsed_customers, citations)
                         res_txt, d = await run_tool(
                             "draft_service_request",
-                            {"app_key": app_key, "title": body.message[:110], "text": body.message},
+                            {"app_key": app_key, "title": d_title, "text": d_text, "fields": d_fields},
                             sess, cookie, thread_id,
                         )
                         if not d and app_key != "purchase":
+                            d_title, d_text, d_fields = _build_structured_draft("purchase", body.message, sess, parsed_customers, citations)
                             res_txt, d = await run_tool(
                                 "draft_service_request",
-                                {"app_key": "purchase", "title": body.message[:110], "text": body.message},
+                                {"app_key": "purchase", "title": d_title, "text": d_text, "fields": d_fields},
                                 sess, cookie, thread_id,
                             )
                         step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
@@ -565,7 +735,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         if d:
                             draft = d
                             yield sse("draft", d)
-                            tool_snippets.append(f"[phiếu nháp vừa tạo]: {json.dumps(d, ensure_ascii=False)}")
+                            tool_snippets.append(
+                                f"[phiếu nháp vừa tạo]: Mã {d['request_code']} | Tiêu đề: {d['title']} | Trạng thái: chờ phê duyệt"
+                            )
 
                     if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
                         res_txt, _ = await run_tool(
@@ -581,12 +753,13 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                     sys_parts = [
                         f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt tự nhiên, chính xác, ngắn gọn (3-5 câu).",
+                        "Mọi bước tra cứu dữ liệu và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng. Hãy nêu ngay kết quả thực tế.",
                         "Dùng thông tin từ 'Tài liệu liên quan' và ghi trích dẫn [1] tương ứng." if citations else "KHÔNG viết ký hiệu [1] vì không có tài liệu trích dẫn.",
                     ]
                     if tool_snippets:
                         sys_parts.append("Chỉ dùng đúng số liệu trong 'Dữ liệu hệ thống', giữ nguyên từng chữ số tiền tệ, không bịa thêm số liệu.")
                     if draft:
-                        sys_parts.append(f"Xác nhận rõ đã tạo phiếu nháp mã {draft['request_code']} đang chờ người duyệt.")
+                        sys_parts.append(f"Xác nhận rõ đã lập xong phiếu nháp mã {draft['request_code']} ({draft['title']}) đang chờ người duyệt.")
                     else:
                         sys_parts.append("KHÔNG nói đã tạo phiếu nháp hay mã phiếu vì lượt này không tạo phiếu.")
                     if mem_short:

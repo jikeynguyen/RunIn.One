@@ -200,9 +200,34 @@ function Bubble({ m }: { m: ChatMsg }) {
         {m.streaming && !m.content && <p className="flex items-center gap-1.5 text-xs text-ink-muted"><Loader2 size={12} className="animate-spin" /> Đang xử lý…</p>}
         {m.content && <p className="whitespace-pre-wrap text-sm">{m.content}</p>}
         {m.draft && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-            <span>Đã tạo phiếu nháp <b>{m.draft.request_code}</b> — {m.draft.status === "pending_approval" ? "đang chờ duyệt" : "bản nháp"}.</span>
-            <Link href="/approvals" className="text-xs font-medium underline">Xem Phê duyệt</Link>
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-sm text-emerald-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone="green">Phiếu nháp · {m.draft.request_code}</Badge>
+                <Badge tone={m.draft.status === "pending_approval" ? "amber" : "gray"}>
+                  {m.draft.status === "pending_approval" ? "Chờ phê duyệt" : "Bản nháp"}
+                </Badge>
+              </div>
+              <Link href={`/approvals?code=${encodeURIComponent(m.draft.request_code)}`} className="text-xs font-medium text-emerald-800 underline hover:text-emerald-950">
+                Mở phiếu trên Phê duyệt →
+              </Link>
+            </div>
+            <p className="mt-2 font-semibold text-slate-900">{m.draft.title}</p>
+            {m.draft.form_fields && m.draft.form_fields.length > 0 && (
+              <dl className="mt-2 grid gap-x-4 gap-y-1.5 rounded-md border border-emerald-200/80 bg-white/90 px-3 py-2 text-xs sm:grid-cols-2">
+                {m.draft.form_fields.map((f, idx) => (
+                  <div key={idx} className="min-w-0">
+                    <dt className="text-ink-muted">{f.label}</dt>
+                    <dd className="font-medium text-slate-800 break-words">{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {m.draft.exception && (
+              <p className="mt-2 rounded bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700">
+                Ngoại lệ vượt ngưỡng · {m.draft.exception.code}
+              </p>
+            )}
           </div>
         )}
         {m.citations && m.citations.length > 0 && (

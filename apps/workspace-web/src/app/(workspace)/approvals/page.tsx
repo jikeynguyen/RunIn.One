@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Check, FileDown, GitCompare, Loader2, Lock, MessageSquareWarning, RotateCcw, X } from "lucide-react";
 import { api, type ApprovalItem, type DeliveryBatch, type QuoteLineItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
@@ -14,12 +15,23 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { STATUS_LABEL, fmtDate, vnd } from "@/lib/utils";
 
 export default function ApprovalsPage() {
+  return (
+    <Suspense fallback={<div className="page text-sm text-ink-muted">Đang tải…</div>}>
+      <ApprovalsInner />
+    </Suspense>
+  );
+}
+
+function ApprovalsInner() {
+  const params = useSearchParams();
+  const targetCode = params.get("code")?.trim() ?? "";
   const { data, loading, error, reload } = useFetch<{ approvals: ApprovalItem[]; can_decide: boolean }>("/approvals");
   const [tab, setTab] = useState("pending");
   const [open, setOpen] = useState<ApprovalItem | null>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const autoOpened = useRef(false);
 
   const [revising, setRevising] = useState(false);
   const [revTitle, setRevTitle] = useState("");
@@ -28,7 +40,7 @@ export default function ApprovalsPage() {
 
   const list = (data?.approvals ?? []).filter((a) => (tab === "pending" ? a.decision === "pending" : a.decision !== "pending"));
 
-  function selectItem(a: ApprovalItem) {
+  const selectItem = useCallback((a: ApprovalItem) => {
     setOpen(a);
     setComment("");
     setErr("");
@@ -36,7 +48,17 @@ export default function ApprovalsPage() {
     setRevTitle(a.title);
     setRevText(String(a.payload.text ?? ""));
     setRevNote("");
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!targetCode || autoOpened.current || !data?.approvals?.length) return;
+    const match = data.approvals.find((a) => a.request_code.toLowerCase() === targetCode.toLowerCase());
+    if (match) {
+      autoOpened.current = true;
+      setTab(match.decision === "pending" ? "pending" : "done");
+      selectItem(match);
+    }
+  }, [targetCode, data, selectItem]);
 
   async function decide(decision: string) {
     if (!open) return;
@@ -152,14 +174,11 @@ export default function ApprovalsPage() {
                   <FileDown size={13} /> Tải PDF báo giá
                 </a>
               )}
-              <div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge tone={statusTone(open.decision)}>{STATUS_LABEL[open.decision]}</Badge>
-                  {open.decision !== "pending" && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600"><Lock size={11} /> Đã khóa v{open.version}</span>
-                  )}
-                  <span className="text-xs text-ink-muted">{open.app_name} · {open.created_by}</span>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {open.decision !== "pending" && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600"><Lock size={11} /> Đã khóa v{open.version}</span>
+                )}
+                <span className="text-xs text-ink-muted">{open.app_name} · {open.created_by}</span>
               </div>
 
               {prevSnap && (
@@ -182,6 +201,20 @@ export default function ApprovalsPage() {
                       )}
                     </div>
                   </div>
+                </div>
+              )}
+
+              {Array.isArray(open.payload.form_fields) && open.payload.form_fields.length > 0 && (
+                <div className="rounded-lg border border-line bg-white p-3 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Thông tin phiếu đề nghị</p>
+                  <dl className="grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
+                    {(open.payload.form_fields as { label?: string; value?: string }[]).map((f, idx) => (
+                      <div key={idx} className="min-w-0">
+                        <dt className="text-ink-muted">{String(f.label ?? "")}</dt>
+                        <dd className="font-medium text-slate-800 break-words">{String(f.value ?? "")}</dd>
+                      </div>
+                    ))}
+                  </dl>
                 </div>
               )}
 

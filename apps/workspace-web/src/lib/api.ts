@@ -128,7 +128,16 @@ export const LEVEL_LABEL: Record<string, string> = { public: "Công khai", inter
 
 export interface ChatThread { id: number; title: string; agent_key: string; updated_at: string | null }
 export interface ChatStep { label: string; detail?: string }
-export interface ChatDraft { request_code: string; title: string; status: string; app_key: string }
+export interface ChatDraft {
+  request_code: string;
+  title: string;
+  status: string;
+  app_key: string;
+  app_name?: string;
+  form_fields?: { label: string; value: string }[];
+  summary_text?: string;
+  exception?: { code: string; reasons?: string[] } | null;
+}
 export interface ChatMsg {
   id: number | string; role: "user" | "assistant"; content: string; steps?: ChatStep[]; citations?: CitationHit[]; draft?: ChatDraft | null;
   model_used?: string; tokens?: number; route_type?: string; agenticos_run_id?: string; streaming?: boolean;
