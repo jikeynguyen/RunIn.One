@@ -20,7 +20,13 @@ from ..models import (
 from ..rag import hybrid_search
 from ..crypto import unseal
 from .governance import evaluate_exception, next_decision_code, next_exception_code
-from .workspace import CODE_PREFIX, RESTRICTED, next_code, normalize
+from .workspace import CODE_PREFIX, RESTRICTED, normalize
+
+
+async def next_code(db: AsyncSession, org_id: int, prefix: str) -> str:
+    n = (await db.execute(select(func.count()).select_from(ServiceRequest).where(ServiceRequest.organization_id == org_id))).scalar_one()
+    yymm = datetime.now(timezone.utc).strftime("%y%m")
+    return f"{prefix}-{yymm}-{n + 1:03d}"
 
 router = APIRouter()
 
