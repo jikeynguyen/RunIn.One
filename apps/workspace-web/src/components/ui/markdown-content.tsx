@@ -8,6 +8,7 @@ export interface MarkdownCitation {
   n: number;
   document_id: number;
   document_title?: string;
+  url?: string;
 }
 
 function renderInline(
@@ -76,7 +77,20 @@ function renderInline(
     } else if (m[2]) {
       const num = Number(m[2]);
       const hit = citations?.find((c) => c.n === num);
-      if (hit) {
+      if (hit?.url) {
+        nodes.push(
+          <a
+            key={k}
+            href={hit.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={hit.document_title || `Nguồn web [${num}]`}
+            className="mx-0.5 inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 align-baseline"
+          >
+            [{num}]
+          </a>,
+        );
+      } else if (hit && hit.document_id > 0) {
         nodes.push(
           <Link
             key={k}

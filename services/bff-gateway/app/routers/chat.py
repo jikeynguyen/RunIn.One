@@ -26,6 +26,7 @@ from ..models import (
 )
 from ..pii import mask_pii, unmask_pii
 from ..rag import extract_sections, hybrid_search, readable_documents
+from ..web_search import search_internet, should_auto_search_web
 from .governance import _matrix, build_deterministic_guardrail
 from .workspace import RESTRICTED, RequestBody, create_request, normalize
 
@@ -89,6 +90,7 @@ class ChatBody(BaseModel):
     use_knowledge: bool = True
     document_ids: list[int] | None = None
     use_enterprise_data: bool = True
+    use_web_search: bool = True
     use_agenticos: bool = False
     mock_ai: bool = False
     ai_preference: str = "auto"  # "auto" | "local" | "cloud"
@@ -736,11 +738,12 @@ def _build_chat_artifact(
             "draft": draft,
         }
 
-    if citations or docs_catalog:
+    internal_citations = [c for c in citations if not c.get("url") and c.get("document_id")]
+    if internal_citations or docs_catalog:
         return {
             "type": "knowledge_brief",
             "title": "Đối chiếu Kho tri thức & Quy chế THH",
-            "citations": citations[:6],
+            "citations": internal_citations[:6],
             "catalog": docs_catalog[:15],
         }
     return None
@@ -1107,6 +1110,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     wants_task = any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec"))
                     local_targets = _select_local_targets(nm) if body.use_enterprise_data else []
                     is_multi_agent = len(team) >= 2
+                    wants_web = body.use_web_search and should_auto_search_web(
+                        body.message, citations, local_targets, wants_draft, wants_task, wants_catalog
+                    )
 
                     plan_steps = []
                     if is_multi_agent:
@@ -1115,6 +1121,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         yield sse("team", {"agents": team})
                     if body.use_knowledge:
                         plan_steps.append({"id": "kb", "label": "Tra cứu Kho tri thức THH (RAG)", "status": "done" if citations else "skipped"})
+                    if wants_web:
+                        plan_steps.append({"id": "web", "label": "Tìm kiếm Internet trực tuyến", "status": "running"})
                     if wants_catalog:
                         plan_steps.append({"id": "catalog", "label": "Liệt kê danh mục tài liệu nội bộ", "status": "running"})
                     for tgt in local_targets:
@@ -1153,6 +1161,44 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
 
                     guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
+
+                    web_context = ""
+                    web_hits: list[dict] = []
+                    if wants_web:
+                        yield sse("step", {"label": "Tìm kiếm Internet", "state": "running"})
+                        web_hits = await search_internet(body.message, max_results=4)
+                        if web_hits:
+                            web_lines = []
+                            start_n = len(citations) + 1
+                            for idx_w, wh in enumerate(web_hits):
+                                n_num = start_n + idx_w
+                                cit_obj = {
+                                    "n": n_num,
+                                    "kind": "web",
+                                    "document_id": 0,
+                                    "document_title": wh["title"][:160],
+                                    "version": "Web",
+                                    "effective_date": (wh.get("published") or "")[:25],
+                                    "issuer": wh["source"],
+                                    "security_level": "public",
+                                    "chunk_index": 0,
+                                    "section_title": wh["source"],
+                                    "location_label": wh["url"],
+                                    "url": wh["url"],
+                                    "excerpt": (wh.get("snippet") or wh["title"])[:360],
+                                    "score": 1.0,
+                                }
+                                citations.append(cit_obj)
+                                web_lines.append(
+                                    f"[{n_num}] {cit_obj['document_title']} ({cit_obj['section_title']}) — {cit_obj['url']}\n{cit_obj['excerpt']}"
+                                )
+                            web_context = "\n\n".join(web_lines)
+                            yield sse("citations", {"citations": citations})
+                            st_w = {"label": "Tìm kiếm Internet", "detail": f"{len(web_hits)} nguồn web"}
+                        else:
+                            st_w = {"label": "Tìm kiếm Internet", "detail": "0 nguồn mới, dùng tri thức chuyên môn"}
+                        steps.append(st_w)
+                        yield sse("step", st_w)
 
                     if is_multi_agent:
                         for member in team:
@@ -1227,6 +1273,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         "Lớp 1 — Căn cứ nội bộ: Nếu có 'Tài liệu liên quan' hoặc 'Dữ liệu hệ thống', bám sát đúng số liệu thật và ghi trích dẫn [1]..[4] tương ứng; tuyệt đối không bịa số liệu nội bộ THH." if citations else "KHÔNG tự bịa ký hiệu trích dẫn [1] khi không có tài liệu trích dẫn.",
                         f"Lớp 2 — Chuyên môn sâu: Khi câu hỏi mở rộng vượt ra ngoài dữ liệu mẫu có sẵn (ví dụ: chiến lược kinh doanh, phân tích rủi ro pháp lý/hợp đồng, tài chính doanh nghiệp, quản trị dự án, kỹ thuật CNTT/STEM, soạn thảo điều khoản/văn bản...), TUYỆT ĐỐI KHÔNG từ chối hay trả lời cộc lốc 'tôi không biết'. Hãy vận dụng kiến thức chuyên môn sâu của vai trò {agent_name} để phân tích đầy đủ, có cấu trúc: (1) Phân tích bản chất & rủi ro, (2) Giải pháp/điều khoản đề xuất cụ thể, (3) Checklist hành động thực tế.",
                     ]
+                    if web_hits:
+                        sys_parts.append(
+                            "Đã có kết quả tìm kiếm trực tuyến từ Internet bên dưới. Hãy tổng hợp thông tin đầy đủ, khách quan bằng tiếng Việt từ các nguồn này, gắn số trích dẫn [1], [2]... tương ứng hoặc link Markdown [Tên nguồn](URL) để người dùng bấm kiểm chứng. TUYỆT ĐỐI KHÔNG nói 'tôi không có thông tin' khi nguồn web đã có dữ kiện."
+                        )
                     if is_multi_agent:
                         sys_parts.append("Đây là phiên phối hợp ĐA AGENT: hãy tổng hợp kết quả từng Agent (@tag) thành một kết luận thống nhất, rõ bước tiếp theo và người chịu trách nhiệm.")
                     if guard_txt:
@@ -1251,6 +1301,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     user_local = ""
                     if context:
                         user_local += f"Tài liệu liên quan:\n{context}\n\n"
+                    if web_context:
+                        user_local += f"Kết quả tìm kiếm Internet trực tuyến:\n{web_context}\n\n"
                     if att_block:
                         user_local += f"{att_block}\n\n"
                     if tool_snippets:

@@ -125,6 +125,7 @@ export interface DocumentDetail extends DocumentItem {
 export interface CitationHit {
   n: number; document_id: number; document_title: string; version: string; effective_date: string; issuer: string; security_level: string;
   chunk_index: number; section_title: string; location_label: string; excerpt: string; score: number;
+  url?: string; kind?: "kb" | "web";
 }
 export interface SearchResult { grounded_answer: string; citations: CitationHit[]; searched_doc_count: number }
 export const LEVEL_LABEL: Record<string, string> = { public: "Công khai", internal: "Nội bộ", sensitive: "Nhạy cảm", confidential: "Mật" };

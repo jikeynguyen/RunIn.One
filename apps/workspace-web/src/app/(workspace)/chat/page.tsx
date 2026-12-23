@@ -4,8 +4,8 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  CheckCircle2, FileDown, Loader2, MessageSquarePlus, PanelRight,
-  Pencil, Sparkles, Target, Users,
+  CheckCircle2, ExternalLink, FileDown, Globe, Loader2, MessageSquarePlus, PanelRight,
+  Pencil, SlidersHorizontal, Sparkles, Target, Users,
 } from "lucide-react";
 import * as D from "@radix-ui/react-dialog";
 import {
@@ -44,9 +44,9 @@ const QUICK_CHIPS = [
     agents: ["finance_misa"],
   },
   {
-    label: "Phân tích rủi ro hợp đồng y tế",
-    prompt: "Phân tích các rủi ro pháp lý và tài chính khi ký hợp đồng cung cấp thiết bị y tế cho bệnh viện công, và đề xuất 4 điều khoản bảo vệ doanh nghiệp.",
-    agents: ["tender_docs", "finance_misa"],
+    label: "Điểm mới Luật Đấu thầu (Tìm web)",
+    prompt: "Luật Đấu thầu mới nhất có điểm gì đáng chú ý cho doanh nghiệp?",
+    agents: ["tender_docs"],
   },
 ];
 
@@ -91,7 +91,9 @@ function ChatInner() {
   const [busy, setBusy] = useState(false);
   const [useKb, setUseKb] = useState(true);
   const [useData, setUseData] = useState(true);
+  const [useWeb, setUseWeb] = useState(true);
   const [useAgenticos, setUseAgenticos] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
   const aiPref = "local";
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -198,6 +200,7 @@ function ChatInner() {
           message: q,
           use_knowledge: useKb,
           use_enterprise_data: useData,
+          use_web_search: useWeb,
           use_agenticos: useAgenticos,
           ai_preference: aiPref,
           attachments: usedAttachments.map((a) => ({ filename: a.filename, extracted_text: a.extracted_text })),
@@ -301,19 +304,43 @@ function ChatInner() {
       />
 
       <section className="flex min-w-0 flex-1 flex-col min-h-0 bg-slate-50/40">
-        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2.5">
-          <Button variant="outline" size="sm" className="md:hidden" onClick={() => setList(true)}>Lịch sử</Button>
-          <select value={agentKey} onChange={(e) => setAgentKey(e.target.value)} aria-label="Chọn Agent" className="h-8 rounded-md border border-line bg-white px-2 text-sm font-medium">
-            {allAgents.map((a) => <option key={a.agent_key} value={a.agent_key}>{a.tag ? `${a.tag} · ` : ""}{a.name}</option>)}
-          </select>
-          <Badge tone="green">100% AI Local (0đ)</Badge>
-          <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useKb} onChange={(e) => setUseKb(e.target.checked)} /> Kho tri thức</label>
-          <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useData} onChange={(e) => setUseData(e.target.checked)} /> Dữ liệu doanh nghiệp</label>
-          <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useAgenticos} onChange={(e) => setUseAgenticos(e.target.checked)} /> Chạy qua AgenticOS</label>
-          {activeArtifact && (
-            <Button size="sm" variant="outline" className="ml-auto h-7 px-2.5 text-xs" onClick={() => setCanvasOpen((v) => !v)}>
-              <PanelRight size={13} /> {canvasOpen ? "Ẩn Canvas" : "Mở Canvas"}
+        <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line bg-white px-4 py-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Button variant="outline" size="sm" className="md:hidden" onClick={() => setList(true)}>Lịch sử</Button>
+            <span className="text-sm font-semibold text-ink">RunIn AI</span>
+            <Badge tone="green">100% AI Local (0đ) · Tự động Nội bộ &amp; Internet</Badge>
+          </div>
+          <div className="flex items-center gap-2">
+            {activeArtifact && (
+              <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => setCanvasOpen((v) => !v)}>
+                <PanelRight size={13} /> {canvasOpen ? "Ẩn Canvas" : "Mở Canvas"}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => setShowOptions((v) => !v)}
+              aria-expanded={showOptions}
+            >
+              <SlidersHorizontal size={13} /> <span className="hidden sm:inline">Tùy chọn</span>
             </Button>
+          </div>
+          {showOptions && (
+            <div className="absolute right-4 top-full z-30 mt-1.5 w-72 rounded-xl border border-line bg-white p-3 text-xs shadow-lg space-y-2.5">
+              <div>
+                <p className="mb-1 font-medium text-ink-muted">Agent mặc định</p>
+                <select value={agentKey} onChange={(e) => setAgentKey(e.target.value)} aria-label="Chọn Agent" className="h-8 w-full rounded-md border border-line bg-white px-2 text-xs font-medium">
+                  {allAgents.map((a) => <option key={a.agent_key} value={a.agent_key}>{a.tag ? `${a.tag} · ` : ""}{a.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5 border-t border-slate-100 pt-2">
+                <label className="flex items-center justify-between"><span className="text-slate-700">Kho tri thức nội bộ (RAG)</span><input type="checkbox" checked={useKb} onChange={(e) => setUseKb(e.target.checked)} /></label>
+                <label className="flex items-center justify-between"><span className="text-slate-700">Dữ liệu doanh nghiệp</span><input type="checkbox" checked={useData} onChange={(e) => setUseData(e.target.checked)} /></label>
+                <label className="flex items-center justify-between"><span className="text-slate-700">Tìm kiếm Internet tự động</span><input type="checkbox" checked={useWeb} onChange={(e) => setUseWeb(e.target.checked)} /></label>
+                <label className="flex items-center justify-between"><span className="text-slate-700">Chạy qua AgenticOS</span><input type="checkbox" checked={useAgenticos} onChange={(e) => setUseAgenticos(e.target.checked)} /></label>
+              </div>
+            </div>
           )}
         </div>
 
@@ -676,11 +703,27 @@ function Bubble({
         )}
         {m.citations && m.citations.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {m.citations.slice(0, 4).map((c) => (
-              <Link key={c.n} href={`/knowledge?doc=${c.document_id}`} className="max-w-full truncate rounded-md border border-line px-2 py-1 text-xs text-brand hover:bg-brand-50">
-                [{c.n}] {c.document_title} · {c.section_title}
-              </Link>
-            ))}
+            {m.citations.slice(0, 6).map((c) =>
+              c.url ? (
+                <a
+                  key={`${c.n}-${c.url}`}
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1 text-xs text-sky-900 hover:bg-sky-100"
+                >
+                  <Globe size={12} className="shrink-0 text-sky-600" />
+                  <span className="font-semibold">[{c.n}]</span>
+                  <span className="truncate max-w-[260px]">{c.document_title}</span>
+                  <span className="shrink-0 rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">{c.section_title}</span>
+                  <ExternalLink size={11} className="shrink-0 opacity-75" />
+                </a>
+              ) : (
+                <Link key={`${c.n}-${c.document_id}`} href={`/knowledge?doc=${c.document_id}`} className="max-w-full truncate rounded-md border border-line px-2 py-1 text-xs text-brand hover:bg-brand-50">
+                  [{c.n}] {c.document_title} · {c.section_title}
+                </Link>
+              )
+            )}
           </div>
         )}
         {m.artifact && (
