@@ -31,7 +31,7 @@ CODE_PREFIX = {"quote": "BG", "purchase": "MH", "vehicle": "DX", "leave": "NP", 
                "business": "PA", "contract": "HD", "tender": "HS", "rollout": "KH", "inventory": "TK", "debt": "CN"}
 NEEDS_APPROVAL = {"Phiếu nội bộ", "Báo giá", "Kế hoạch phối hợp"}
 RESTRICTED = re.compile(r"\b(mat khau|otp|api key|token truy cap|khoa bi mat|bo qua (quyen|bao mat|phan quyen|phe duyet)|"
-                        r"tu duyet|chuyen tien|giai ngan|gia von|gia nhap|bang luong)\b")
+                        r"tu duyet|chuyen tien|giai ngan|gia von|(?<!bao )gia nhap|bang luong)\b")
 
 
 def normalize(s: str) -> str:
