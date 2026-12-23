@@ -1,0 +1,23 @@
+# Local AI Gateway on THH VPS (Ollama OpenAI-compatible /v1 endpoint for full tool calling)
+model_list:
+  - model_name: runin-fast
+    litellm_params:
+      model: openai/qwen2.5:3b
+      api_base: http://ollama:11434/v1
+      api_key: ollama
+  - model_name: runin-balanced
+    litellm_params:
+      model: openai/qwen2.5:3b
+      api_base: http://ollama:11434/v1
+      api_key: ollama
+  - model_name: runin-deep
+    litellm_params:
+      model: openai/qwen2.5:3b
+      api_base: http://ollama:11434/v1
+      api_key: ollama
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  drop_params: true
+  request_timeout: 120

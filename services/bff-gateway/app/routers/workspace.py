@@ -64,6 +64,11 @@ async def health(db: AsyncSession = Depends(get_db)):
                     out[key] = "error"
             except Exception:
                 out[key] = "error"
+        if settings.local_llm_url:
+            try:
+                out["ollama"] = "ok" if (await cl.get(settings.local_llm_url.rstrip("/") + "/api/tags")).status_code == 200 else "error"
+            except Exception:
+                out["ollama"] = "error"
     if not await nocobase_client.check_health():
         out["nocobase"] = "error"
         out["status"] = "degraded"

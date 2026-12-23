@@ -1,8 +1,10 @@
 """Unified WorkCase (CASE-YYMM-###) 4-stage engine, AI Memory/Jobs, and Kênh nhóm / DLP endpoints."""
 
 from datetime import datetime, timedelta, timezone
+import json
 import re
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -10,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import Session, get_session
 from ..clients import google_live, telegram_mtproto
+from ..config import settings
 from ..db import get_db
 from ..models import (
     AiJobRun, AiMemoryItem, ApprovalRecord, AuditLog, BoardDecision,
@@ -76,6 +79,38 @@ def _parse_meeting_time(text: str) -> tuple[str, str]:
     else:
         ev_time = "14:00"
     return ev_date, ev_time
+
+
+async def _llm_analyze_case(org_name: str, subject: str, body: str, checks_summary: str) -> dict | None:
+    """Use configured Local/Cloud LLM via LiteLLM to analyze natural-language WorkCase & draft reply."""
+    prompt = (
+        f"Bạn là AI Agent điều phối công việc của {org_name}. Phân tích thư/yêu cầu sau và chỉ trả về JSON thuần (không markdown):\n"
+        '{"summary":"tóm tắt 1 câu","draft_reply":"thư phản hồi tiếng Việt lịch sự ngắn 3-4 dòng",'
+        '"actions":[{"action_type":"quote_approval|advance_approval|calendar|task","title":"tên đầu việc ngắn gọn","department":"tên phòng ban"}]}\n\n'
+        f"Tiêu đề: {subject[:220]}\nNội dung: {body[:1200]}\nKiểm tra 4 lớp: {checks_summary[:400]}"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=35) as cl:
+            r = await cl.post(
+                settings.litellm_url + "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+                json={
+                    "model": "runin-fast",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                    "max_tokens": 420,
+                },
+            )
+        if r.status_code != 200:
+            return None
+        raw = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if not m:
+            return None
+        parsed = json.loads(m.group(0))
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
 
 
 async def analyze_and_build_case(
@@ -305,6 +340,58 @@ async def analyze_and_build_case(
         + (f"\nLưu ý: Một số hạng mục vượt hạn mức COS-BOD-03 đã được trình Ban Giám đốc duyệt ngoại lệ.\n" if has_red else "")
         + "\nTrân trọng."
     )
+
+    if settings.ai_mode == "local" or settings.openai_api_key:
+        checks_summary = "; ".join(f"{c['layer']}: {c['detail']}" for c in (case.checks_json or []))
+        llm_out = await _llm_analyze_case(sess.org.name, case.subject, case.body, checks_summary)
+        if llm_out:
+            non_reply_count = sum(1 for a in actions_created if a.action_type != "reply")
+            llm_actions = llm_out.get("actions") if isinstance(llm_out.get("actions"), list) else []
+            if non_reply_count <= 1 and llm_actions:
+                existing_titles = {normalize(a.title) for a in actions_created}
+                for item in llm_actions[:3]:
+                    if not isinstance(item, dict):
+                        continue
+                    a_title = str(item.get("title") or "").strip()[:140]
+                    if not a_title or normalize(a_title) in existing_titles:
+                        continue
+                    a_type = str(item.get("action_type") or "task")
+                    if a_type not in ("quote_approval", "advance_approval", "calendar", "task"):
+                        a_type = "task"
+                    dept = str(item.get("department") or "Nghiệp vụ").strip()[:80]
+                    exc_cat = "quote" if a_type == "quote_approval" else ("advance" if a_type == "advance_approval" else "purchase")
+                    exc = evaluate_exception(exc_cat, f"{a_title}\n{full_text}", None, sess.org.settings_json)
+                    light = "red" if exc else "green"
+                    req_role = "ceo" if exc else "lead"
+                    if exc:
+                        has_red = True
+                        case.risk_level = "red"
+                    new_act = CaseAction(
+                        organization_id=sess.org.id,
+                        case_id=case.id,
+                        action_type=a_type,
+                        title=a_title,
+                        detail=("; ".join(exc["reasons"]) if exc else "AI Agent bóc tách theo ngữ cảnh"),
+                        department=dept,
+                        assignee_name="Ban Giám đốc" if exc else sess.user.full_name,
+                        required_role=req_role,
+                        traffic_light=light,
+                        rule_ref=exc["rule_ref"] if exc else "AI Agent + SOP",
+                        payload_json={"text": a_title, "exception": exc},
+                    )
+                    db.add(new_act)
+                    actions_created.append(new_act)
+                    existing_titles.add(normalize(a_title))
+            draft_txt = str(llm_out.get("draft_reply") or "").strip()
+            if len(draft_txt) >= 20:
+                case.draft_reply = draft_txt[:2000]
+            db.add(CaseEvent(
+                organization_id=sess.org.id,
+                case_id=case.id,
+                actor_name=f"AI Agent ({settings.llm_model_label})",
+                event_type="agent.analyzed",
+                summary=str(llm_out.get("summary") or "Đã phân tích ngữ nghĩa & soạn bản nháp phản hồi bằng Local AI Agent")[:240],
+            ))
 
     db.add(CaseEvent(
         organization_id=sess.org.id,

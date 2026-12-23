@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import Session, get_session
 from ..clients import nocobase as nocobase_client
 from ..clients import telegram_mtproto
+from ..config import settings
 from ..db import get_db
 from ..models import AuditLog, Customer, ListeningConversation, ListeningMessage, User, UserConnectedAccount, WorkTask
 from ..rag import hybrid_search
@@ -72,6 +74,28 @@ async def build_grounded_draft(db: AsyncSession, sess: Session, text: str, cust:
         draft = f"Dạ chào anh/chị, hệ thống đã ghi nhận yêu cầu cho hồ sơ {cust.name} ({cust.customer_code}). Bộ phận phụ trách đang đối chiếu và sẽ phản hồi sớm ạ."
     else:
         draft = "Dạ chào anh/chị, em đã tiếp nhận thông tin và đang chuyển bộ phận phụ trách kiểm tra dữ liệu trước khi phản hồi chính thức ạ."
+
+    if settings.ai_mode == "local" or settings.openai_api_key:
+        rag_ctx = "\n".join(f"[{h['n']}] {h['document_title']} ({h['section_title']}): {h['excerpt'][:260]}" for h in hits)
+        cust_ctx = f"Khách hàng: {cust.name} ({cust.customer_code})" if cust else "Khách hàng mới"
+        prompt = (
+            f"Bạn là trợ lý CSKH của {sess.org.name}. Hãy soạn bản nháp trả lời ngắn gọn (2-4 câu) bằng tiếng Việt lịch sự.\n"
+            + (f"Giữ trích dẫn [1] nếu dùng thông tin từ tài liệu:\n{rag_ctx}\n" if rag_ctx else "")
+            + f"{cust_ctx}\nTin nhắn khách hàng: {text[:500]}"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=25) as cl:
+                r = await cl.post(
+                    settings.litellm_url + "/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+                    json={"model": "runin-fast", "messages": [{"role": "user", "content": prompt}], "temperature": 0.2, "max_tokens": 220},
+                )
+            if r.status_code == 200:
+                ai_txt = (((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+                if len(ai_txt) >= 20:
+                    draft = ai_txt[:1200]
+        except Exception:
+            pass
 
     exc = evaluate_exception("quote", text, None, sess.org.settings_json)
     if exc:

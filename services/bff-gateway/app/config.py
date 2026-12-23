@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     s3_secret_key: str = "runinadmin123"
     s3_bucket: str = "runin-docs"
     openai_api_key: str = ""
+    ai_mode: str = "cloud"                  # "cloud" | "local"
+    llm_model_label: str = "gpt-4o-mini"
+    local_llm_url: str = ""                 # e.g. http://ollama:11434
+    llm_timeout_seconds: int = 120
     docling_serve_url: str = ""
     litellm_master_key: str = "sk-runin-dev-litellm"
     mcp_gateway_url: str = "http://mcp-gateway:8200"

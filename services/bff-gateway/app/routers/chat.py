@@ -21,7 +21,6 @@ from .workspace import RESTRICTED, RequestBody, create_request, normalize
 
 router = APIRouter()
 MODEL_ALIAS = "runin-fast"
-MODEL_LABEL = "gpt-4o-mini"
 MAX_TOKENS = 700
 MAX_STEPS = 6
 
@@ -170,7 +169,7 @@ async def call_llm(messages: list[dict], allow_tools: bool = True) -> dict:
     payload: dict = {"model": MODEL_ALIAS, "messages": messages, "max_tokens": MAX_TOKENS, "temperature": 0.2}
     if allow_tools:
         payload["tools"] = TOOLS
-    async with httpx.AsyncClient(timeout=45) as cl:
+    async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as cl:
         r = await cl.post(settings.litellm_url + "/v1/chat/completions",
                           headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
                           json=payload)
@@ -225,10 +224,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 yield sse("citations", {"citations": citations})
                 context = "\n".join(f"[{c['n']}] {c['document_title']} · {c['section_title']}: {c['excerpt'][:350]}" for c in citations)
 
-            if body.mock_ai or not settings.openai_api_key:
+            if body.mock_ai or (settings.ai_mode != "local" and not settings.openai_api_key):
                 answer = grounded or "Chế độ tra cứu trực tiếp: chưa bật AI."
             elif body.use_agenticos and agenticos_id and settings.agenticos_api_key:
-                route, model = "agenticos", f"agenticos/{MODEL_LABEL}"
+                route, model = "agenticos", f"agenticos/{settings.llm_model_label}"
                 masked, mapping = mask_pii(body.message)
                 prompt_text = (f"Tổ chức: {sess.org.name}. Vai trò: {agent_name}.\n"
                                + (f"Tài liệu liên quan (trích dẫn [1], [2]):\n{context}\n\n" if context else "")
@@ -244,7 +243,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 steps.append({"label": "Thực thi qua AgenticOS Runtime", "detail": f"Run {agenticos_run_id[:8]}" if agenticos_run_id else ""})
                 yield sse("step", steps[-1])
             else:
-                route, model = "cloud", MODEL_LABEL
+                is_local = settings.ai_mode == "local"
+                route = "local" if is_local else "cloud"
+                model = settings.llm_model_label
                 masked, mapping = mask_pii(body.message)
                 msgs = [{"role": "system", "content": SYSTEM.format(org=sess.org.name, agent=agent_name) + ("\n" + agent_prompt if agent_prompt else "")},
                         {"role": "user", "content": (f"Tài liệu liên quan:\n{context}\n\n" if context else "") + f"Câu hỏi: {masked}"}]
@@ -315,7 +316,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         for i in range(0, len(answer), 48):
             yield sse("delta", {"text": answer[i:i + 48]})
             await asyncio.sleep(0)
-        cost = cost_micros(p_tok, c_tok)
+        cost = 0 if route == "local" else cost_micros(p_tok, c_tok)
         async with SessionLocal() as db3:
             m = ChatMessage(organization_id=sess.org.id, thread_id=thread_id, role="assistant", content=answer, steps_json=steps,
                             citations_json=citations, draft_json=draft, model_used=model, prompt_tokens=p_tok, completion_tokens=c_tok,
@@ -379,17 +380,32 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
             litellm_ok = (await cl.get(settings.litellm_url + "/health/liveliness")).status_code == 200
     except Exception:
         pass
+    ollama_info = None
+    if settings.local_llm_url:
+        ollama_ok, ollama_models = False, []
+        try:
+            async with httpx.AsyncClient(timeout=3) as cl:
+                or_res = await cl.get(settings.local_llm_url.rstrip("/") + "/api/tags")
+                if or_res.status_code == 200:
+                    ollama_ok = True
+                    ollama_models = [m.get("name", "") for m in (or_res.json().get("models") or []) if m.get("name")]
+        except Exception:
+            pass
+        ollama_info = {"online": ollama_ok, "models": ollama_models, "url": settings.local_llm_url}
     synced_agents = (await db.execute(select(func.count()).select_from(AgentProfile).where(
         AgentProfile.organization_id == sess.org.id, AgentProfile.agenticos_agent_id != ""))).scalar_one()
+    cores_dict = {
+        "nocobase": {"online": nb_ok, "url": settings.nocobase_public_url, "counts": nb_counts},
+        "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents},
+        "litellm": {"online": litellm_ok, "model": settings.llm_model_label, "mode": settings.ai_mode},
+    }
+    if ollama_info is not None:
+        cores_dict["ollama"] = ollama_info
     return {"requests_by_status": by_status,
             "usage": {"total_calls": len(logs), "direct_calls": sum(1 for l in logs if l.route_type == "direct"),
                       "cloud_calls": sum(1 for l in logs if l.route_type in ("cloud", "agenticos")), "local_calls": sum(1 for l in logs if l.route_type == "local"),
                       "prompt_tokens": sum(l.prompt_tokens for l in logs), "completion_tokens": sum(l.completion_tokens for l in logs),
                       "cost_usd": round(sum(l.cost_usd_micros for l in logs) / 1e6, 6)},
             "by_department": agg("department"), "by_agent": agg("agent_key"), "mcp": {"online": mcp_ok, "mode": "code-mode-readonly-sandbox"}, "mcp_adapters": adapters,
-            "cores": {
-                "nocobase": {"online": nb_ok, "url": settings.nocobase_public_url, "counts": nb_counts},
-                "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents},
-                "litellm": {"online": litellm_ok, "model": MODEL_LABEL},
-            },
+            "cores": cores_dict,
             "scope": "own" if sess.role == "staff" else "org"}
