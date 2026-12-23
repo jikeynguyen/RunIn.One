@@ -181,6 +181,73 @@ async def call_llm(messages: list[dict], allow_tools: bool = True) -> dict:
     return r.json()
 
 
+def _select_local_targets(norm_msg: str) -> list[str]:
+    targets: list[str] = []
+    if any(k in norm_msg for k in ("khach hang", "bach mai", "sao khue", "cong no", "bao gia", "kiosk", "an linh", "bac nam")):
+        targets.append("customers")
+    if any(k in norm_msg for k in ("duyet", "phieu", "phe duyet", "chiet khau", "ngoai le")):
+        targets.append("approvals")
+    if any(k in norm_msg for k in ("workcase", "case", "ho so")):
+        targets.append("cases")
+    if any(k in norm_msg for k in ("hop thu", "email", "thu", "tin nhan", "gmail")):
+        targets.append("inbox")
+    if any(k in norm_msg for k in ("ban giam doc", "bgd", "kpi", "dieu hanh", "quyet dinh")):
+        targets.append("board_pack")
+    return (targets or ["customers"])[:2]
+
+
+def _pick_local_draft_app(norm_msg: str) -> str:
+    if "tam ung" in norm_msg:
+        return "advance"
+    if "mua" in norm_msg:
+        return "purchase"
+    if "xe" in norm_msg:
+        return "vehicle"
+    if "nghi phep" in norm_msg:
+        return "leave"
+    if "bao gia" in norm_msg or "chiet khau" in norm_msg:
+        return "quote"
+    return "purchase"
+
+
+async def stream_llm_local(messages: list[dict], max_tokens: int = 320):
+    payload = {
+        "model": MODEL_ALIAS,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": 0.15,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+    async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as cl:
+        async with cl.stream(
+            "POST",
+            settings.litellm_url + "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+            json=payload,
+        ) as r:
+            if r.status_code != 200:
+                raise RuntimeError(f"AI trả lỗi {r.status_code}")
+            async for line in r.aiter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                raw = line[5:].strip()
+                if raw == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(raw)
+                except Exception:
+                    continue
+                u = chunk.get("usage")
+                if u:
+                    yield ("usage", int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+                choices = chunk.get("choices") or []
+                if choices:
+                    delta = (choices[0].get("delta") or {}).get("content")
+                    if delta:
+                        yield ("delta", delta)
+
+
 @router.post("/chat/stream")
 async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=Depends(get_db)):
     if RESTRICTED.search(normalize(body.message)):
@@ -213,6 +280,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         route = "direct"
         model = "tra-cuu-truc-tiep"
         agenticos_run_id = ""
+        already_streamed = False
         yield sse("start", {"thread_id": thread_id})
         try:
             context = ""
@@ -248,9 +316,80 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 c_tok = int(ag_res.get("output_tokens") or usage.get("output_tokens") or usage.get("completion_tokens") or 0)
                 steps.append({"label": "Thực thi qua AgenticOS Runtime", "detail": f"Run {agenticos_run_id[:8]}" if agenticos_run_id else ""})
                 yield sse("step", steps[-1])
+            elif is_local := (settings.ai_mode == "local"):
+                route = "local"
+                model = settings.llm_model_label
+                masked, mapping = mask_pii(body.message)
+                nm = normalize(body.message)
+                tool_snippets: list[str] = []
+
+                if body.use_enterprise_data:
+                    for tgt in _select_local_targets(nm):
+                        yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
+                        res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id)
+                        step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
+                        steps.append(step_obj)
+                        yield sse("step", step_obj)
+                        tool_snippets.append(f"[{tgt}]: {res_txt[:1000]}")
+
+                if any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "de nghi", "xin duyet", "tao de nghi", "lap de nghi")):
+                    app_key = _pick_local_draft_app(nm)
+                    res_txt, d = await run_tool(
+                        "draft_service_request",
+                        {"app_key": app_key, "title": body.message[:110], "text": body.message},
+                        sess, cookie, thread_id,
+                    )
+                    step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
+                    steps.append(step_obj)
+                    yield sse("step", step_obj)
+                    if d:
+                        draft = d
+                        yield sse("draft", d)
+                        tool_snippets.append(f"[phiếu nháp vừa tạo]: {json.dumps(d, ensure_ascii=False)}")
+
+                if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
+                    res_txt, _ = await run_tool(
+                        "create_work_task",
+                        {"title": body.message[:140], "assignee_name": sess.user.full_name, "priority": "medium"},
+                        sess, cookie, thread_id,
+                    )
+                    step_obj = {"label": "Tạo công việc mới", "detail": "đã lưu WorkTask"}
+                    steps.append(step_obj)
+                    yield sse("step", step_obj)
+                    tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
+
+                mem_short = "\n".join(org_memory.splitlines()[:4]) if org_memory else ""
+                sys_local = (
+                    f"Bạn là {agent_name} của {sess.org.name}. "
+                    "Dựa đúng vào dữ liệu thật và kết quả công cụ dưới đây, trả lời trực tiếp bằng tiếng Việt ngắn gọn (3-5 câu), "
+                    "nêu rõ số liệu thật, trích dẫn [1] nếu dùng tài liệu, và xác nhận mã phiếu nháp đã tạo (nếu có). Không nói sẽ kiểm tra sau."
+                )
+                if mem_short:
+                    sys_local += "\n" + mem_short
+                user_local = ""
+                if context:
+                    user_local += f"Tài liệu liên quan:\n{context}\n\n"
+                if tool_snippets:
+                    user_local += "Dữ liệu công cụ vừa chạy:\n" + "\n".join(tool_snippets) + "\n\n"
+                user_local += f"Câu hỏi: {masked}"
+
+                yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
+                chunks: list[str] = []
+                async for ev in stream_llm_local([{"role": "system", "content": sys_local}, {"role": "user", "content": user_local}], max_tokens=320):
+                    if ev[0] == "delta":
+                        txt_piece = unmask_pii(ev[1], mapping)
+                        chunks.append(txt_piece)
+                        yield sse("delta", {"text": txt_piece})
+                    elif ev[0] == "usage":
+                        p_tok, c_tok = ev[1], ev[2]
+                answer = "".join(chunks).strip()
+                if not answer:
+                    answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
+                else:
+                    already_streamed = True
             else:
-                is_local = settings.ai_mode == "local"
-                route = "local" if is_local else "cloud"
+                is_local = False
+                route = "cloud"
                 model = settings.llm_model_label
                 masked, mapping = mask_pii(body.message)
                 sys_content = SYSTEM.format(org=sess.org.name, agent=agent_name)
@@ -324,9 +463,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             answer = (grounded + "\n\n" if grounded else "") + "Dịch vụ AI tạm thời không phản hồi nên mình chỉ hiển thị căn cứ tìm được. (" + str(e)[:80] + ")"
             route, model = "direct", "tra-cuu-truc-tiep"
 
-        for i in range(0, len(answer), 48):
-            yield sse("delta", {"text": answer[i:i + 48]})
-            await asyncio.sleep(0)
+        if not already_streamed:
+            for i in range(0, len(answer), 48):
+                yield sse("delta", {"text": answer[i:i + 48]})
+                await asyncio.sleep(0)
         cost = 0 if route == "local" else cost_micros(p_tok, c_tok)
         async with SessionLocal() as db3:
             m = ChatMessage(organization_id=sess.org.id, thread_id=thread_id, role="assistant", content=answer, steps_json=steps,

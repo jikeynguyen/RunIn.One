@@ -75,7 +75,8 @@ async def build_live_org_snapshot(db: AsyncSession, sess: Session) -> str:
         f"Phiếu chờ duyệt: {pending_req}",
         f"Công việc chưa xong: {open_tasks}",
     ]
-    return ("DỮ LIỆU DOANH NGHIỆP THẬT HIỆN TẠI: " + " | ".join(parts))[:1500]
+    max_snap = 900 if settings.ai_mode == "local" else 1500
+    return ("DỮ LIỆU DOANH NGHIỆP THẬT HIỆN TẠI: " + " | ".join(parts))[:max_snap]
 
 
 def _extract_json_obj(raw: str) -> dict | None:
@@ -327,7 +328,7 @@ async def orchestrate_routine(db: AsyncSession, sess: Session, rt) -> dict:
         agent_key=rt.agent_key or "exec_brief",
         system_role="Tổng hợp báo cáo điều hành định kỳ chính xác từ dữ liệu thực tế.",
         user_prompt=prompt,
-        max_tokens=360,
+        max_tokens=260 if settings.ai_mode == "local" else 360,
         temperature=0.15,
         timeout=50,
         include_memory=True,
@@ -404,7 +405,7 @@ async def orchestrate_inbox_summary(db: AsyncSession, sess: Session, msg: InboxM
     res = await call_local_agent(
         db, sess, agent_key=spec_key,
         system_role="Tóm tắt thư nghiệp vụ chính xác và gợi ý hành động tiếp theo.",
-        user_prompt=prompt, max_tokens=240, temperature=0.1, timeout=35,
+        user_prompt=prompt, max_tokens=200 if settings.ai_mode == "local" else 240, temperature=0.1, timeout=35,
         include_memory=False, expect_json=True,
     )
     if not res.get("ok") or not res.get("json"):
@@ -445,7 +446,7 @@ async def orchestrate_channel_bulletin(db: AsyncSession, sess: Session, msgs: li
     res = await call_local_agent(
         db, sess, agent_key="exec_brief",
         system_role="Tổng hợp Bản tin AI cho kênh nhóm: tách Quyết định, Cam kết, và Vấn đề.",
-        user_prompt=prompt, max_tokens=320, temperature=0.1, timeout=40,
+        user_prompt=prompt, max_tokens=220 if settings.ai_mode == "local" else 320, temperature=0.1, timeout=40,
         include_memory=False, expect_json=True,
     )
     if not res.get("ok") or not res.get("json"):
