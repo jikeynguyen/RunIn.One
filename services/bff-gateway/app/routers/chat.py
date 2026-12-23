@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 
 import httpx
@@ -181,19 +182,183 @@ async def call_llm(messages: list[dict], allow_tools: bool = True) -> dict:
     return r.json()
 
 
+_BUSINESS_KEYWORDS = (
+    "khach hang", "bach mai", "sao khue", "an linh", "bac nam", "cong no",
+    "no qua han", "bao gia", "kiosk", "phieu", "duyet", "phe duyet",
+    "chiet khau", "ngoai le", "workcase", "case", "ho so", "hop thu",
+    "email", "gmail", "tin nhan", "lich hop", "calendar", "ban giam doc",
+    "bgd", "kpi", "dieu hanh", "quyet dinh", "quy che", "quy dinh",
+    "chinh sach", "dieu kien", "muc chi", "khach san", "cong tac",
+    "tam ung", "mua hang", "dieu xe", "nghi phep", "nhan su", "noi quy",
+    "dau thau", "tai lieu", "kho tri thuc", "tra cuu", "kiem tra",
+    "tim ", "tao ", "lap ", "giao viec", "them viec", "de nghi",
+    "bao cao", "doanh thu", "hop dong", "listening", "zalo", "telegram",
+    "du an", "stem", "iso", "bao mat", "chi phi", "hoa don",
+    "thanh toan", "cong viec", "ngan sach", "quy trinh",
+)
+
+_CONVERSATIONAL_PHRASES = (
+    "hi", "hello", "hey", "alo", "chao", "xin chao", "chao ban", "chao em",
+    "chao anh", "chao chi", "ban la ai", "em la ai", "ai day", "ban ten gi",
+    "ban lam duoc gi", "giup duoc gi", "co the lam gi", "huong dan",
+    "cam on", "thanks", "thank you", "ok", "oke", "duoc roi",
+    "tam biet", "bye", "test", "thu", "khoe khong",
+)
+
+
+def _is_conversational_only(norm_msg: str) -> bool:
+    if any(k in norm_msg for k in _BUSINESS_KEYWORDS):
+        return False
+    cleaned = re.sub(r"[^\w\s]", " ", norm_msg).strip()
+    words = [w for w in cleaned.split() if w]
+    if not words or len(words) > 8:
+        return False
+    if len(words) <= 2:
+        return True
+    return any(p in cleaned for p in _CONVERSATIONAL_PHRASES)
+
+
 def _select_local_targets(norm_msg: str) -> list[str]:
     targets: list[str] = []
-    if any(k in norm_msg for k in ("khach hang", "bach mai", "sao khue", "cong no", "bao gia", "kiosk", "an linh", "bac nam")):
+    if any(k in norm_msg for k in ("khach hang", "bach mai", "sao khue", "cong no", "no qua han", "bao gia", "kiosk", "an linh", "bac nam", "crm", "doanh thu", "hop dong")):
         targets.append("customers")
-    if any(k in norm_msg for k in ("duyet", "phieu", "phe duyet", "chiet khau", "ngoai le")):
+    if any(k in norm_msg for k in ("duyet", "phieu", "phe duyet", "chiet khau", "ngoai le", "cho duyet", "tam ung")):
         targets.append("approvals")
-    if any(k in norm_msg for k in ("workcase", "case", "ho so")):
+    if any(k in norm_msg for k in ("workcase", "case", "ho so", "vu viec")):
         targets.append("cases")
-    if any(k in norm_msg for k in ("hop thu", "email", "thu", "tin nhan", "gmail")):
+    if any(k in norm_msg for k in ("hop thu", "tin nhan", "noi bo")):
         targets.append("inbox")
-    if any(k in norm_msg for k in ("ban giam doc", "bgd", "kpi", "dieu hanh", "quyet dinh")):
+    if any(k in norm_msg for k in ("gmail", "email", "thu den", "hom thu")):
+        targets.append("gmail")
+    if any(k in norm_msg for k in ("lich hop", "lich trinh", "cuoc hop", "calendar")):
+        targets.append("calendar")
+    if any(k in norm_msg for k in ("listening", "zalo", "da kenh")):
+        targets.append("listening")
+    if any(k in norm_msg for k in ("ban giam doc", "bgd", "kpi", "dieu hanh", "quyet dinh", "chien luoc")):
         targets.append("board_pack")
-    return (targets or ["customers"])[:2]
+    if any(k in norm_msg for k in ("phieu da tao", "yeu cau cua toi", "danh sach de nghi")):
+        targets.append("requests")
+    return targets[:2]
+
+
+def _fmt_vnd(v) -> str:
+    try:
+        return f"{int(round(float(v))):,} đ".replace(",", ".")
+    except Exception:
+        return str(v)
+
+
+def _format_tool_for_local(target: str, res_txt: str) -> str:
+    try:
+        outer = json.loads(res_txt)
+    except Exception:
+        return res_txt[:700]
+    inner = outer
+    if isinstance(outer, dict) and isinstance(outer.get("result"), str):
+        try:
+            inner = json.loads(outer["result"])
+        except Exception:
+            inner = outer
+    if not isinstance(inner, dict):
+        return json.dumps(inner, ensure_ascii=False)[:700]
+
+    if target == "customers":
+        rows = inner.get("customers", [])[:8]
+        if not rows:
+            return "Không có khách hàng nào."
+        lines = []
+        for c in rows:
+            line = (
+                f"- {c.get('name')} ({c.get('customer_code')}): "
+                f"báo giá mở {_fmt_vnd(c.get('active_quotes_vnd', 0))}, "
+                f"cơ hội mở {_fmt_vnd(c.get('open_opportunities_vnd', 0))}"
+            )
+            if c.get("debt_total_vnd") is not None:
+                line += (
+                    f", tổng công nợ {_fmt_vnd(c.get('debt_total_vnd', 0))}, "
+                    f"nợ quá hạn {_fmt_vnd(c.get('debt_overdue_vnd', 0))}"
+                )
+            lines.append(line)
+        return "\n".join(lines)
+
+    if target == "approvals":
+        rows = inner.get("approvals", [])[:6]
+        if not rows:
+            return "Không có hồ sơ phê duyệt nào."
+        return "\n".join(
+            f"- {a.get('request_code')} | {a.get('title')} | quyết định: {a.get('decision')} | người tạo: {a.get('created_by')}"
+            for a in rows
+        )
+
+    if target == "requests":
+        rows = inner.get("requests", [])[:6]
+        if not rows:
+            return "Không có phiếu đề nghị nào."
+        return "\n".join(
+            f"- {r.get('request_code')} | {r.get('title')} | trạng thái: {r.get('status')}"
+            for r in rows
+        )
+
+    if target == "cases":
+        rows = inner.get("cases", [])[:5]
+        if not rows:
+            return "Không có WorkCase nào."
+        return "\n".join(
+            f"- {c.get('case_code')} | {c.get('title')} | chặng: {c.get('stage')} ({c.get('progress_pct', 0)}%)"
+            for c in rows
+        )
+
+    if target == "inbox":
+        rows = inner.get("messages", [])[:5]
+        if not rows:
+            return "Hộp thư trống."
+        return "\n".join(
+            f"- [{m.get('source')}] {m.get('sender_name')}: {m.get('subject')} — {str(m.get('body') or '')[:90]}"
+            for m in rows
+        )
+
+    if target == "gmail":
+        if not inner.get("connected"):
+            return "Chưa kết nối Gmail cá nhân."
+        emails = inner.get("emails", [])[:5]
+        if not emails:
+            return "Không tìm thấy email Gmail phù hợp."
+        return "\n".join(
+            f"- {e.get('from')} | {e.get('subject')} ({e.get('date')})"
+            for e in emails
+        )
+
+    if target == "calendar":
+        if not inner.get("connected"):
+            return "Chưa kết nối Google Calendar."
+        events = inner.get("events", [])[:5]
+        if not events:
+            return "Không có lịch họp sắp tới."
+        return "\n".join(
+            f"- {ev.get('summary')} ({ev.get('start')})"
+            for ev in events
+        )
+
+    if target == "listening":
+        convs = inner.get("conversations", [])[:5]
+        if not convs:
+            return "Không có hội thoại đa kênh nào."
+        return "\n".join(
+            f"- [{c.get('channel')}] {c.get('sender_name')}: {c.get('intent')} ({c.get('status')})"
+            for c in convs
+        )
+
+    if target == "board_pack":
+        kpis = inner.get("kpis", [])[:5]
+        decisions = inner.get("decisions", [])[:4]
+        parts = []
+        if kpis:
+            parts.append("KPI: " + "; ".join(f"{k.get('label') or k.get('name')}: {k.get('value')}" for k in kpis))
+        if decisions:
+            parts.append("Quyết định: " + "; ".join(f"{d.get('code') or d.get('title')}" for d in decisions))
+        return "\n".join(parts) if parts else json.dumps(inner, ensure_ascii=False)[:700]
+
+    return json.dumps(inner, ensure_ascii=False)[:700]
 
 
 def _pick_local_draft_app(norm_msg: str) -> str:
@@ -264,11 +429,28 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         t = ChatThread(organization_id=sess.org.id, user_id=sess.user.id, agent_key=agent.agent_key, title=body.message[:60])
         db.add(t)
         await db.flush()
-    db.add(ChatMessage(organization_id=sess.org.id, thread_id=t.id, role="user", content=body.message))
+    user_msg = ChatMessage(organization_id=sess.org.id, thread_id=t.id, role="user", content=body.message)
+    db.add(user_msg)
     await db.commit()
+    await db.refresh(user_msg)
+    prior_msgs = (
+        await db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.thread_id == t.id, ChatMessage.id < user_msg.id)
+            .order_by(ChatMessage.id.desc())
+            .limit(4)
+        )
+    ).scalars().all()
+    history_msgs = [
+        {"role": m.role, "content": (m.content or "")[:280]}
+        for m in reversed(prior_msgs)
+        if m.role in ("user", "assistant")
+    ]
     org_memory = await load_org_memory(db, sess.org.id)
     thread_id, agent_name, agent_prompt, agent_key, agenticos_id = t.id, agent.name, agent.system_prompt, agent.agent_key, agent.agenticos_agent_id
     cookie = f"runin_session={_cookie_value(sess)}"
+    nm_msg = normalize(body.message)
+    is_smalltalk = (settings.ai_mode == "local") and _is_conversational_only(nm_msg)
 
     async def gen():
         steps: list[dict] = []
@@ -284,11 +466,11 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         yield sse("start", {"thread_id": thread_id})
         try:
             context = ""
-            if body.use_knowledge:
+            if body.use_knowledge and not is_smalltalk:
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
                 yield sse("step", step)
-                rag_limit = 1 if settings.ai_mode == "local" else 4
-                rag_snip = 160 if settings.ai_mode == "local" else 350
+                rag_limit = 2 if settings.ai_mode == "local" else 4
+                rag_snip = 220 if settings.ai_mode == "local" else 350
                 async with SessionLocal() as db2:
                     res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=rag_limit)
                 citations = res["citations"]
@@ -320,79 +502,112 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 route = "local"
                 model = settings.llm_model_label
                 masked, mapping = mask_pii(body.message)
-                nm = normalize(body.message)
-                tool_snippets: list[str] = []
-
-                if body.use_enterprise_data:
-                    for tgt in _select_local_targets(nm):
-                        yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
-                        res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id)
-                        step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
-                        steps.append(step_obj)
-                        yield sse("step", step_obj)
-                        tool_snippets.append(f"[{tgt}]: {res_txt[:550]}")
-
-                if any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "de nghi", "xin duyet", "tao de nghi", "lap de nghi")):
-                    app_key = _pick_local_draft_app(nm)
-                    res_txt, d = await run_tool(
-                        "draft_service_request",
-                        {"app_key": app_key, "title": body.message[:110], "text": body.message},
-                        sess, cookie, thread_id,
+                if is_smalltalk:
+                    sys_local = (
+                        f"Bạn là trợ lý AI chuyên trách '{agent_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
+                        "Hãy trả lời bằng tiếng Việt tự nhiên, thân thiện, ngắn gọn (2-4 câu). "
+                        "Nếu người dùng chào hoặc hỏi bạn là ai / làm được gì, hãy giới thiệu rõ vai trò của mình và nêu 3-4 việc bạn làm được ngay: "
+                        "tra cứu Kho tri thức & quy chế nội bộ, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, tạo phiếu nháp chờ duyệt, và giao việc. "
+                        "TUYỆT ĐỐI không bịa số liệu khách hàng, không viết ký hiệu [1], và không nhắc tới mã phiếu nháp."
                     )
-                    if not d and app_key != "purchase":
+                    yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
+                    chunks: list[str] = []
+                    async for ev in stream_llm_local(
+                        [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": masked}],
+                        max_tokens=220,
+                    ):
+                        if ev[0] == "delta":
+                            txt_piece = unmask_pii(ev[1], mapping)
+                            chunks.append(txt_piece)
+                            yield sse("delta", {"text": txt_piece})
+                        elif ev[0] == "usage":
+                            p_tok, c_tok = ev[1], ev[2]
+                    answer = "".join(chunks).strip() or f"Xin chào {sess.user.full_name}, mình là trợ lý {agent_name} của {sess.org.name}. Mình có thể hỗ trợ tra cứu quy chế, kiểm tra khách hàng/công nợ, tạo phiếu nháp chờ duyệt hoặc giao việc ngay tại đây."
+                    already_streamed = True
+                else:
+                    nm = nm_msg
+                    tool_snippets: list[str] = []
+
+                    if body.use_enterprise_data:
+                        for tgt in _select_local_targets(nm):
+                            yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
+                            res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id)
+                            step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
+                            steps.append(step_obj)
+                            yield sse("step", step_obj)
+                            tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
+
+                    if any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia")):
+                        app_key = _pick_local_draft_app(nm)
                         res_txt, d = await run_tool(
                             "draft_service_request",
-                            {"app_key": "purchase", "title": body.message[:110], "text": body.message},
+                            {"app_key": app_key, "title": body.message[:110], "text": body.message},
                             sess, cookie, thread_id,
                         )
-                    step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
-                    steps.append(step_obj)
-                    yield sse("step", step_obj)
-                    if d:
-                        draft = d
-                        yield sse("draft", d)
-                        tool_snippets.append(f"[phiếu nháp vừa tạo]: {json.dumps(d, ensure_ascii=False)}")
+                        if not d and app_key != "purchase":
+                            res_txt, d = await run_tool(
+                                "draft_service_request",
+                                {"app_key": "purchase", "title": body.message[:110], "text": body.message},
+                                sess, cookie, thread_id,
+                            )
+                        step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
+                        steps.append(step_obj)
+                        yield sse("step", step_obj)
+                        if d:
+                            draft = d
+                            yield sse("draft", d)
+                            tool_snippets.append(f"[phiếu nháp vừa tạo]: {json.dumps(d, ensure_ascii=False)}")
 
-                if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
-                    res_txt, _ = await run_tool(
-                        "create_work_task",
-                        {"title": body.message[:140], "assignee_name": sess.user.full_name, "priority": "medium"},
-                        sess, cookie, thread_id,
-                    )
-                    step_obj = {"label": "Tạo công việc mới", "detail": "đã lưu WorkTask"}
-                    steps.append(step_obj)
-                    yield sse("step", step_obj)
-                    tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
+                    if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
+                        res_txt, _ = await run_tool(
+                            "create_work_task",
+                            {"title": body.message[:140], "assignee_name": sess.user.full_name, "priority": "medium"},
+                            sess, cookie, thread_id,
+                        )
+                        step_obj = {"label": "Tạo công việc mới", "detail": "đã lưu WorkTask"}
+                        steps.append(step_obj)
+                        yield sse("step", step_obj)
+                        tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
 
-                mem_short = "\n".join(org_memory.splitlines()[:4]) if org_memory else ""
-                sys_local = (
-                    f"Bạn là {agent_name} của {sess.org.name}. "
-                    "Dựa đúng vào dữ liệu thật và kết quả công cụ dưới đây, trả lời trực tiếp bằng tiếng Việt ngắn gọn (3-5 câu), "
-                    "nêu rõ số liệu thật, trích dẫn [1] nếu dùng tài liệu, và xác nhận mã phiếu nháp đã tạo (nếu có). Không nói sẽ kiểm tra sau."
-                )
-                if mem_short:
-                    sys_local += "\n" + mem_short
-                user_local = ""
-                if context:
-                    user_local += f"Tài liệu liên quan:\n{context}\n\n"
-                if tool_snippets:
-                    user_local += "Dữ liệu công cụ vừa chạy:\n" + "\n".join(tool_snippets) + "\n\n"
-                user_local += f"Câu hỏi: {masked}"
+                    mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
+                    sys_parts = [
+                        f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt tự nhiên, chính xác, ngắn gọn (3-5 câu).",
+                        "Dùng thông tin từ 'Tài liệu liên quan' và ghi trích dẫn [1] tương ứng." if citations else "KHÔNG viết ký hiệu [1] vì không có tài liệu trích dẫn.",
+                    ]
+                    if tool_snippets:
+                        sys_parts.append("Chỉ dùng đúng số liệu trong 'Dữ liệu hệ thống', giữ nguyên từng chữ số tiền tệ, không bịa thêm số liệu.")
+                    if draft:
+                        sys_parts.append(f"Xác nhận rõ đã tạo phiếu nháp mã {draft['request_code']} đang chờ người duyệt.")
+                    else:
+                        sys_parts.append("KHÔNG nói đã tạo phiếu nháp hay mã phiếu vì lượt này không tạo phiếu.")
+                    if mem_short:
+                        sys_parts.append(mem_short)
+                    sys_local = "\n".join(sys_parts)
 
-                yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
-                chunks: list[str] = []
-                async for ev in stream_llm_local([{"role": "system", "content": sys_local}, {"role": "user", "content": user_local}], max_tokens=320):
-                    if ev[0] == "delta":
-                        txt_piece = unmask_pii(ev[1], mapping)
-                        chunks.append(txt_piece)
-                        yield sse("delta", {"text": txt_piece})
-                    elif ev[0] == "usage":
-                        p_tok, c_tok = ev[1], ev[2]
-                answer = "".join(chunks).strip()
-                if not answer:
-                    answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
-                else:
-                    already_streamed = True
+                    user_local = ""
+                    if context:
+                        user_local += f"Tài liệu liên quan:\n{context}\n\n"
+                    if tool_snippets:
+                        user_local += "Dữ liệu hệ thống vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
+                    user_local += f"Câu hỏi: {masked}"
+
+                    yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
+                    chunks = []
+                    async for ev in stream_llm_local(
+                        [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
+                        max_tokens=320,
+                    ):
+                        if ev[0] == "delta":
+                            txt_piece = unmask_pii(ev[1], mapping)
+                            chunks.append(txt_piece)
+                            yield sse("delta", {"text": txt_piece})
+                        elif ev[0] == "usage":
+                            p_tok, c_tok = ev[1], ev[2]
+                    answer = "".join(chunks).strip()
+                    if not answer:
+                        answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
+                    else:
+                        already_streamed = True
             else:
                 is_local = False
                 route = "cloud"
