@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Dialog, DialogContent, SheetContent } from "@/components/ui/dialog";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 import { STATUS_LABEL } from "@/lib/utils";
 
 interface TraceStep { agent: string; step: string; detail: string }
@@ -184,7 +185,7 @@ function WorkflowsInner() {
               ))}
             </div>
           )}
-          <p className="whitespace-pre-line text-slate-800">{lastRun.summary}</p>
+          <MarkdownContent text={lastRun.summary} className="text-xs" />
           {lastRun.created_task_id && (
             <Link href="/tasks" className="inline-block font-semibold text-emerald-800 underline">
               Đã tạo WorkTask #{lastRun.created_task_id} · Mở Công việc →
@@ -351,7 +352,7 @@ function WorkflowsInner() {
           {(jobsFetch.data?.jobs ?? []).slice(0, 12).map((j) => (
             <div key={j.id} className="p-3.5 text-xs space-y-1">
               <div className="flex items-center justify-between"><span className="font-semibold text-sm">{j.prompt}</span><Badge tone="green">{j.job_type}</Badge></div>
-              <p className="text-slate-600 whitespace-pre-line">{j.result_text}</p>
+              <MarkdownContent text={j.result_text} className="text-xs" />
             </div>
           ))}
         </Card>

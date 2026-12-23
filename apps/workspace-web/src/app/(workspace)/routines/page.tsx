@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 
 interface TraceStep { agent: string; step: string; detail: string }
 interface RoutineRunResult {
@@ -68,7 +69,7 @@ export default function RoutinesPage() {
               ))}
             </div>
           )}
-          <p className="whitespace-pre-line text-slate-800">{lastRun.summary}</p>
+          <MarkdownContent text={lastRun.summary} className="text-xs" />
           {lastRun.inbox_message_id && (
             <a href="/inbox?view=dm" className="inline-block font-semibold text-emerald-800 underline">
               Mở Hộp thư xem báo cáo (#{lastRun.inbox_message_id}) →

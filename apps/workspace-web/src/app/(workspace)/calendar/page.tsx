@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 
 interface SlotOption { event_date: string; time_range: string; reason: string }
 interface MinutesResult {
@@ -275,7 +276,7 @@ function CalendarInner() {
               <div className="space-y-3 text-xs">
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p className="font-semibold text-slate-900">Tóm tắt cuộc họp</p>
-                  <p className="mt-1 text-slate-700">{minRes.minutes.summary}</p>
+                  <MarkdownContent text={minRes.minutes.summary} className="mt-1 text-xs" />
                 </div>
                 {minRes.minutes.decisions.length > 0 && (
                   <div>

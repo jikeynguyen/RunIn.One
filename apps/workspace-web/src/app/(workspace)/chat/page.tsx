@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { SheetContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { cn, fmtDate } from "@/lib/utils";
 
@@ -313,7 +314,7 @@ function Bubble({ m, onDraftUpdated }: { m: ChatMsg; onDraftUpdated: (d: ChatDra
           </ul>
         )}
         {m.streaming && !m.content && <p className="flex items-center gap-1.5 text-xs text-ink-muted"><Loader2 size={12} className="animate-spin" /> Đang xử lý…</p>}
-        {m.content && <p className="whitespace-pre-wrap text-sm">{m.content}</p>}
+        {m.content && <MarkdownContent text={m.content} citations={m.citations} />}
         {m.draft && (
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-sm text-emerald-950">
             <div className="flex flex-wrap items-center justify-between gap-2">

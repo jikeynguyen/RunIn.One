@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 
 interface DocsHub {
   documents: { id: number; title: string; issuer: string; version: string; effective_date: string; security_level: string }[];
@@ -43,6 +44,8 @@ function DocsInner() {
   const [aiBusy, setAiBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [msg, setMsg] = useState("");
+
+  const [previewDoc, setPreviewDoc] = useState(false);
 
   // Search studio
   const [q, setQ] = useState("");
@@ -157,8 +160,20 @@ function DocsInner() {
               </Button>
             </div>
             <div>
-              <Label>Nội dung văn bản (Markdown / Văn bản)</Label>
-              <Textarea value={content} onChange={(e) => setContent(e.target.value)} className="min-h-[240px] font-mono text-xs" placeholder="Nhập nội dung hoặc bấm 'AI viết nháp' để khởi tạo..." required />
+              <div className="mb-1 flex items-center justify-between">
+                <Label>Nội dung văn bản (Markdown / Văn bản)</Label>
+                <div className="flex items-center gap-1 rounded border border-line bg-slate-50 p-0.5 text-xs">
+                  <button type="button" onClick={() => setPreviewDoc(false)} className={`rounded px-2 py-0.5 ${!previewDoc ? "bg-white font-medium text-brand shadow-xs" : "text-ink-muted"}`}>Chỉnh sửa</button>
+                  <button type="button" onClick={() => setPreviewDoc(true)} className={`rounded px-2 py-0.5 ${previewDoc ? "bg-white font-medium text-brand shadow-xs" : "text-ink-muted"}`}>Xem trước</button>
+                </div>
+              </div>
+              {previewDoc ? (
+                <div className="min-h-[240px] rounded-md border border-line bg-slate-50/40 p-4">
+                  {content.trim() ? <MarkdownContent text={content} /> : <p className="text-xs text-ink-muted">Chưa có nội dung để xem trước.</p>}
+                </div>
+              ) : (
+                <Textarea value={content} onChange={(e) => setContent(e.target.value)} className="min-h-[240px] font-mono text-xs" placeholder="Nhập nội dung hoặc bấm 'AI viết nháp' để khởi tạo..." required />
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="outline" disabled={!content.trim()} onClick={downloadMd}><Download size={14} /> Tải .md</Button>

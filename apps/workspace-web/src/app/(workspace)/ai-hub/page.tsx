@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface MemoryItem { id: number; title: string; content: string; project_code: string; scope: string; created_at: string | null }
@@ -244,7 +245,7 @@ function AiHubInner() {
                   <span className="font-semibold text-sm">{j.prompt}</span>
                   <Badge tone="green">{j.job_type}</Badge>
                 </div>
-                <p className="whitespace-pre-line text-slate-700">{j.result_text}</p>
+                <MarkdownContent text={j.result_text} className="text-xs" />
               </div>
             ))}
           </Card>
@@ -291,7 +292,7 @@ function AiHubInner() {
                     <span>Phản hồi từ {sandboxRes.agent_name}</span>
                     <span>{sandboxRes.latency_ms} ms · {sandboxRes.tokens} token</span>
                   </div>
-                  <p className="whitespace-pre-line text-slate-800">{sandboxRes.output}</p>
+                  <MarkdownContent text={sandboxRes.output} className="text-xs" />
                 </div>
               )}
             </Card>
