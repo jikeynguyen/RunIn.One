@@ -88,7 +88,12 @@ def classify_route(
     db_targets = list(local_targets) if use_enterprise_data else []
     is_multi = len(team) >= 2
 
-    wants_web = use_web_search and should_auto_search_web(
+    has_internal_hint = bool(_INTERNAL_KB_HINT_RE.search(nm)) or is_multi or wants_draft or wants_catalog
+    is_external_law_or_news = bool(
+        re.search(r"\b(luat |nghi dinh|thong tu|gia vang|ty gia|xu huong|moi nhat|hom nay|tin tuc)\b", nm)
+    ) and not re.search(r"\b(cos-bod|hc-\d+|tc-\d+|st-01|thh|sao khue|bach mai|ho so moi thau)\b", nm)
+
+    wants_web = use_web_search and (not has_internal_hint or is_external_law_or_news) and should_auto_search_web(
         raw_msg,
         internal_citations=[],
         local_targets=db_targets,
@@ -98,11 +103,10 @@ def classify_route(
         has_history=has_history,
     )
 
-    has_internal_hint = bool(_INTERNAL_KB_HINT_RE.search(nm)) or is_multi or wants_draft or wants_catalog
     is_creative = bool(_CREATIVE_OR_OFFTOPIC_RE.search(nm))
 
-    # Skip unnecessary RAG on pure external web queries or pure creative/translation/off-topic prompts
-    run_kb = bool(use_knowledge) and not is_creative and (has_internal_hint or not wants_web)
+    # Skip unnecessary RAG on pure external web/law queries or pure creative/translation/off-topic prompts
+    run_kb = bool(use_knowledge) and not is_creative and not is_external_law_or_news and (has_internal_hint or not wants_web)
 
     if is_multi:
         intent = "multi_agent"
