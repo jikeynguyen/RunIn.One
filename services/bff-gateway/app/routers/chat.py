@@ -287,8 +287,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             if body.use_knowledge:
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
                 yield sse("step", step)
-                rag_limit = 2 if settings.ai_mode == "local" else 4
-                rag_snip = 220 if settings.ai_mode == "local" else 350
+                rag_limit = 1 if settings.ai_mode == "local" else 4
+                rag_snip = 160 if settings.ai_mode == "local" else 350
                 async with SessionLocal() as db2:
                     res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=rag_limit)
                 citations = res["citations"]
@@ -330,7 +330,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
                         steps.append(step_obj)
                         yield sse("step", step_obj)
-                        tool_snippets.append(f"[{tgt}]: {res_txt[:1000]}")
+                        tool_snippets.append(f"[{tgt}]: {res_txt[:550]}")
 
                 if any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "de nghi", "xin duyet", "tao de nghi", "lap de nghi")):
                     app_key = _pick_local_draft_app(nm)
@@ -339,6 +339,12 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         {"app_key": app_key, "title": body.message[:110], "text": body.message},
                         sess, cookie, thread_id,
                     )
+                    if not d and app_key != "purchase":
+                        res_txt, d = await run_tool(
+                            "draft_service_request",
+                            {"app_key": "purchase", "title": body.message[:110], "text": body.message},
+                            sess, cookie, thread_id,
+                        )
                     step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
                     steps.append(step_obj)
                     yield sse("step", step_obj)
