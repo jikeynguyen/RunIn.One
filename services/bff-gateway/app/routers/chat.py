@@ -108,13 +108,14 @@ async def mcp_post(path: str, body: dict, cookie: str) -> dict:
 
 async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id: int) -> tuple[str, dict | None]:
     """Returns (tool result text for the model, draft info or None)."""
+    max_tool_chars = 2000 if settings.ai_mode == "local" else 6000
     if name == "query_enterprise_data":
         target = str(args.get("target", "customers"))
         q = str(args.get("query", "") or "").replace("'", "")
         if target == "cases":
             async with httpx.AsyncClient(timeout=10) as cl:
                 r = await cl.get("http://127.0.0.1:8100/api/v1/cases", headers={"cookie": cookie})
-                return r.text[:6000], None
+                return r.text[:max_tool_chars], None
         code_map = {
             "customers": "return await api.listCustomers();",
             "approvals": "return await api.listApprovals();",
@@ -127,7 +128,7 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
         }
         js = code_map.get(target, "return await api.listCustomers();")
         res = await mcp_post("/tools/execute", {"code": js}, cookie)
-        return json.dumps(res, ensure_ascii=False)[:6000], None
+        return json.dumps(res, ensure_ascii=False)[:max_tool_chars], None
     if name == "create_work_task":
         title = str(args.get("title") or "").strip()[:280]
         if len(title) < 2:
@@ -150,7 +151,7 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
         return json.dumps(await mcp_post("/tools/search", {"query": str(args.get("query", ""))}, cookie), ensure_ascii=False)[:2500], None
     if name == "execute_readonly":
         res = await mcp_post("/tools/execute", {"code": str(args.get("code", ""))}, cookie)
-        return json.dumps(res, ensure_ascii=False)[:6000], None
+        return json.dumps(res, ensure_ascii=False)[:max_tool_chars], None
     if name == "draft_service_request":
         app_key, text = str(args.get("app_key", "")), str(args.get("text", ""))
         idem = "chat-" + hashlib.sha1(f"{thread_id}|{app_key}|{text}".encode()).hexdigest()[:20]
@@ -166,7 +167,8 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
 
 
 async def call_llm(messages: list[dict], allow_tools: bool = True) -> dict:
-    payload: dict = {"model": MODEL_ALIAS, "messages": messages, "max_tokens": MAX_TOKENS, "temperature": 0.2}
+    max_tok = 420 if settings.ai_mode == "local" else MAX_TOKENS
+    payload: dict = {"model": MODEL_ALIAS, "messages": messages, "max_tokens": max_tok, "temperature": 0.2}
     if allow_tools:
         payload["tools"] = TOOLS
     async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as cl:
@@ -215,14 +217,16 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             if body.use_knowledge:
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
                 yield sse("step", step)
+                rag_limit = 2 if settings.ai_mode == "local" else 4
+                rag_snip = 220 if settings.ai_mode == "local" else 350
                 async with SessionLocal() as db2:
-                    res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=4)
+                    res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=rag_limit)
                 citations = res["citations"]
                 grounded = res["grounded_answer"]
                 steps.append({"label": "Tra cứu Kho tri thức", "detail": f"{len(citations)} đoạn từ {res['searched_doc_count']} tài liệu"})
                 yield sse("step", steps[-1])
                 yield sse("citations", {"citations": citations})
-                context = "\n".join(f"[{c['n']}] {c['document_title']} · {c['section_title']}: {c['excerpt'][:350]}" for c in citations)
+                context = "\n".join(f"[{c['n']}] {c['document_title']} · {c['section_title']}: {c['excerpt'][:rag_snip]}" for c in citations)
 
             if body.mock_ai or (settings.ai_mode != "local" and not settings.openai_api_key):
                 answer = grounded or "Chế độ tra cứu trực tiếp: chưa bật AI."
