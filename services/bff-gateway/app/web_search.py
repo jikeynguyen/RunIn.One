@@ -23,13 +23,29 @@ _EXPLICIT_WEB_MARKERS = (
     "tin tuc", "bao chi", "luat ", "nghi dinh", "thong tu", "gia vang",
     "ty gia", "chung khoan", "thi truong", "doi thu", "xu huong", "cong nghe",
     "la ai", "la gi", "o dau", "fpt", "viettel", "vingroup", "vnpt",
-    "misa", "chatgpt", "openai", "gemini", "ollama",
+    "misa", "chatgpt", "openai", "gemini", "ollama", "prompt injection",
 )
 
 _THH_INTERNAL_MARKERS = (
     "sao khue", "an phuc", "bac nam", "phuong dong", "bach mai", "an linh",
     "cos-bod", "st-01", "hc-05", "hc-19", "thh",
 )
+
+_FOLLOWUP_ANAPHORA = (
+    "trong so do", "khach hang do", "email tren", "email nay", "uu tien so 1",
+    "chi dao do", "muc do", "muc tren", "nhu tren", "noi dung tren",
+    "doan tren", "ket qua tren", "phieu tren", "theo muc do", "cong ty do",
+)
+
+_NON_WEB_CREATIVE_MARKERS = (
+    "cau do", "ke chuyen", "an mon gi", "nau an", "mon ngon", "dich sang",
+    "dich chi dao", "viet email", "soan email", "rut gon", "goi y 3 cuon sach",
+)
+
+_WIKI_STOP = {
+    "cong", "ty", "gi", "ai", "nao", "la", "va", "cua", "cho", "co", "noi", "bat",
+    "tin", "tuc", "moi", "nhat", "hom", "nay", "the", "nao", "o", "dau", "ve", "cach",
+}
 
 
 def _clean_search_query(raw_msg: str) -> str:
@@ -53,14 +69,19 @@ def should_auto_search_web(
     wants_draft: bool,
     wants_task: bool,
     wants_catalog: bool,
+    has_history: bool = False,
 ) -> bool:
     if wants_draft or wants_task or wants_catalog:
         return False
     nm = normalize(raw_msg)
+    if has_history and any(a in nm for a in _FOLLOWUP_ANAPHORA):
+        return False
     if local_targets and any(k in nm for k in _THH_INTERNAL_MARKERS):
         return False
     if any(m in nm for m in _EXPLICIT_WEB_MARKERS):
         return True
+    if any(c in nm for c in _NON_WEB_CREATIVE_MARKERS):
+        return False
     if not internal_citations and not local_targets:
         return True
     return False
@@ -97,22 +118,26 @@ async def _search_bing_news(cl: httpx.AsyncClient, q: str) -> list[dict]:
 
 
 async def _search_wikipedia(cl: httpx.AsyncClient, q: str, lang: str = "vi") -> list[dict]:
+    nq = normalize(q)
+    q_words = [w for w in re.findall(r"\w+", nq) if len(w) >= 3 and w not in _WIKI_STOP]
+    if not q_words:
+        return []
     r = await cl.get(
         f"https://{lang}.wikipedia.org/w/api.php",
         params={
             "action": "query",
             "generator": "search",
             "gsrsearch": q,
-            "gsrlimit": 2,
+            "gsrlimit": 3,
             "prop": "extracts|info",
             "inprop": "url",
             "exintro": 1,
             "explaintext": 1,
-            "exchars": 360,
+            "exchars": 320,
             "format": "json",
         },
         headers={"User-Agent": _WIKI_UA},
-        timeout=6.0,
+        timeout=5.0,
     )
     if r.status_code != 200:
         return []
@@ -123,6 +148,12 @@ async def _search_wikipedia(cl: httpx.AsyncClient, q: str, lang: str = "vi") -> 
         title = (p.get("title") or "").strip()
         ext = re.sub(r"\s+", " ", (p.get("extract") or "").strip())
         if not url or not title or not ext:
+            continue
+        nt = normalize(title)
+        ne = normalize(ext[:240])
+        title_hit = any(w in nt for w in q_words)
+        ext_hits = sum(1 for w in q_words if w in ne)
+        if not (title_hit or ext_hits >= 2):
             continue
         out.append({
             "title": f"{title} — Wikipedia",
@@ -157,23 +188,35 @@ async def _search_google_news(cl: httpx.AsyncClient, q: str) -> list[dict]:
     return out
 
 
-async def search_internet(raw_msg: str, max_results: int = 4) -> list[dict]:
+async def search_internet(raw_msg: str, max_results: int = 3) -> list[dict]:
     q = _clean_search_query(raw_msg)
     if len(q) < 2:
         return []
+    nq = normalize(q)
+    is_definitional = len(q.split()) <= 8 or any(k in nq for k in ("la gi", "la ai", "cong ty", "khai niem", "hoat dong"))
+
     async with httpx.AsyncClient(follow_redirects=True) as cl:
-        wiki_res, bing_res, gnews_res = await asyncio.gather(
-            _search_wikipedia(cl, q, "vi"),
+        tasks = [
             _search_bing_news(cl, q),
             _search_google_news(cl, q),
-            return_exceptions=True,
-        )
+        ]
+        if is_definitional:
+            tasks.append(_search_wikipedia(cl, q, "vi"))
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    bing_res = results[0] if isinstance(results[0], list) else []
+    gnews_res = results[1] if isinstance(results[1], list) else []
+    wiki_res = results[2] if (len(results) > 2 and isinstance(results[2], list)) else []
+
     candidates: list[dict] = []
-    if isinstance(wiki_res, list):
-        candidates.extend(wiki_res[:2])
-    if isinstance(bing_res, list):
+    if any(k in nq for k in ("la gi", "la ai")):
+        candidates.extend(wiki_res[:1])
         candidates.extend(bing_res)
-    if isinstance(gnews_res, list):
+        candidates.extend(wiki_res[1:2])
+        candidates.extend(gnews_res)
+    else:
+        candidates.extend(bing_res)
+        candidates.extend(wiki_res[:1])
         candidates.extend(gnews_res)
 
     deduped: list[dict] = []

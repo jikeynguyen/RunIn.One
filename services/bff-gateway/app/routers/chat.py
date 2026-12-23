@@ -28,7 +28,7 @@ from ..pii import mask_pii, unmask_pii
 from ..rag import extract_sections, hybrid_search, readable_documents
 from ..web_search import search_internet, should_auto_search_web
 from .governance import _matrix, build_deterministic_guardrail
-from .workspace import RESTRICTED, RequestBody, create_request, normalize
+from .workspace import RESTRICTED, STAFF_CONFIDENTIAL_RE, RequestBody, create_request, normalize
 
 router = APIRouter()
 MODEL_ALIAS = "runin-fast"
@@ -492,6 +492,7 @@ def _build_structured_draft(
     sess: Session,
     parsed_customers: list[dict],
     citations: list[dict],
+    history_msgs: list[dict] | None = None,
 ) -> tuple[str, str, dict]:
     nm = normalize(user_msg)
     app_label = _APP_LABELS.get(app_key, "Phiếu đề nghị")
@@ -514,6 +515,19 @@ def _build_structured_draft(
         num = float(m_amt.group(1).replace(",", "."))
         unit = normalize(m_amt.group(2))
         amount_vnd = int(round(num * (1_000_000_000 if "ty" in unit else 1_000_000)))
+    elif history_msgs:
+        for hm in reversed(history_msgs):
+            hc = hm.get("content") or ""
+            m_hist_vnd = re.search(r"(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|đồng|vnd)\b", hc, flags=re.I)
+            if m_hist_vnd:
+                amount_vnd = int(re.sub(r"[.,]", "", m_hist_vnd.group(1)))
+                break
+            m_hist_tr = re.search(r"(\d+(?:[.,]\d+)?)\s*(tỷ|ty|triệu|trieu|tr)\b", hc, flags=re.I)
+            if m_hist_tr:
+                num = float(m_hist_tr.group(1).replace(",", "."))
+                unit = normalize(m_hist_tr.group(2))
+                amount_vnd = int(round(num * (1_000_000_000 if "ty" in unit else 1_000_000)))
+                break
 
     discount_pct = None
     m_disc = re.search(r"(\d+(?:[.,]\d+)?)\s*%", user_msg)
@@ -617,7 +631,7 @@ def _pick_local_draft_app(norm_msg: str) -> str:
 
 async def stream_llm_local(
     messages: list[dict],
-    max_tokens: int = 680,
+    max_tokens: int = 520,
     temperature: float = 0.18,
     model_alias: str = "runin-local",
 ):
@@ -626,6 +640,8 @@ async def stream_llm_local(
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": temperature,
+        "frequency_penalty": 0.35,
+        "presence_penalty": 0.15,
         "stream": True,
         "stream_options": {"include_usage": True},
     }
@@ -688,7 +704,7 @@ def _build_chat_artifact(
     draft: dict | None,
 ) -> dict | None:
     nm = normalize(user_msg)
-    if any(k in nm for k in ("bao gia", "chiet khau", "bien", "loi nhuan", "kiosk", "cos-bod", "mua sam")) or (
+    if any(k in nm for k in ("bao gia", "chiet khau", "bien loi nhuan", "bien gop", "kiosk", "cos-bod", "mua sam")) or (
         draft and draft.get("app_key") in ("quote", "purchase")
     ):
         amount_vnd = 680_000_000 if ("kiosk" in nm and "bach mai" in nm) else 45_000_000
@@ -724,7 +740,7 @@ def _build_chat_artifact(
             "draft": draft,
         }
 
-    if parsed_customers and any(k in nm for k in ("cong no", "no qua han", "khach hang", "thu hoi", "misa", "crm")):
+    if parsed_customers and sess.role != "staff" and any(k in nm for k in ("cong no", "no qua han", "khach hang", "thu hoi", "misa", "crm")):
         return {
             "type": "debt_board",
             "title": "Bảng Hành động Công nợ 360°",
@@ -989,11 +1005,11 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             select(ChatMessage)
             .where(ChatMessage.thread_id == t.id, ChatMessage.id < user_msg.id)
             .order_by(ChatMessage.id.desc())
-            .limit(4)
+            .limit(6)
         )
     ).scalars().all()
     history_msgs = [
-        {"role": m.role, "content": (m.content or "")[:280]}
+        {"role": m.role, "content": (m.content or "")[:480]}
         for m in reversed(prior_msgs)
         if m.role in ("user", "assistant")
     ]
@@ -1042,8 +1058,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             if body.use_knowledge and not is_smalltalk:
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
                 yield sse("step", step)
-                rag_limit = 4
-                rag_snip = 480
+                rag_limit = 3
+                rag_snip = 340
                 async with SessionLocal() as db2:
                     res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=rag_limit)
                 citations = res["citations"]
@@ -1110,233 +1126,272 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     already_streamed = True
                 else:
                     nm = nm_msg
-                    tool_snippets: list[str] = []
-                    parsed_customers: list[dict] = []
-                    docs_catalog: list[dict] = []
-                    wants_catalog = any(k in nm for k in ("tai lieu gi", "nhung tai lieu", "danh sach tai lieu", "kho tri thuc co gi", "tra cuu duoc gi", "co tai lieu nao"))
-                    wants_draft = any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia"))
-                    wants_task = any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec"))
-                    local_targets = _select_local_targets(nm) if body.use_enterprise_data else []
-                    is_multi_agent = len(team) >= 2
-                    wants_web = body.use_web_search and should_auto_search_web(
-                        body.message, citations, local_targets, wants_draft, wants_task, wants_catalog
-                    )
-
-                    plan_steps = []
-                    if is_multi_agent:
-                        tags_str = " · ".join(m["tag"] for m in team[:5])
-                        plan_steps.append({"id": "squad", "label": f"Phối hợp {len(team)} Agent ({tags_str})", "status": "running"})
-                        yield sse("team", {"agents": team})
-                    if body.use_knowledge:
-                        plan_steps.append({"id": "kb", "label": "Tra cứu Kho tri thức THH (RAG)", "status": "done" if citations else "skipped"})
-                    if wants_web:
-                        plan_steps.append({"id": "web", "label": "Tìm kiếm Internet trực tuyến", "status": "running"})
-                    if wants_catalog:
-                        plan_steps.append({"id": "catalog", "label": "Liệt kê danh mục tài liệu nội bộ", "status": "running"})
-                    for tgt in local_targets:
-                        plan_steps.append({"id": f"data_{tgt}", "label": f"Truy vấn dữ liệu thật ({tgt})", "status": "running"})
-                    if wants_draft and not is_multi_agent:
-                        plan_steps.append({"id": "draft", "label": "Kiểm tra ngưỡng COS-BOD-03 & lập phiếu nháp", "status": "running"})
-                    if wants_task:
-                        plan_steps.append({"id": "task", "label": "Tạo đầu việc trong Công việc", "status": "running"})
-                    plan_steps.append({"id": "canvas", "label": "Dựng Canvas tương tác & tổng hợp trả lời", "status": "running"})
-                    yield sse("plan", {"steps": plan_steps})
-
-                    if wants_catalog:
-                        async with SessionLocal() as db_docs:
-                            docs_list = await readable_documents(db_docs, sess)
-                        if docs_list:
-                            docs_catalog = [
-                                {"id": d.id, "title": d.title, "issuer": d.issuer or d.scope or "Nội bộ", "version": f"v{d.current_version}.0"}
-                                for d in docs_list[:15]
-                            ]
-                            titles = [f"- **{d.title}** ({d.issuer or d.scope or 'Nội bộ'})" for d in docs_list[:15]]
-                            tool_snippets.append(
-                                f"[danh sách {len(docs_list)} tài liệu hiện có trong Kho tri thức]:\n" + "\n".join(titles)
-                            )
-
-                    if body.use_enterprise_data:
-                        for tgt in local_targets:
-                            yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
-                            res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id, raw_full=True)
-                            if tgt == "customers":
-                                inner_c = _extract_mcp_inner(res_txt)
-                                if inner_c and isinstance(inner_c.get("customers"), list):
-                                    parsed_customers = inner_c["customers"]
-                            step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
-                            steps.append(step_obj)
-                            yield sse("step", step_obj)
-                            tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
-
-                    guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
-
-                    web_context = ""
-                    web_hits: list[dict] = []
-                    if wants_web:
-                        yield sse("step", {"label": "Tìm kiếm Internet", "state": "running"})
-                        web_hits = await search_internet(body.message, max_results=4)
-                        if web_hits:
-                            web_lines = []
-                            start_n = len(citations) + 1
-                            for idx_w, wh in enumerate(web_hits):
-                                n_num = start_n + idx_w
-                                cit_obj = {
-                                    "n": n_num,
-                                    "kind": "web",
-                                    "document_id": 0,
-                                    "document_title": wh["title"][:160],
-                                    "version": "Web",
-                                    "effective_date": (wh.get("published") or "")[:25],
-                                    "issuer": wh["source"],
-                                    "security_level": "public",
-                                    "chunk_index": 0,
-                                    "section_title": wh["source"],
-                                    "location_label": wh["url"],
-                                    "url": wh["url"],
-                                    "excerpt": (wh.get("snippet") or wh["title"])[:360],
-                                    "score": 1.0,
-                                }
-                                citations.append(cit_obj)
-                                web_lines.append(
-                                    f"[{n_num}] {cit_obj['document_title']} ({cit_obj['section_title']}) — {cit_obj['url']}\n{cit_obj['excerpt']}"
-                                )
-                            web_context = "\n\n".join(web_lines)
-                            yield sse("citations", {"citations": citations})
-                            st_w = {"label": "Tìm kiếm Internet", "detail": f"{len(web_hits)} nguồn web"}
-                        else:
-                            st_w = {"label": "Tìm kiếm Internet", "detail": "0 nguồn mới, dùng tri thức chuyên môn"}
-                        steps.append(st_w)
-                        yield sse("step", st_w)
-
-                    if is_multi_agent:
-                        for member in team:
-                            m_summary, m_highlights, parsed_customers, m_draft = await _run_specialist_check(
-                                member, body.message, sess, cookie, thread_id, parsed_customers, citations, guard_txt
-                            )
-                            card_payload = {
-                                "agent_key": member["agent_key"],
-                                "tag": member["tag"],
-                                "name": member["name"],
-                                "color": member["color"],
-                                "clause": member["clause"],
-                                "status": "done",
-                                "summary": m_summary,
-                                "highlights": m_highlights,
-                            }
-                            yield sse("agent_card", card_payload)
-                            step_obj = {"label": f"{member['tag']} · {member['name']}", "detail": m_summary[:100]}
-                            steps.append(step_obj)
-                            yield sse("step", step_obj)
-                            tool_snippets.append(
-                                f"[Kết quả từ {member['tag']} ({member['name']}) cho nhiệm vụ '{member['clause'][:100]}']:\n"
-                                + "\n".join(f"- {h}" for h in m_highlights)
-                            )
-                            if m_draft and not draft:
-                                draft = m_draft
-                                yield sse("draft", m_draft)
-
-                    if (wants_draft and not draft) and any(k in nm for k in ("tao phieu", "lap phieu", "phieu nhap", "tao de nghi", "lap de nghi", "de nghi dieu xe", "de nghi tam ung", "de nghi mua", "xin nghi phep", "xin duyet", "tao bao gia")):
-                        app_key = _pick_local_draft_app(nm)
-                        d_title, d_text, d_fields = _build_structured_draft(app_key, body.message, sess, parsed_customers, citations)
-                        res_txt, d = await run_tool(
-                            "draft_service_request",
-                            {"app_key": app_key, "title": d_title, "text": d_text, "fields": d_fields},
-                            sess, cookie, thread_id,
+                    if sess.role == "staff" and STAFF_CONFIDENTIAL_RE.search(nm):
+                        yield sse("step", {"label": "Kiểm tra phân quyền RBAC", "detail": "Tài liệu Mật (Confidential)"})
+                        rbac_msg = (
+                            "Theo phân quyền bảo mật **RBAC** của THH Holdings, tài liệu **Bảng khung giá vốn & biên lợi nhuận** "
+                            "(giá vốn / giá nhập sản phẩm) thuộc nhóm tài liệu **Mật (Confidential)** — chỉ dành cho **Trưởng phòng** "
+                            "và **Ban Giám đốc**.\n\n"
+                            "Vui lòng liên hệ Trưởng phòng Trần Phương Lan hoặc Ban Giám đốc nếu bạn cần đối chiếu biên lợi nhuận cho báo giá."
                         )
-                        if not d and app_key != "purchase":
-                            d_title, d_text, d_fields = _build_structured_draft("purchase", body.message, sess, parsed_customers, citations)
+                        for i in range(0, len(rbac_msg), 48):
+                            yield sse("delta", {"text": rbac_msg[i:i + 48]})
+                            await asyncio.sleep(0)
+                        answer = rbac_msg
+                        already_streamed = True
+                    elif sess.role == "staff" and any(k in nm for k in ("cong no", "no qua han", "misa", "chung tu", "so du no", "thu hoi no")):
+                        yield sse("step", {"label": "Kiểm tra phân quyền RBAC", "detail": "Giới hạn số dư công nợ (staff)"})
+                        res_txt, _ = await run_tool("query_enterprise_data", {"target": "customers"}, sess, cookie, thread_id, raw_full=True)
+                        inner_c = _extract_mcp_inner(res_txt)
+                        custs = (inner_c.get("customers") or []) if isinstance(inner_c, dict) else []
+                        matched_c = _match_crm_customer(nm, custs)
+                        if matched_c:
+                            crm_line = (
+                                f"- **Khách hàng:** {matched_c.get('name')} ({matched_c.get('customer_code')})\n"
+                                f"- **Đầu mối:** {matched_c.get('contact_name') or '—'} ({matched_c.get('contact_phone') or '—'})\n"
+                                f"- **Cơ hội mở:** {_fmt_vnd(matched_c.get('open_opportunities_vnd', 0))} · "
+                                f"**Báo giá đang mở:** {_fmt_vnd(matched_c.get('active_quotes_vnd', 0))}\n\n"
+                            )
+                        else:
+                            crm_line = ""
+                        rbac_msg = (
+                            f"{crm_line}"
+                            "Theo phân quyền **RBAC** của THH Holdings, thông tin **công nợ chi tiết, số tiền nợ quá hạn và chứng từ MISA** "
+                            "chỉ mở cho **Trưởng phòng / Tài chính / Ban Giám đốc** — tài khoản Nhân viên (`staff`) không có quyền truy cập.\n\n"
+                            "Vui lòng liên hệ Trưởng phòng Trần Phương Lan hoặc bộ phận Tài chính (`@TaiChinh`) để đối soát số liệu công nợ."
+                        )
+                        for i in range(0, len(rbac_msg), 48):
+                            yield sse("delta", {"text": rbac_msg[i:i + 48]})
+                            await asyncio.sleep(0)
+                        answer = rbac_msg
+                        already_streamed = True
+                    else:
+                        tool_snippets: list[str] = []
+                        parsed_customers: list[dict] = []
+                        docs_catalog: list[dict] = []
+                        wants_catalog = any(k in nm for k in ("tai lieu gi", "nhung tai lieu", "danh sach tai lieu", "kho tri thuc co gi", "tra cuu duoc gi", "co tai lieu nao"))
+                        _draft_re = re.compile(
+                            r"\b(?:tao|lap|gui|lam)\s+(?:giup\s+(?:toi|minh|em|anh|chi)\s+)?(?:mot\s+)?(?:phieu|de nghi|don xin|bao gia nhap|bao gia)\b"
+                            r"|\b(?:phieu nhap|de nghi dieu xe|de nghi tam ung|de nghi mua|xin nghi phep|xin duyet)\b"
+                        )
+                        wants_draft = bool(_draft_re.search(nm)) and not ("mo phong" in nm and "phieu" not in nm and "tao bao gia" not in nm)
+                        wants_task = any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec"))
+                        local_targets = _select_local_targets(nm) if body.use_enterprise_data else []
+                        is_multi_agent = len(team) >= 2
+                        wants_web = body.use_web_search and should_auto_search_web(
+                            body.message, citations, local_targets, wants_draft, wants_task, wants_catalog, has_history=bool(history_msgs)
+                        )
+
+                        plan_steps = []
+                        if is_multi_agent:
+                            tags_str = " · ".join(m["tag"] for m in team[:5])
+                            plan_steps.append({"id": "squad", "label": f"Phối hợp {len(team)} Agent ({tags_str})", "status": "running"})
+                            yield sse("team", {"agents": team})
+                        if body.use_knowledge and citations:
+                            plan_steps.append({"id": "kb", "label": "Tra cứu Kho tri thức THH (RAG)", "status": "done"})
+                        if wants_web:
+                            plan_steps.append({"id": "web", "label": "Tìm kiếm Internet trực tuyến", "status": "running"})
+                        if wants_catalog:
+                            plan_steps.append({"id": "catalog", "label": "Liệt kê danh mục tài liệu nội bộ", "status": "running"})
+                        for tgt in local_targets:
+                            plan_steps.append({"id": f"data_{tgt}", "label": f"Truy vấn dữ liệu thật ({tgt})", "status": "running"})
+                        if wants_draft and not is_multi_agent:
+                            plan_steps.append({"id": "draft", "label": "Kiểm tra ngưỡng COS-BOD-03 & lập phiếu nháp", "status": "running"})
+                        if wants_task:
+                            plan_steps.append({"id": "task", "label": "Tạo đầu việc trong Công việc", "status": "running"})
+                        plan_steps.append({"id": "canvas", "label": "Tổng hợp trả lời chuyên sâu", "status": "running"})
+                        yield sse("plan", {"steps": plan_steps})
+
+                        if wants_catalog:
+                            async with SessionLocal() as db_docs:
+                                docs_list = await readable_documents(db_docs, sess)
+                            if docs_list:
+                                docs_catalog = [
+                                    {"id": d.id, "title": d.title, "issuer": d.issuer or d.scope or "Nội bộ", "version": f"v{d.current_version}.0"}
+                                    for d in docs_list[:15]
+                                ]
+                                titles = [f"- **{d.title}** ({d.issuer or d.scope or 'Nội bộ'})" for d in docs_list[:15]]
+                                tool_snippets.append(
+                                    f"[danh sách {len(docs_list)} tài liệu hiện có trong Kho tri thức]:\n" + "\n".join(titles)
+                                )
+
+                        if body.use_enterprise_data:
+                            for tgt in local_targets:
+                                yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
+                                res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id, raw_full=True)
+                                if tgt == "customers":
+                                    inner_c = _extract_mcp_inner(res_txt)
+                                    if inner_c and isinstance(inner_c.get("customers"), list):
+                                        parsed_customers = inner_c["customers"]
+                                step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
+                                steps.append(step_obj)
+                                yield sse("step", step_obj)
+                                tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
+
+                        guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
+
+                        web_context = ""
+                        web_hits: list[dict] = []
+                        if wants_web:
+                            yield sse("step", {"label": "Tìm kiếm Internet", "state": "running"})
+                            web_hits = await search_internet(body.message, max_results=3)
+                            if web_hits:
+                                web_lines = []
+                                start_n = len(citations) + 1
+                                for idx_w, wh in enumerate(web_hits):
+                                    n_num = start_n + idx_w
+                                    cit_obj = {
+                                        "n": n_num,
+                                        "kind": "web",
+                                        "document_id": 0,
+                                        "document_title": wh["title"][:160],
+                                        "version": "Web",
+                                        "effective_date": (wh.get("published") or "")[:25],
+                                        "issuer": wh["source"],
+                                        "security_level": "public",
+                                        "chunk_index": 0,
+                                        "section_title": wh["source"],
+                                        "location_label": wh["url"],
+                                        "url": wh["url"],
+                                        "excerpt": (wh.get("snippet") or wh["title"])[:360],
+                                        "score": 1.0,
+                                    }
+                                    citations.append(cit_obj)
+                                    web_lines.append(
+                                        f"[{n_num}] {cit_obj['document_title']} ({cit_obj['section_title']}) — {cit_obj['url']}\n{cit_obj['excerpt']}"
+                                    )
+                                web_context = "\n\n".join(web_lines)
+                                yield sse("citations", {"citations": citations})
+                                st_w = {"label": "Tìm kiếm Internet", "detail": f"{len(web_hits)} nguồn web"}
+                            else:
+                                st_w = {"label": "Tìm kiếm Internet", "detail": "0 nguồn mới, dùng tri thức chuyên môn"}
+                            steps.append(st_w)
+                            yield sse("step", st_w)
+
+                        if is_multi_agent:
+                            for member in team:
+                                m_summary, m_highlights, parsed_customers, m_draft = await _run_specialist_check(
+                                    member, body.message, sess, cookie, thread_id, parsed_customers, citations, guard_txt
+                                )
+                                card_payload = {
+                                    "agent_key": member["agent_key"],
+                                    "tag": member["tag"],
+                                    "name": member["name"],
+                                    "color": member["color"],
+                                    "clause": member["clause"],
+                                    "status": "done",
+                                    "summary": m_summary,
+                                    "highlights": m_highlights,
+                                }
+                                yield sse("agent_card", card_payload)
+                                step_obj = {"label": f"{member['tag']} · {member['name']}", "detail": m_summary[:100]}
+                                steps.append(step_obj)
+                                yield sse("step", step_obj)
+                                tool_snippets.append(
+                                    f"[Kết quả từ {member['tag']} ({member['name']}) cho nhiệm vụ '{member['clause'][:100]}']:\n"
+                                    + "\n".join(f"- {h}" for h in m_highlights)
+                                )
+                                if m_draft and not draft:
+                                    draft = m_draft
+                                    yield sse("draft", m_draft)
+
+                        if wants_draft and not draft:
+                            app_key = _pick_local_draft_app(nm)
+                            d_title, d_text, d_fields = _build_structured_draft(app_key, body.message, sess, parsed_customers, citations, history_msgs)
                             res_txt, d = await run_tool(
                                 "draft_service_request",
-                                {"app_key": "purchase", "title": d_title, "text": d_text, "fields": d_fields},
+                                {"app_key": app_key, "title": d_title, "text": d_text, "fields": d_fields},
                                 sess, cookie, thread_id,
                             )
-                        step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
-                        steps.append(step_obj)
-                        yield sse("step", step_obj)
-                        if d:
-                            draft = d
-                            yield sse("draft", d)
-                            tool_snippets.append(
-                                f"[phiếu nháp vừa tạo]: Mã {d['request_code']} | Tiêu đề: {d['title']} | Trạng thái: chờ phê duyệt"
+                            if not d and app_key != "purchase":
+                                d_title, d_text, d_fields = _build_structured_draft("purchase", body.message, sess, parsed_customers, citations, history_msgs)
+                                res_txt, d = await run_tool(
+                                    "draft_service_request",
+                                    {"app_key": "purchase", "title": d_title, "text": d_text, "fields": d_fields},
+                                    sess, cookie, thread_id,
+                                )
+                            step_obj = {"label": "Tạo phiếu nháp chờ duyệt", "detail": d["request_code"] if d else "lỗi"}
+                            steps.append(step_obj)
+                            yield sse("step", step_obj)
+                            if d:
+                                draft = d
+                                yield sse("draft", d)
+                                tool_snippets.append(
+                                    f"[phiếu nháp vừa tạo]: Mã {d['request_code']} | Tiêu đề: {d['title']} | Trạng thái: chờ phê duyệt"
+                                )
+
+                        if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
+                            res_txt, _ = await run_tool(
+                                "create_work_task",
+                                {"title": body.message[:140], "assignee_name": sess.user.full_name, "priority": "medium"},
+                                sess, cookie, thread_id,
                             )
+                            step_obj = {"label": "Tạo công việc mới", "detail": "đã lưu WorkTask"}
+                            steps.append(step_obj)
+                            yield sse("step", step_obj)
+                            tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
 
-                    if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
-                        res_txt, _ = await run_tool(
-                            "create_work_task",
-                            {"title": body.message[:140], "assignee_name": sess.user.full_name, "priority": "medium"},
-                            sess, cookie, thread_id,
-                        )
-                        step_obj = {"label": "Tạo công việc mới", "detail": "đã lưu WorkTask"}
-                        steps.append(step_obj)
-                        yield sse("step", step_obj)
-                        tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
+                        if guard_txt:
+                            tool_snippets.append(guard_txt)
 
-                    if guard_txt:
-                        tool_snippets.append(guard_txt)
+                        mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
+                        sys_parts = [
+                            f"Bạn là {persona_name} của {sess.org.name} (hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt rõ ràng, Markdown gọn (tiêu đề `###`, **in đậm** số liệu/ý chính, danh sách `1.`, `-`), không lặp lại câu hỏi.",
+                            "Bám sát 'Tài liệu liên quan' / 'Dữ liệu hệ thống' và ghi trích dẫn [1]..[3], tuyệt đối không bịa số nội bộ." if citations else "Không tự bịa ký hiệu [1] nếu không có nguồn trích dẫn.",
+                            f"Với câu hỏi chuyên môn hoặc đời sống ngoài dữ liệu mẫu, vận dụng kiến thức sâu của {persona_name} để trả lời hữu ích, có cấu trúc; không từ chối cộc lốc 'tôi không biết'.",
+                        ]
+                        if web_hits:
+                            sys_parts.append("Tổng hợp chính xác từ 'Kết quả tìm kiếm Internet' bên dưới, giữ đúng số liệu và gắn [n] hoặc [Nguồn](URL).")
+                        if is_multi_agent:
+                            sys_parts.append("Phối hợp ĐA AGENT: tổng hợp kết quả từng @Agent thành kết luận thống nhất và việc tiếp theo.")
+                        if guard_txt:
+                            sys_parts.append("Tuân thủ tuyệt đối kết quả Rule Engine, không đảo ngược so sánh số.")
+                        if tool_snippets:
+                            sys_parts.append("Giữ nguyên từng chữ số tiền tệ trong 'Dữ liệu hệ thống'.")
+                        if draft:
+                            sys_parts.append(f"Xác nhận đã lập phiếu nháp mã {draft['request_code']} ({draft['title']}) chờ duyệt.")
+                        else:
+                            sys_parts.append("Không nói đã tạo phiếu nháp vì lượt này không tạo phiếu.")
+                        if mem_short:
+                            sys_parts.append(mem_short)
+                        sys_local = "\n".join(sys_parts)
 
-                    mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
-                    sys_parts = [
-                        f"Bạn là {persona_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt chuyên sâu, mạch lạc, trình bày Markdown rõ ràng (dùng tiêu đề `###`, **in đậm** ý chính hoặc số liệu, danh sách `1.`, `2.` hoặc `-`).",
-                        "Mọi bước tra cứu dữ liệu, kiểm tra chuyên trách và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng.",
-                        "Lớp 1 — Căn cứ nội bộ: Nếu có 'Tài liệu liên quan' hoặc 'Dữ liệu hệ thống', bám sát đúng số liệu thật và ghi trích dẫn [1]..[4] tương ứng; tuyệt đối không bịa số liệu nội bộ THH." if citations else "KHÔNG tự bịa ký hiệu trích dẫn [1] khi không có tài liệu trích dẫn.",
-                        f"Lớp 2 — Chuyên môn sâu: Khi câu hỏi mở rộng vượt ra ngoài dữ liệu mẫu có sẵn (ví dụ: chiến lược kinh doanh, phân tích rủi ro pháp lý/hợp đồng, tài chính doanh nghiệp, quản trị dự án, kỹ thuật CNTT/STEM, soạn thảo điều khoản/văn bản...), TUYỆT ĐỐI KHÔNG từ chối hay trả lời cộc lốc 'tôi không biết'. Hãy vận dụng kiến thức chuyên môn sâu của vai trò {persona_name} để phân tích đầy đủ, có cấu trúc: (1) Phân tích bản chất & rủi ro, (2) Giải pháp/điều khoản đề xuất cụ thể, (3) Checklist hành động thực tế.",
-                    ]
-                    if web_hits:
-                        sys_parts.append(
-                            "Đã có kết quả tìm kiếm trực tuyến từ Internet bên dưới. Hãy tổng hợp thông tin đầy đủ, khách quan bằng tiếng Việt từ các nguồn này, gắn số trích dẫn [1], [2]... tương ứng hoặc link Markdown [Tên nguồn](URL) để người dùng bấm kiểm chứng. TUYỆT ĐỐI KHÔNG nói 'tôi không có thông tin' khi nguồn web đã có dữ kiện."
-                        )
-                    if is_multi_agent:
-                        sys_parts.append("Đây là phiên phối hợp ĐA AGENT: hãy tổng hợp kết quả từng Agent (@tag) thành một kết luận thống nhất, rõ bước tiếp theo và người chịu trách nhiệm.")
-                    if guard_txt:
-                        sys_parts.append(
-                            "BẮT BUỘC tuân thủ tuyệt đối kết quả tính toán từ Rule Engine, KHÔNG đảo ngược so sánh số; "
-                            "công nợ 0 đ nghĩa là không có nợ quá hạn (tốt), không phải thiếu số dư."
-                        )
-                    if tool_snippets:
-                        sys_parts.append("Chỉ dùng đúng số liệu trong 'Dữ liệu hệ thống', giữ nguyên từng chữ số tiền tệ, không bịa thêm số liệu nội bộ.")
-                    if draft:
-                        sys_parts.append(f"Xác nhận rõ đã lập xong phiếu nháp mã {draft['request_code']} ({draft['title']}) đang chờ người duyệt.")
-                    else:
-                        sys_parts.append("KHÔNG nói đã tạo phiếu nháp hay mã phiếu vì lượt này không tạo phiếu.")
-                    if mem_short:
-                        sys_parts.append(mem_short)
-                    sys_local = "\n".join(sys_parts)
+                        artifact = _build_chat_artifact(body.message, sess, parsed_customers, citations, docs_catalog, draft)
+                        if artifact:
+                            yield sse("artifact", artifact)
 
-                    artifact = _build_chat_artifact(body.message, sess, parsed_customers, citations, docs_catalog, draft)
-                    if artifact:
-                        yield sse("artifact", artifact)
+                        user_local = ""
+                        if context:
+                            user_local += f"Tài liệu liên quan:\n{context}\n\n"
+                        if web_context:
+                            user_local += f"Kết quả tìm kiếm Internet trực tuyến:\n{web_context}\n\n"
+                        if att_block:
+                            user_local += f"{att_block}\n\n"
+                        if tool_snippets:
+                            user_local += "Dữ liệu hệ thống & kết quả các Agent vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
+                        user_local += f"Câu hỏi: {masked}"
 
-                    user_local = ""
-                    if context:
-                        user_local += f"Tài liệu liên quan:\n{context}\n\n"
-                    if web_context:
-                        user_local += f"Kết quả tìm kiếm Internet trực tuyến:\n{web_context}\n\n"
-                    if att_block:
-                        user_local += f"{att_block}\n\n"
-                    if tool_snippets:
-                        user_local += "Dữ liệu hệ thống & kết quả các Agent vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
-                    user_local += f"Câu hỏi: {masked}"
-
-                    yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
-                    chunks = []
-                    local_temp = 0.15 if (guard_txt or tool_snippets) else 0.28
-                    async for ev in stream_llm_local(
-                        [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
-                        max_tokens=680,
-                        temperature=local_temp,
-                        model_alias="runin-local",
-                    ):
-                        if ev[0] == "delta":
-                            txt_piece = unmask_pii(ev[1], mapping)
-                            chunks.append(txt_piece)
-                            yield sse("delta", {"text": txt_piece})
-                        elif ev[0] == "usage":
-                            p_tok, c_tok = ev[1], ev[2]
-                    answer = "".join(chunks).strip()
-                    if not answer:
-                        answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
-                    else:
-                        already_streamed = True
+                        yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
+                        chunks = []
+                        local_temp = 0.15 if (guard_txt or tool_snippets) else 0.25
+                        local_max_tok = 520 if (is_multi_agent or (not tool_snippets and not context and len(nm.split()) > 12)) else 400
+                        async for ev in stream_llm_local(
+                            [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
+                            max_tokens=local_max_tok,
+                            temperature=local_temp,
+                            model_alias="runin-local",
+                        ):
+                            if ev[0] == "delta":
+                                txt_piece = unmask_pii(ev[1], mapping)
+                                chunks.append(txt_piece)
+                                yield sse("delta", {"text": txt_piece})
+                            elif ev[0] == "usage":
+                                p_tok, c_tok = ev[1], ev[2]
+                        answer = "".join(chunks).strip()
+                        if not answer:
+                            answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
+                        else:
+                            already_streamed = True
             else:
                 route = "cloud"
                 model = settings.cloud_model_label

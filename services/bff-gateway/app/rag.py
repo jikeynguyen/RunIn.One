@@ -20,7 +20,11 @@ from .models import Document, DocumentChunk, DocumentVersion, Organization
 DIM = 384
 UNSUPPORTED = "Định dạng chưa hỗ trợ. Vui lòng tải PDF, Word (.doc, .docx), Excel (.xls, .xlsx), PowerPoint (.ppt, .pptx), RTF, Markdown hoặc văn bản (.txt)."
 HEADING = re.compile(r"^(điều|mục|chương|bước|phần)\s+\d+", re.IGNORECASE)
-STOP = set("la va cua co bao nhieu toi da duoc cho the nao khi tren trong mot cac nhung nay do thi ma de voi tu den ve gi sao nhu muc dieu buoc chuong phan".split())
+STOP = set(
+    "la va cua co bao nhieu toi da duoc cho the nao khi tren trong mot cac nhung nay do thi ma de voi tu den ve gi sao nhu muc dieu buoc chuong phan "
+    "cong ty ngay nha lam moi nhat nay hom tin tuc giai vui ngan cuoi truoc sau nhieu diem dang chu giup toi ban minh chung nao bao can nen dung cung hay hoac khi neu "
+    "tai anh chi em ong ba".split()
+)
 SENSITIVE_LEVELS = ("sensitive", "confidential")
 MANAGERS = ("lead", "ceo", "admin")
 
@@ -406,38 +410,37 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
         return out
     qvec = await asyncio.to_thread(embed_text, query, True)
     using_e5 = _get_embedder() is not None
+    doc_codes = re.findall(r"\b(?:hc|tc|hd|cos|bod|st|bmdt)[-_]?\d+\b", normalize(query))
     by_id = {d.id: d for d in docs}
     dist = DocumentChunk.embedding.cosine_distance(qvec).label("dist")
     rows = (await db.execute(select(DocumentChunk, dist).where(DocumentChunk.document_id.in_(by_id.keys()))
                              .order_by(dist).limit(200))).all()
-    scored = []
-    fallback_sem: list[tuple[float, DocumentChunk, Document]] = []
-    for ch, d in rows:
+    candidates = []
+    for vec_rank, (ch, d) in enumerate(rows, 1):
         doc = by_id[ch.document_id]
         if ch.version_number != doc.current_version:
             continue
-        words = set(re.findall(r"\w+", ch.content_normalized + " " + normalize(doc.title)))
+        hay_norm = ch.content_normalized + " " + normalize(doc.title)
+        words = set(re.findall(r"\w+", hay_norm))
         matched = sum(1 for t in qtok if t in words)
         kw = matched / len(qtok)
         sim = 1.0 - float(d)
         bigrams = sum(1 for a, b in zip(qtok, qtok[1:]) if f"{a} {b}" in ch.content_normalized)
-        kw_ok = matched > 0 and (len(qtok) == 1 or matched >= 2 or bigrams >= 1) and kw >= 0.25
-        sem_ok = using_e5 and sim >= 0.74
-        if not (kw_ok or sem_ok):
-            if using_e5 and sim >= 0.66:
-                fallback_sem.append((sim, ch, doc))
+        code_match = bool(doc_codes) and any(c.replace("-", "") in hay_norm.replace("-", "") for c in doc_codes)
+        if using_e5:
+            keep = code_match or sim >= 0.81 or (sim >= 0.77 and bigrams >= 1 and kw >= 0.35)
+        else:
+            keep = code_match or sim >= 0.42 or (sim >= 0.31 and bigrams >= 1 and kw >= 0.35)
+        if not keep:
             continue
-        score = (0.55 * sim + 0.35 * kw + min(0.1, 0.05 * bigrams)) if using_e5 else (0.65 * kw + 0.25 * sim + min(0.1, 0.05 * bigrams))
-        scored.append((score, ch, doc))
-    if not scored and fallback_sem:
-        fallback_sem.sort(key=lambda x: -x[0])
-        seen_fb: set[int] = set()
-        for sim_s, ch, doc in fallback_sem:
-            if doc.id not in seen_fb:
-                scored.append((sim_s, ch, doc))
-                seen_fb.add(doc.id)
-                if len(scored) >= min(3, limit):
-                    break
+        lex_key = kw + min(0.25, 0.08 * bigrams) + (0.5 if code_match else 0.0)
+        candidates.append({"vec_rank": vec_rank, "lex_key": lex_key, "sim": sim, "code_match": code_match, "ch": ch, "doc": doc})
+
+    candidates.sort(key=lambda x: (-x["lex_key"], -x["sim"]))
+    scored = []
+    for lex_rank, item in enumerate(candidates, 1):
+        rrf = (1.0 / (60 + item["vec_rank"])) + (1.0 / (60 + lex_rank)) + (0.02 if item["code_match"] else 0.0)
+        scored.append((rrf, item["ch"], item["doc"]))
     scored.sort(key=lambda x: -x[0])
     picked: list[tuple[float, DocumentChunk, Document]] = []
     seen_docs: set[int] = set()
