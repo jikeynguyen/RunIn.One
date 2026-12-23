@@ -474,7 +474,7 @@ async def remind_tasks(sess: Session = Depends(get_session), db: AsyncSession = 
     summary = ai_res.get("content") if ai_res.get("ok") else f"Nhắc {len(pending)} đầu việc đang mở:\n{lines}"
     msg = InboxMessage(
         organization_id=sess.org.id, source="internal", sender_name="AI Agent · Trợ lý Điều phối",
-        sender_ref="ai-reminder", subject=f"[Nhắc việc AI] {len(pending)} đầu việc cần xử lý",
+        subject=f"[Nhắc việc AI] {len(pending)} đầu việc cần xử lý",
         body=summary, project_code="", is_unread=True,
     )
     db.add(msg)
