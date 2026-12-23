@@ -108,9 +108,9 @@ async def mcp_post(path: str, body: dict, cookie: str) -> dict:
             return {"ok": False, "error": f"MCP trả lỗi {r.status_code}"}
 
 
-async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id: int) -> tuple[str, dict | None]:
+async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id: int, raw_full: bool = False) -> tuple[str, dict | None]:
     """Returns (tool result text for the model, draft info or None)."""
-    max_tool_chars = 2000 if settings.ai_mode == "local" else 6000
+    max_tool_chars = 20000 if raw_full else (2000 if settings.ai_mode == "local" else 6000)
     if name == "query_enterprise_data":
         target = str(args.get("target", "customers"))
         q = str(args.get("query", "") or "").replace("'", "")
@@ -266,7 +266,16 @@ def _format_tool_for_local(target: str, res_txt: str) -> str:
         rows = inner.get("customers", [])[:8]
         if not rows:
             return "Không có khách hàng nào."
+        overdue = [c for c in rows if (c.get("debt_overdue_vnd") or 0) > 0]
         lines = []
+        if overdue:
+            lines.append(
+                f"Khách hàng đang có nợ quá hạn ({len(overdue)}): "
+                + "; ".join(
+                    f"{c.get('name')} (nợ quá hạn {_fmt_vnd(c.get('debt_overdue_vnd', 0))}, tổng nợ {_fmt_vnd(c.get('debt_total_vnd', 0))})"
+                    for c in overdue
+                )
+            )
         for c in rows:
             line = (
                 f"- {c.get('name')} ({c.get('customer_code')}): "
@@ -531,7 +540,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     if body.use_enterprise_data:
                         for tgt in _select_local_targets(nm):
                             yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
-                            res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id)
+                            res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id, raw_full=True)
                             step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
                             steps.append(step_obj)
                             yield sse("step", step_obj)
