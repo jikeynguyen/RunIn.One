@@ -14,7 +14,7 @@ from ..clients import agenticos as agenticos_client
 from ..clients import nocobase as nocobase_client
 from ..config import settings
 from ..db import SessionLocal, get_db
-from ..models import AgentProfile, ChatMessage, ChatThread, ServiceRequest, TokenUsageLog
+from ..models import AgentProfile, ChatMessage, ChatThread, ServiceRequest, TokenUsageLog, WorkTask
 from ..pii import mask_pii, unmask_pii
 from ..rag import hybrid_search
 from .workspace import RESTRICTED, RequestBody, create_request, normalize
@@ -28,22 +28,36 @@ MAX_STEPS = 6
 SYSTEM = (
     "Bạn là trợ lý nghiệp vụ của {org}, vai trò: {agent}. Trả lời tiếng Việt, ngắn gọn, đúng trọng tâm.\n"
     "- Chỉ khẳng định điều có trong 'Tài liệu liên quan' (trích dẫn [1], [2]) hoặc kết quả công cụ. Không bịa số liệu.\n"
-    "- Các hàm đọc dữ liệu sẵn có trong execute_readonly (gọi trực tiếp dạng await api.tenHam(...), KHÔNG cần gọi search_tools): "
-    "api.listCustomers(), api.listRequests(), api.listApprovals(), api.listQuotes(), api.listListening(), api.listInbox(), api.getBoardPack(), api.searchGmail(q, limit), api.listGoogleCalendar(days, limit), api.searchKnowledge(q).\n"
-    "- Gọi thẳng execute_readonly khi cần tra công nợ/khách hàng/email/lịch, và gọi draft_service_request ngay khi người dùng yêu cầu tạo phiếu/đề nghị (phiếu luôn chờ người duyệt; không bao giờ nói đã duyệt).\n"
-    "- Nếu api.searchGmail báo connected=false hoặc rỗng, kiểm tra thêm await api.listInbox(). Số tiền ghi dạng 1.234.567 đồng.\n"
-    "- Sau khi có đủ dữ liệu công cụ, luôn trả lời tổng hợp đầy đủ bằng tiếng Việt."
+    "- Để tra cứu dữ liệu doanh nghiệp hoặc cá nhân, HÃY GỌI TRỰC TIẾP công cụ `query_enterprise_data(target=...)` với target phù hợp:\n"
+    "  * `customers`: danh sách khách hàng 360°, báo giá mở, công nợ quá hạn (debt_overdue_vnd > 0).\n"
+    "  * `approvals`: hồ sơ chờ duyệt / đã duyệt; `requests`: phiếu đề nghị.\n"
+    "  * `inbox`: hộp thư tập trung (email đã đồng bộ, tin nội bộ, Telegram).\n"
+    "  * `cases`: danh sách Hồ sơ công việc WorkCase 4 chặng.\n"
+    "  * `board_pack`: KPI điều hành BGĐ & Decision Log COS-BOD.\n"
+    "  * `gmail` / `calendar` / `listening`: đọc trực tiếp Gmail, Google Calendar hoặc hàng đợi Listening.\n"
+    "- Khi người dùng yêu cầu tạo phiếu/đề nghị (mua hàng, báo giá, tạm ứng, điều xe, nghỉ phép...), HÃY GỌI NGAY `draft_service_request` (ví dụ app_key='purchase' cho đề nghị mua hàng). Phiếu luôn chờ người duyệt; không bao giờ nói là đã duyệt.\n"
+    "- Khi người dùng yêu cầu giao việc/tạo đầu việc, gọi `create_work_task`.\n"
+    "- Sau khi có đủ dữ liệu từ công cụ, luôn viết câu trả lời tổng hợp đầy đủ bằng tiếng Việt, ghi số tiền dạng 1.234.567 đồng."
 )
 
 TOOLS = [
-    {"type": "function", "function": {"name": "search_tools", "description": "Tìm hàm đọc dữ liệu doanh nghiệp phù hợp (trả chữ ký hàm).",
-                                      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
-    {"type": "function", "function": {"name": "execute_readonly", "description": "Chạy đoạn JS async (thân hàm) chỉ đọc, dùng await api.xxx(); return kết quả đã lọc gọn.",
-                                      "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}},
+    {"type": "function", "function": {"name": "query_enterprise_data", "description": "Tra cứu trực tiếp dữ liệu hệ thống (chỉ đọc, tuân thủ đúng RBAC).",
+                                      "parameters": {"type": "object", "properties": {
+                                          "target": {"type": "string", "enum": ["customers", "approvals", "requests", "inbox", "cases", "board_pack", "gmail", "calendar", "listening"]},
+                                          "query": {"type": "string", "description": "Từ khóa lọc tùy chọn (dùng cho gmail)"}}, "required": ["target"]}}},
+    {"type": "function", "function": {"name": "create_work_task", "description": "Tạo một công việc (WorkTask) mới trong hệ thống.",
+                                      "parameters": {"type": "object", "properties": {
+                                          "title": {"type": "string"}, "assignee_name": {"type": "string"},
+                                          "priority": {"type": "string", "enum": ["high", "medium", "low"]},
+                                          "due_label": {"type": "string"}}, "required": ["title"]}}},
     {"type": "function", "function": {"name": "draft_service_request", "description": "Tạo phiếu/đề nghị nháp chờ duyệt.",
                                       "parameters": {"type": "object", "properties": {
                                           "app_key": {"type": "string", "enum": ["vehicle", "purchase", "leave", "time", "advance", "it", "quote"]},
                                           "title": {"type": "string"}, "text": {"type": "string"}}, "required": ["app_key", "text"]}}},
+    {"type": "function", "function": {"name": "search_tools", "description": "Tìm hàm đọc dữ liệu bổ sung trong sandbox.",
+                                      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {"name": "execute_readonly", "description": "Chạy đoạn JS async chỉ đọc bằng await api.xxx().",
+                                      "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}},
 ]
 
 
@@ -95,6 +109,44 @@ async def mcp_post(path: str, body: dict, cookie: str) -> dict:
 
 async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id: int) -> tuple[str, dict | None]:
     """Returns (tool result text for the model, draft info or None)."""
+    if name == "query_enterprise_data":
+        target = str(args.get("target", "customers"))
+        q = str(args.get("query", "") or "").replace("'", "")
+        if target == "cases":
+            async with httpx.AsyncClient(timeout=10) as cl:
+                r = await cl.get("http://127.0.0.1:8100/api/v1/cases", headers={"cookie": cookie})
+                return r.text[:6000], None
+        code_map = {
+            "customers": "return await api.listCustomers();",
+            "approvals": "return await api.listApprovals();",
+            "requests": "return await api.listRequests();",
+            "inbox": "return await api.listInbox();",
+            "board_pack": "return await api.getBoardPack();",
+            "gmail": f"return await api.searchGmail('{q}', 8);",
+            "calendar": "return await api.listGoogleCalendar(7, 10);",
+            "listening": "return await api.listListening();",
+        }
+        js = code_map.get(target, "return await api.listCustomers();")
+        res = await mcp_post("/tools/execute", {"code": js}, cookie)
+        return json.dumps(res, ensure_ascii=False)[:6000], None
+    if name == "create_work_task":
+        title = str(args.get("title") or "").strip()[:280]
+        if len(title) < 2:
+            return json.dumps({"ok": False, "error": "Thiếu tiêu đề công việc"}), None
+        async with SessionLocal() as db2:
+            t = WorkTask(
+                organization_id=sess.org.id,
+                title=title,
+                assignee_name=str(args.get("assignee_name") or sess.user.full_name)[:120],
+                priority=str(args.get("priority") or "medium") if args.get("priority") in ("high", "medium", "low") else "medium",
+                due_label=str(args.get("due_label") or "Trong 48 giờ")[:64],
+                status="todo",
+                created_by_id=sess.user.id,
+            )
+            db2.add(t)
+            await db2.commit()
+            await db2.refresh(t)
+            return json.dumps({"ok": True, "task_id": t.id, "title": t.title, "priority": t.priority}, ensure_ascii=False), None
     if name == "search_tools":
         return json.dumps(await mcp_post("/tools/search", {"query": str(args.get("query", ""))}, cookie), ensure_ascii=False)[:2500], None
     if name == "execute_readonly":
@@ -221,7 +273,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             args = json.loads(call["function"].get("arguments") or "{}")
                         except Exception:
                             args = {}
-                        label = {"search_tools": "Tìm hàm truy vấn dữ liệu", "execute_readonly": "Truy vấn dữ liệu (chỉ đọc)",
+                        label = {"query_enterprise_data": f"Tra cứu dữ liệu ({args.get('target', '')})",
+                                 "create_work_task": "Tạo công việc mới",
+                                 "search_tools": "Tìm hàm truy vấn dữ liệu",
+                                 "execute_readonly": "Truy vấn dữ liệu (chỉ đọc)",
                                  "draft_service_request": "Tạo phiếu nháp chờ duyệt"}.get(name, name)
                         if name == "search_tools":
                             search_calls += 1
