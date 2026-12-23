@@ -49,6 +49,40 @@ def _extract_email(raw: str) -> str:
     return s if "@" in s else ""
 
 
+_PROMO_SENDERS = (
+    "udemy", "mobbin", "pinterest", "noreply", "no-reply", "newsletter",
+    "marketing", "mailer-daemon", "notifications@", "digest@", "promo",
+    "substack", "medium.com", "linkedin.com", "facebookmail", "quora.com",
+    "canva.com", "figma.com",
+)
+_PROMO_CUES = (
+    "unsubscribe", "huy dang ky", "% off", "flash sale", "weekly digest",
+    "new pins", "khuyen mai", "uu dai doc quyen",
+)
+_WORKCASE_BIZ_CUES = (
+    "bao gia", "hop dong", "cong no", "thanh toan", "tam ung", "kiosk",
+    "thh", "dau thau", "lich hop", "phe duyet", "de nghi", "hoa don",
+)
+_CRM_GENERIC_TOKENS = {
+    "benh", "vien", "da", "khoa", "truong", "thcs", "thpt", "tieu", "hoc",
+    "cong", "ty", "tnhh", "co", "phan", "tap", "doan", "thiet", "bi",
+    "giao", "duc", "ubnd", "phuong", "so", "ban", "trung", "tam", "quoc", "te",
+}
+
+
+def is_promotional_email(sender_name: str, sender_email: str, subject: str, body: str) -> bool:
+    """Return True if an email looks like automated marketing/newsletter noise rather than a business WorkCase."""
+    norm_all = normalize(f"{sender_name} {sender_email} {subject} {body[:600]}")
+    if any(k in norm_all for k in _WORKCASE_BIZ_CUES):
+        return False
+    snd = f"{sender_name} {sender_email}".lower()
+    if any(p in snd for p in _PROMO_SENDERS):
+        return True
+    if any(c in norm_all for c in _PROMO_CUES):
+        return True
+    return False
+
+
 async def _next_case_code(db: AsyncSession, org_id: int) -> str:
     n = (await db.execute(select(func.count()).select_from(WorkCase).where(WorkCase.organization_id == org_id))).scalar_one()
     yymm = datetime.now(timezone.utc).strftime("%y%m")
@@ -153,8 +187,13 @@ async def analyze_and_build_case(
     matched_cust = None
     for c in custs:
         c_norm = normalize(c.name)
-        tokens = [w for w in c_norm.split() if len(w) > 2 and w not in ("benh", "vien", "cong", "truong")]
-        if any(t in norm_full for t in tokens) or normalize(c.contact_name) in norm_full:
+        c_code = normalize(c.customer_code or "")
+        distinct = [w for w in c_norm.split() if len(w) >= 2 and w not in _CRM_GENERIC_TOKENS]
+        name_hit = (c_norm and c_norm in norm_full) or (c_code and c_code in norm_full) or (
+            distinct and sum(1 for t in distinct if t in norm_full) >= min(2, len(distinct))
+        )
+        contact_norm = normalize(c.contact_name or "")
+        if name_hit or (contact_norm and contact_norm in norm_full):
             matched_cust = c
             break
     if matched_cust:
@@ -446,6 +485,10 @@ async def list_cases(sess: Session = Depends(get_session), db: AsyncSession = De
             await db.execute(select(WorkCase).where(WorkCase.organization_id == sess.org.id).order_by(WorkCase.id.desc()).limit(30))
         ).scalars().all()
 
+    rows = [
+        r for r in rows
+        if not (r.source_channel in ("gmail", "mail") and is_promotional_email(r.sender_name, r.sender_email, r.subject, r.body))
+    ]
     case_ids = [r.id for r in rows]
     acts = (
         await db.execute(select(CaseAction).where(CaseAction.case_id.in_(case_ids)).order_by(CaseAction.id))

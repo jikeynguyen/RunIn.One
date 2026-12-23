@@ -427,7 +427,23 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
         score = (0.55 * sim + 0.35 * kw + min(0.1, 0.05 * bigrams)) if using_e5 else (0.65 * kw + 0.25 * sim + min(0.1, 0.05 * bigrams))
         scored.append((score, ch, doc))
     scored.sort(key=lambda x: -x[0])
-    for n, (score, ch, doc) in enumerate(scored[:limit], 1):
+    picked: list[tuple[float, DocumentChunk, Document]] = []
+    seen_docs: set[int] = set()
+    for item in scored:
+        if item[2].id not in seen_docs:
+            picked.append(item)
+            seen_docs.add(item[2].id)
+            if len(picked) >= limit:
+                break
+    if len(picked) < limit:
+        picked_chunks = {item[1].id for item in picked}
+        for item in scored:
+            if item[1].id not in picked_chunks:
+                picked.append(item)
+                picked_chunks.add(item[1].id)
+                if len(picked) >= limit:
+                    break
+    for n, (score, ch, doc) in enumerate(picked, 1):
         out["citations"].append({
             "n": n, "document_id": doc.id, "document_title": doc.title, "version": f"v{doc.current_version}.0",
             "effective_date": doc.effective_date, "issuer": doc.issuer, "security_level": doc.security_level,

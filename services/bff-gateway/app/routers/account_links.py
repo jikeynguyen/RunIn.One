@@ -20,7 +20,7 @@ from ..models import (
     Organization, User, UserConnectedAccount, UserLinkToken,
 )
 from ..rag import hybrid_search
-from .cases import _extract_email, analyze_and_build_case
+from .cases import _extract_email, analyze_and_build_case, is_promotional_email
 from .listening import ingest_channel_message
 
 router = APIRouter()
@@ -349,26 +349,27 @@ async def sync_google_data(sess: Session = Depends(get_session), db: AsyncSessio
                 subject=em["subject"][:280], body=body_full, is_unread=True,
             ))
             synced_emails += 1
-        ing = await ingest_channel_message(
-            db, sess,
-            channel="gmail",
-            external_thread_id=f"gmail:{em.get('thread_id') or em['id']}",
-            sender_name=em["from"][:150],
-            sender_phone="",
-            text=f"[{em['subject']}]\n\n{body_full}"[:2000],
-            external_message_id=f"gmail:{em['id']}",
-        )
-        await analyze_and_build_case(
-            db, sess,
-            source_channel="gmail",
-            external_thread_id=em.get("thread_id") or f"gmail:{em['id']}",
-            sender_name=em["from"][:150],
-            sender_email=_extract_email(em["from"]),
-            subject=em["subject"][:280],
-            body=body_full,
-        )
-        if not ing.get("deduplicated"):
-            synced_listening += 1
+        if not is_promotional_email(em["from"], _extract_email(em["from"]), em["subject"], body_full):
+            ing = await ingest_channel_message(
+                db, sess,
+                channel="gmail",
+                external_thread_id=f"gmail:{em.get('thread_id') or em['id']}",
+                sender_name=em["from"][:150],
+                sender_phone="",
+                text=f"[{em['subject']}]\n\n{body_full}"[:2000],
+                external_message_id=f"gmail:{em['id']}",
+            )
+            await analyze_and_build_case(
+                db, sess,
+                source_channel="gmail",
+                external_thread_id=em.get("thread_id") or f"gmail:{em['id']}",
+                sender_name=em["from"][:150],
+                sender_email=_extract_email(em["from"]),
+                subject=em["subject"][:280],
+                body=body_full,
+            )
+            if not ing.get("deduplicated"):
+                synced_listening += 1
     for ev in cal_res.get("events", []):
         st = ev.get("start") or ""
         title = (ev.get("summary") or "Sự kiện Google Calendar")[:230]

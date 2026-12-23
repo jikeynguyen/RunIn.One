@@ -877,6 +877,31 @@ async def get_customer(customer_id: int, sess: Session = Depends(get_session), d
                     "created_at": iso(q.created_at)} for q in q_rows]
     d["listening_count"] = (await db.execute(select(func.count()).select_from(ListeningConversation).where(
         ListeningConversation.organization_id == sess.org.id, ListeningConversation.customer_id == c.id))).scalar_one()
+    req_rows = (await db.execute(
+        select(ServiceRequest).where(
+            ServiceRequest.organization_id == sess.org.id,
+            or_(ServiceRequest.customer_id == c.id, ServiceRequest.app_key.in_(("contract", "tender", "quote", "purchase"))),
+        ).order_by(ServiceRequest.id.desc()).limit(30)
+    )).scalars().all()
+    c_norm = normalize(c.name)
+    contracts = []
+    for r in req_rows:
+        if r.customer_id == c.id or (c_norm and c_norm in normalize(r.title)):
+            p = r.payload or {}
+            val = p.get("total_vnd") or p.get("amount_vnd") or p.get("budget_vnd") or 0
+            contracts.append({
+                "id": r.id, "code": r.request_code, "title": r.title,
+                "kind": _APP_NAMES.get(r.app_key, r.app_key) if "_APP_NAMES" in globals() else r.app_key,
+                "status": r.status, "value_vnd": int(val or 0), "created_at": iso(r.created_at),
+            })
+    for q in q_rows:
+        if q.status == "approved":
+            contracts.append({
+                "id": q.id, "code": q.quote_code, "title": f"Hợp đồng / Báo giá đã duyệt: {q.title}",
+                "kind": "Báo giá đã duyệt", "status": q.status,
+                "value_vnd": int(q.grand_total_vnd or 0), "created_at": iso(q.created_at),
+            })
+    d["contracts"] = contracts
     return d
 
 

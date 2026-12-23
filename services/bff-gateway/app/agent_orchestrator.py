@@ -20,6 +20,7 @@ from .models import (
     Customer, InboxMessage, ServiceRequest, TokenUsageLog, WorkCase, WorkTask,
 )
 from .rag import hybrid_search
+from .routers.governance import build_deterministic_guardrail
 from .routers.workspace import normalize
 
 
@@ -140,6 +141,14 @@ async def call_local_agent(
         sys_parts.append(mem_txt)
     if rag_txt:
         sys_parts.append(rag_txt)
+
+    guard_txt = build_deterministic_guardrail(user_prompt, sess.org.settings_json)
+    if guard_txt:
+        sys_parts.append(
+            guard_txt
+            + "\nBẮT BUỘC dùng đúng kết luận toán học/ngưỡng ở trên, KHÔNG được tự đảo ngược so sánh số học (> hoặc <). "
+            + "Lưu ý: công nợ = 0 đ nghĩa là không có nợ quá hạn (tốt), không phải thiếu số dư."
+        )
 
     use_cloud = (
         settings.ai_mode in ("cloud", "hybrid")

@@ -56,6 +56,8 @@ async def _auto_sync_loop():
                     res = await google_live.fetch_gmail_messages(db, sess, g, limit=5)
                     for em in res.get("emails", []):
                         body_full = (em.get("body") or em.get("snippet") or "")[:4000]
+                        if cases.is_promotional_email(em["from"], cases._extract_email(em["from"]), em["subject"], body_full):
+                            continue
                         await cases.analyze_and_build_case(
                             db, sess,
                             source_channel="gmail",

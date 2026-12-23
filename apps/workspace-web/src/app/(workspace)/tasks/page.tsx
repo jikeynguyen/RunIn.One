@@ -120,7 +120,7 @@ function TasksInner() {
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList>
                 <TabsTrigger value="all">Tất cả ({all.length})</TabsTrigger>
-                <TabsTrigger value="mine">Đang làm ({all.filter((t) => !t.is_goal && t.status !== "done").length})</TabsTrigger>
+                <TabsTrigger value="mine">Chưa xong ({all.filter((t) => !t.is_goal && t.status !== "done").length})</TabsTrigger>
                 <TabsTrigger value="goals">Mục tiêu ({all.filter((t) => t.is_goal).length})</TabsTrigger>
                 <TabsTrigger value="done">Hoàn thành ({all.filter((t) => t.status === "done").length})</TabsTrigger>
               </TabsList>

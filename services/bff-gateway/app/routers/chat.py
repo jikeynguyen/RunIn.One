@@ -9,7 +9,8 @@ import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+import redis.asyncio as aioredis
+from sqlalchemy import func, select, text
 
 from .. import storage
 from ..auth import Session, get_session
@@ -18,9 +19,13 @@ from ..clients import agenticos as agenticos_client
 from ..clients import nocobase as nocobase_client
 from ..config import settings
 from ..db import SessionLocal, get_db
-from ..models import AgentProfile, ChatMessage, ChatThread, ServiceRequest, TokenUsageLog, WorkTask
+from ..models import (
+    AgentProfile, ApprovalRecord, ChatMessage, ChatThread, Customer,
+    ListeningConversation, Quote, ServiceRequest, TokenUsageLog, WorkTask,
+)
 from ..pii import mask_pii, unmask_pii
 from ..rag import extract_sections, hybrid_search, readable_documents
+from .governance import build_deterministic_guardrail
 from .workspace import RESTRICTED, RequestBody, create_request, normalize
 
 router = APIRouter()
@@ -511,10 +516,22 @@ def _build_structured_draft(
     if m_disc:
         discount_pct = float(m_disc.group(1).replace(",", "."))
 
+    _CRM_GENERIC_TOKENS = {
+        "benh", "vien", "da", "khoa", "truong", "thcs", "thpt", "tieu", "hoc",
+        "cong", "ty", "tnhh", "co", "phan", "tap", "doan", "thiet", "bi",
+        "giao", "duc", "ubnd", "phuong", "so", "ban", "trung", "tam", "quoc", "te",
+    }
     matched_cust = None
     for c in parsed_customers:
         cname_norm = normalize(str(c.get("name") or ""))
-        if cname_norm and any(tok in nm for tok in cname_norm.split() if len(tok) >= 4):
+        ccode_norm = normalize(str(c.get("customer_code") or ""))
+        if not cname_norm:
+            continue
+        if cname_norm in nm or (ccode_norm and ccode_norm in nm):
+            matched_cust = c
+            break
+        distinct = [tok for tok in cname_norm.split() if len(tok) >= 2 and tok not in _CRM_GENERIC_TOKENS]
+        if distinct and sum(1 for tok in distinct if tok in nm) >= min(2, len(distinct)):
             matched_cust = c
             break
 
@@ -529,11 +546,8 @@ def _build_structured_draft(
                 else ""
             )
         )
-    elif parsed_customers and "bach mai" in nm:
-        open_q = [c for c in parsed_customers if (c.get("active_quotes_vnd") or 0) > 0]
-        if open_q:
-            top_c = open_q[0]
-            crm_note = f"Đối chiếu CRM: {top_c.get('name')} đang có báo giá mở {_fmt_vnd(top_c.get('active_quotes_vnd', 0))}"
+    elif parsed_customers:
+        crm_note = "Chưa có trong CRM — cần tạo hồ sơ khách hàng mới hoặc chọn thủ công"
 
     val_parts = []
     if amount_vnd:
@@ -834,12 +848,21 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         yield sse("step", step_obj)
                         tool_snippets.append(f"[công việc vừa tạo]: {res_txt[:300]}")
 
+                    guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
+                    if guard_txt:
+                        tool_snippets.append(guard_txt)
+
                     mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                     sys_parts = [
                         f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt tự nhiên, chính xác, trình bày Markdown rõ ràng (**in đậm** ý chính hoặc số liệu, dùng danh sách `1.`, `2.` hoặc `-` khi liệt kê).",
                         "Mọi bước tra cứu dữ liệu và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng. Hãy nêu ngay kết quả thực tế.",
                         "Dùng thông tin từ 'Tài liệu liên quan' và ghi trích dẫn [1] tương ứng." if citations else "KHÔNG viết ký hiệu [1] vì không có tài liệu trích dẫn.",
                     ]
+                    if guard_txt:
+                        sys_parts.append(
+                            "BẮT BUỘC tuân thủ tuyệt đối kết quả tính toán từ Rule Engine, KHÔNG đảo ngược so sánh số; "
+                            "công nợ 0 đ nghĩa là không có nợ quá hạn (tốt), không phải thiếu số dư."
+                        )
                     if tool_snippets:
                         sys_parts.append("Chỉ dùng đúng số liệu trong 'Dữ liệu hệ thống', giữ nguyên từng chữ số tiền tệ, không bịa thêm số liệu.")
                     if draft:
@@ -1067,9 +1090,47 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
         ollama_info = {"online": ollama_ok, "models": ollama_models, "url": settings.local_llm_url}
     synced_agents = (await db.execute(select(func.count()).select_from(AgentProfile).where(
         AgentProfile.organization_id == sess.org.id, AgentProfile.agenticos_agent_id != ""))).scalar_one()
+    total_agents = (await db.execute(select(func.count()).select_from(AgentProfile).where(
+        AgentProfile.organization_id == sess.org.id))).scalar_one()
+    org_counts = {
+        "customers": (await db.execute(select(func.count()).select_from(Customer).where(Customer.organization_id == sess.org.id))).scalar_one(),
+        "quotes": (await db.execute(select(func.count()).select_from(Quote).where(Quote.organization_id == sess.org.id))).scalar_one(),
+        "requests": (await db.execute(select(func.count()).select_from(ServiceRequest).where(ServiceRequest.organization_id == sess.org.id))).scalar_one(),
+        "approvals": (await db.execute(select(func.count()).select_from(ApprovalRecord).where(
+            ApprovalRecord.organization_id == sess.org.id, ApprovalRecord.decision == "pending"))).scalar_one(),
+        "listening": (await db.execute(select(func.count()).select_from(ListeningConversation).where(
+            ListeningConversation.organization_id == sess.org.id))).scalar_one(),
+    }
+    db_ok, redis_ok, s3_ok = "ok", "ok", "ok"
+    try:
+        await db.execute(text("select 1"))
+    except Exception:
+        db_ok = "error"
+    try:
+        rc = aioredis.from_url(settings.redis_url)
+        await rc.ping()
+        await rc.aclose()
+    except Exception:
+        redis_ok = "error"
+    try:
+        if not await storage.check_s3():
+            s3_ok = "error"
+    except Exception:
+        s3_ok = "error"
+    services_health = {
+        "bff": "ok",
+        "database": db_ok,
+        "redis": redis_ok,
+        "storage": s3_ok,
+        "mcp": "ok" if mcp_ok else "error",
+        "litellm": "ok" if litellm_ok else "error",
+        "nocobase": "ok" if nb_ok else "error",
+        "agenticos": "ok" if ag_ok else "error",
+        "ollama": "ok" if (ollama_info and ollama_info.get("online")) else "error",
+    }
     cores_dict = {
-        "nocobase": {"online": nb_ok, "url": settings.nocobase_public_url, "counts": nb_counts},
-        "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents},
+        "nocobase": {"online": nb_ok, "url": settings.nocobase_public_url, "counts": nb_counts, "org_counts": org_counts},
+        "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents, "total_agents": total_agents},
         "litellm": {
             "online": litellm_ok,
             "model": settings.llm_model_label,
@@ -1086,5 +1147,5 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
                       "prompt_tokens": sum(l.prompt_tokens for l in logs), "completion_tokens": sum(l.completion_tokens for l in logs),
                       "cost_usd": round(sum(l.cost_usd_micros for l in logs) / 1e6, 6)},
             "by_department": agg("department"), "by_agent": agg("agent_key"), "mcp": {"online": mcp_ok, "mode": "code-mode-readonly-sandbox"}, "mcp_adapters": adapters,
-            "cores": cores_dict,
+            "cores": cores_dict, "services_health": services_health,
             "scope": "own" if sess.role == "staff" else "org"}

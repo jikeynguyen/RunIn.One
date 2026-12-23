@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, CheckSquare, Clock, FileDown, GitCompare, Loader2, Lock, MessageSquareWarning, RotateCcw, Search, X } from "lucide-react";
+import { Check, CheckSquare, Clock, FileDown, GitCompare, Loader2, Lock, MessageSquareWarning, Pencil, RotateCcw, Search, X } from "lucide-react";
 import { api, type ApprovalItem, type DeliveryBatch, type QuoteLineItem, type SlaResponse } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { useSession } from "@/lib/session";
@@ -32,7 +32,7 @@ export default function ApprovalsPage() {
 }
 
 function ApprovalsInner() {
-  const { me } = useSession();
+  const { me, refresh: refreshSession } = useSession();
   const params = useSearchParams();
   const activeTab = params.get("tab") || "list";
   const targetCode = params.get("code")?.trim() ?? "";
@@ -52,6 +52,11 @@ function ApprovalsInner() {
   const [revTitle, setRevTitle] = useState("");
   const [revText, setRevText] = useState("");
   const [revNote, setRevNote] = useState("");
+
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editText, setEditText] = useState("");
+  const [editFields, setEditFields] = useState<{ label: string; value: string }[]>([]);
 
   // Batch states
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -120,9 +125,58 @@ function ApprovalsInner() {
       setOpen(null);
       setRevising(false);
       setTab("pending");
-      await Promise.all([reload(), slaFetch.reload()]);
+      await Promise.all([reload(), slaFetch.reload(), refreshSession()]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Không thể lập phiên bản mới");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit(it: ApprovalItem) {
+    setEditTitle(it.title);
+    setEditText(String(it.payload.text ?? ""));
+    const flds = Array.isArray(it.payload.form_fields)
+      ? (it.payload.form_fields as { label?: string; value?: string }[]).map((x) => ({
+          label: String(x.label ?? ""),
+          value: String(x.value ?? ""),
+        }))
+      : [];
+    setEditFields(flds);
+    setEditing(true);
+    setErr("");
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!open) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await api(`/requests/${open.request_id}`, {
+        method: "PATCH",
+        json: {
+          title: editTitle,
+          text: editFields.length ? undefined : editText,
+          fields: editFields.length ? { form_fields: editFields } : undefined,
+        },
+      });
+      setEditing(false);
+      await Promise.all([reload(), slaFetch.reload(), refreshSession()]);
+      setOpen((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: editTitle,
+              payload: {
+                ...prev.payload,
+                ...(editFields.length ? { form_fields: editFields } : { text: editText }),
+              },
+            }
+          : null,
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Không thể lưu chỉnh sửa");
     } finally {
       setBusy(false);
     }
@@ -154,7 +208,7 @@ function ApprovalsInner() {
       setBatchRes(r);
       setSelectedIds([]);
       setBatchComment("");
-      await Promise.all([reload(), slaFetch.reload()]);
+      await Promise.all([reload(), slaFetch.reload(), refreshSession()]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Không thể duyệt hàng loạt");
     } finally {
@@ -398,6 +452,11 @@ function ApprovalsInner() {
                 >
                   <FileDown size={13} /> {open.quote_id ? "Tải PDF báo giá" : "Tải PDF phiếu"}
                 </a>
+                {open.decision === "pending" && !editing && (open.created_by_id === me.user.id || data?.can_decide) && (
+                  <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => startEdit(open)}>
+                    <Pencil size={12} /> Chỉnh sửa
+                  </Button>
+                )}
                 {open.decision !== "pending" && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600"><Lock size={11} /> Đã khóa v{open.version}</span>
                 )}
@@ -442,6 +501,33 @@ function ApprovalsInner() {
               )}
 
               <div className="rounded-md bg-slate-50 p-3 text-sm whitespace-pre-wrap">{String(open.payload.text ?? "")}</div>
+
+              {editing && (
+                <form onSubmit={saveEdit} className="space-y-3 rounded-lg border border-brand-200 bg-brand-50/30 p-3">
+                  <p className="text-xs font-semibold text-brand-800">Chỉnh sửa nội dung phiếu ({open.request_code})</p>
+                  <div><Label htmlFor="ed-t">Tiêu đề phiếu</Label><Input id="ed-t" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required /></div>
+                  {editFields.length > 0 ? (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {editFields.map((f, idx) => (
+                        <div key={idx}>
+                          <Label className="text-2xs">{f.label}</Label>
+                          <Input
+                            value={f.value}
+                            onChange={(e) => setEditFields((prev) => prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)))}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div><Label htmlFor="ed-x">Nội dung chi tiết</Label><Textarea id="ed-x" value={editText} onChange={(e) => setEditText(e.target.value)} className="min-h-[90px]" required /></div>
+                  )}
+                  {err && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thay đổi"}</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>Hủy</Button>
+                  </div>
+                </form>
+              )}
 
               {quoteItems.length > 0 && (
                 <div className="space-y-3">

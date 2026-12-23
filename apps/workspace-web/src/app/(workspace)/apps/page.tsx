@@ -49,7 +49,7 @@ export default function AppsPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">Ứng dụng nghiệp vụ</h1>
-          <p className="page-sub">13 biểu mẫu chuẩn hóa theo từng nghiệp vụ, liên thông trực tiếp với quy trình Phê duyệt và xuất PDF.</p>
+          <p className="page-sub">{apps.length || 14} biểu mẫu chuẩn hóa theo từng nghiệp vụ, liên thông trực tiếp với quy trình Phê duyệt và xuất PDF.</p>
         </div>
         <div className="flex items-center gap-2">
           <Tabs value={view} onValueChange={setView}>

@@ -148,9 +148,9 @@ export default function CustomersPage() {
                   <tr key={c.id} onClick={() => void openDetail(c)} className="cursor-pointer hover:bg-slate-50">
                     <td className="px-4 py-2.5"><p className="font-medium">{c.name}</p><p className="text-xs text-ink-muted">{c.customer_code}</p></td>
                     <td className="px-4 py-2.5 text-slate-600">{c.segment}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{vnd(c.open_opportunities_vnd)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{vnd(c.active_quotes_vnd)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{c.financial_access ? vnd(c.debt_total_vnd) : <span className="inline-flex items-center gap-1 text-xs text-ink-muted"><Lock size={12} /> Hạn chế</span>}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">{vnd(c.open_opportunities_vnd)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">{vnd(c.active_quotes_vnd)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">{c.financial_access ? vnd(c.debt_total_vnd) : <span className="inline-flex items-center gap-1 text-xs text-ink-muted"><Lock size={12} /> Hạn chế</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -175,8 +175,8 @@ export default function CustomersPage() {
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-2">
-                <div className="rounded-md bg-slate-50 p-3"><p className="text-xs text-ink-muted">Giá trị cơ hội (tách riêng)</p><p className="mt-0.5 font-semibold tabular-nums">{vnd(open.open_opportunities_vnd)}</p></div>
-                <div className="rounded-md bg-slate-50 p-3"><p className="text-xs text-ink-muted">Báo giá đang mở</p><p className="mt-0.5 font-semibold tabular-nums">{vnd(open.active_quotes_vnd)}</p></div>
+                <div className="rounded-md bg-slate-50 p-3"><p className="text-xs text-ink-muted">Giá trị cơ hội (tách riêng)</p><p className="mt-0.5 font-semibold tabular-nums whitespace-nowrap">{vnd(open.open_opportunities_vnd)}</p></div>
+                <div className="rounded-md bg-slate-50 p-3"><p className="text-xs text-ink-muted">Báo giá đang mở</p><p className="mt-0.5 font-semibold tabular-nums whitespace-nowrap">{vnd(open.active_quotes_vnd)}</p></div>
               </div>
 
               <div className="mt-5 flex items-center justify-between">
@@ -212,12 +212,33 @@ export default function CustomersPage() {
                 </ul>
               ) : <p className="mt-2 text-xs text-ink-muted">Chưa có báo giá chi tiết cho khách hàng này.</p>}
 
+              <div className="mt-5 flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Hợp đồng &amp; Hồ sơ liên quan</h3>
+                <Link href="/apps" className="text-xs text-brand-700 hover:underline">Lập hồ sơ mới →</Link>
+              </div>
+              {detailLoading ? <p className="mt-2 text-xs text-ink-muted">Đang tải hợp đồng…</p> : open.contracts?.length ? (
+                <ul className="mt-2 divide-y divide-line rounded-md border border-line">
+                  {open.contracts.map((ct) => (
+                    <li key={`${ct.kind}-${ct.id}`} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{ct.code} — {ct.title}</p>
+                        <p className="text-xs text-ink-muted">{ct.kind}{ct.created_at ? ` · ${ct.created_at.slice(0, 10)}` : ""}</p>
+                      </div>
+                      <div className="shrink-0 text-right space-y-1">
+                        {ct.value_vnd > 0 && <p className="font-semibold tabular-nums whitespace-nowrap">{vnd(ct.value_vnd)}</p>}
+                        <Badge tone={statusTone(ct.status)}>{STATUS_LABEL[ct.status] ?? ct.status}</Badge>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="mt-2 text-xs text-ink-muted">Chưa có hợp đồng hoặc hồ sơ đính kèm riêng cho khách hàng này.</p>}
+
               <h3 className="mt-5 text-sm font-semibold">Công nợ &amp; chứng từ MISA</h3>
               {open.financial_access ? (
                 <>
                   <div className="mt-2 grid grid-cols-2 gap-2">
-                    <div className="rounded-md bg-slate-50 p-3"><p className="text-xs text-ink-muted">Tổng phải thu</p><p className="mt-0.5 font-semibold tabular-nums">{vnd(open.debt_total_vnd)}</p></div>
-                    <div className="rounded-md bg-red-50 p-3"><p className="text-xs text-red-700">Quá hạn</p><p className="mt-0.5 font-semibold tabular-nums text-red-700">{vnd(open.debt_overdue_vnd)}</p></div>
+                    <div className="rounded-md bg-slate-50 p-3"><p className="text-xs text-ink-muted">Tổng phải thu</p><p className="mt-0.5 font-semibold tabular-nums whitespace-nowrap">{vnd(open.debt_total_vnd)}</p></div>
+                    <div className="rounded-md bg-red-50 p-3"><p className="text-xs text-red-700">Quá hạn</p><p className="mt-0.5 font-semibold tabular-nums whitespace-nowrap text-red-700">{vnd(open.debt_overdue_vnd)}</p></div>
                   </div>
                   {open.misa_vouchers.length ? (
                     <ul className="mt-3 divide-y divide-line rounded-md border border-line">

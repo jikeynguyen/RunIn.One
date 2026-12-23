@@ -77,11 +77,14 @@ export interface CustomerQuoteSummary {
   id: number; quote_code: string; title: string; version: number; status: string; items_count: number;
   delivery_batches: number; subtotal_vnd: number; vat_total_vnd: number; grand_total_vnd: number; created_at: string | null;
 }
+export interface CustomerContractSummary {
+  id: number; code: string; title: string; kind: string; status: string; value_vnd: number; created_at: string | null;
+}
 export interface Customer {
   id: number; customer_code: string; name: string; segment: string; contact_name: string; contact_phone: string;
   open_opportunities_vnd: number; active_quotes_vnd: number; debt_total_vnd: number | null; debt_overdue_vnd: number | null;
   misa_vouchers: { code: string; date: string; amount: number; status: string }[]; financial_access: boolean; financial_note: string | null; status: string;
-  quotes?: CustomerQuoteSummary[]; listening_count?: number;
+  quotes?: CustomerQuoteSummary[]; contracts?: CustomerContractSummary[]; listening_count?: number;
 }
 export interface ListeningConversation {
   id: number; external_thread_id: string; channel: string; channel_label: string; sender_name: string; sender_phone: string;
@@ -179,15 +182,17 @@ export interface ChatMsg {
 }
 export interface UsageRow { name: string; calls: number; tokens: number; cost_usd: number }
 export interface MonitoringCores {
-  nocobase: { online: boolean; url: string; counts: Record<string, number> };
-  agenticos: { online: boolean; url: string; synced_agents: number };
-  litellm: { online: boolean; model: string };
+  nocobase: { online: boolean; url: string; counts: Record<string, number>; org_counts?: Record<string, number> };
+  agenticos: { online: boolean; url: string; synced_agents: number; total_agents?: number };
+  litellm: { online: boolean; model: string; mode?: string; local_model?: string; cloud_model?: string };
+  ollama?: { online: boolean; models: string[]; url: string };
 }
 export interface MonitoringSummary {
   requests_by_status: Record<string, number>;
   usage: { total_calls: number; direct_calls: number; cloud_calls: number; local_calls: number; prompt_tokens: number; completion_tokens: number; cost_usd: number };
   by_department: UsageRow[]; by_agent: UsageRow[]; mcp: { online: boolean; mode: string };
-  mcp_adapters: { id: string; name: string; status: string }[]; cores?: MonitoringCores; scope: string;
+  mcp_adapters: { id: string; name: string; status: string }[]; cores?: MonitoringCores;
+  services_health?: Record<string, string>; scope: string;
 }
 export interface AuditLogItem {
   id: number; action: string; action_label: string; actor_name: string; actor_email: string;

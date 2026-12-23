@@ -261,6 +261,34 @@ function NavList(props: { collapsed: boolean; prefs: NavPreferences; onToggleGro
   );
 }
 
+function HeaderTitleInner({ flat, path, fallback }: { flat: MenuItem[]; path: string; fallback: string }) {
+  const sp = useSearchParams();
+  const tab = sp.get("tab") || "";
+  const view = sp.get("view") || "";
+  const suite = sp.get("suite") || "";
+  const agent = sp.get("agent") || "";
+  const matched = flat.find((it) => {
+    const [base, qs] = it.href.split("?");
+    if (base !== path || !qs) return false;
+    const qp = new URLSearchParams(qs);
+    if (suite && qp.get("suite") === suite && (!tab || qp.get("tab") === tab)) return true;
+    if (tab && !suite && qp.get("tab") === tab && !qp.get("suite")) return true;
+    if (view && qp.get("view") === view) return true;
+    if (agent && qp.get("agent") === agent) return true;
+    return false;
+  });
+  const label = matched?.label ?? fallback;
+  return <span className="hidden truncate text-sm font-semibold text-ink md:inline">{label}</span>;
+}
+
+function HeaderTitle(props: { flat: MenuItem[]; path: string; fallback: string }) {
+  return (
+    <Suspense fallback={<span className="hidden truncate text-sm font-semibold text-ink md:inline">{props.fallback}</span>}>
+      <HeaderTitleInner {...props} />
+    </Suspense>
+  );
+}
+
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const { me, boot, refresh, logout, switchOrg } = useSession();
   const router = useRouter();
@@ -454,7 +482,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 <MessagesSquare size={17} />
               </Button>
             </Tooltip>
-            <span className="hidden truncate text-sm font-semibold text-ink md:inline">{pageTitle}</span>
+            <HeaderTitle flat={flat} path={path} fallback={pageTitle} />
             <button
               onClick={() => setCmd(true)}
               className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-slate-50 px-3 text-left text-xs text-slate-500 hover:bg-slate-100 sm:ml-2 sm:max-w-xs"

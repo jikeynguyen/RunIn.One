@@ -19,6 +19,7 @@ from ..seed_suite import DEFAULT_AUTHORITY_MATRIX
 
 router = APIRouter()
 GOV_ROLES = ("lead", "ceo", "admin")
+BOD_WRITE_ROLES = ("ceo", "admin")
 
 
 def _matrix(org_settings: dict | None) -> dict:
@@ -77,6 +78,55 @@ def evaluate_exception(app_key: str, text: str, fields: dict | None, org_setting
         "escalated_to": "ceo",
         "rule_ref": "COS-BOD-03 · BOD-PROC-05",
     }
+
+
+def build_deterministic_guardrail(text: str, org_settings: dict | None) -> str:
+    """Run deterministic Python COS-BOD-03 math/threshold checks for Local LLM grounding."""
+    am = _matrix(org_settings)
+    low = (text or "").lower()
+    checks: list[str] = []
+
+    m_disc = re.search(r"(?:chiết khấu|giam gia|giảm giá|ck)\s*(\d+(?:[.,]\d+)?)\s*%", low)
+    if m_disc:
+        d_val = _parse_num(m_disc.group(1))
+        d_max = float(am["max_discount_pct"])
+        if d_val > d_max:
+            checks.append(f"- Chiết khấu {d_val:g}% > trần {d_max:g}% => VƯỢT NGƯỠNG, bắt buộc trình BGĐ phê duyệt ngoại lệ (COS-BOD-03).")
+        else:
+            checks.append(f"- Chiết khấu {d_val:g}% <= trần {d_max:g}% => TRONG HẠN MỨC Trưởng phòng.")
+
+    m_margin = re.search(r"(?:biên|margin|lợi nhuận)\s*(?:gộp|chào giá)?\s*(\d+(?:[.,]\d+)?)\s*%", low)
+    if m_margin:
+        mg_val = _parse_num(m_margin.group(1))
+        mg_min = float(am["min_margin_pct"])
+        if mg_val < mg_min:
+            checks.append(f"- Biên lợi nhuận {mg_val:g}% < tối thiểu {mg_min:g}% => KHÔNG ĐẠT NGƯỠNG, bắt buộc trình BGĐ phê duyệt ngoại lệ (COS-BOD-03).")
+        else:
+            checks.append(f"- Biên lợi nhuận {mg_val:g}% >= tối thiểu {mg_min:g}% => ĐẠT NGƯỠNG.")
+
+    amt = None
+    m_ty = re.search(r"(\d+(?:[.,]\d+)?)\s*tỷ", low)
+    m_tr = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:triệu|tr\b)", low)
+    if m_ty:
+        amt = _parse_num(m_ty.group(1)) * 1_000_000_000
+    elif m_tr:
+        amt = _parse_num(m_tr.group(1)) * 1_000_000
+    if amt is not None:
+        exp_lim = float(am["bod_expense_vnd"])
+        bid_lim = float(am["bod_bid_vnd"])
+        if amt >= bid_lim:
+            checks.append(f"- Giá trị {amt/1e9:,.2f} tỷ >= ngưỡng gói thầu {bid_lim/1e9:,.1f} tỷ => BẮT BUỘC trình BGĐ duyệt Go.")
+        elif amt >= exp_lim:
+            checks.append(f"- Giá trị {amt/1e6:,.0f} triệu >= hạn mức chi {exp_lim/1e6:,.0f} triệu => BẮT BUỘC trình BGĐ phê duyệt ngoại lệ.")
+        else:
+            checks.append(f"- Giá trị {amt/1e6:,.0f} triệu < hạn mức BGĐ ({exp_lim/1e6:,.0f} triệu) => Thuộc thẩm quyền Trưởng phòng.")
+
+    if not checks:
+        return ""
+    return (
+        f"KẾT QUẢ KIỂM TRA NGƯỠNG CHÍNH XÁC (Python Rule Engine COS-BOD-03 · SLA {int(am['sla_hours'])}h):\n"
+        + "\n".join(checks)
+    )
 
 
 async def next_exception_code(db: AsyncSession, org_id: int) -> str:
@@ -181,6 +231,7 @@ async def get_board_pack(sess: Session = Depends(get_session), db: AsyncSession 
         "kpis": kpis,
         "decisions": [_dec_dict(d) for d in decisions],
         "authority_matrix": _matrix(sess.org.settings_json),
+        "can_decide_bod": sess.role in BOD_WRITE_ROLES,
         "cutoff_note": "Chốt số liệu tháng trước ngày 05 · No Data, No Meeting (COS-BOD-01)",
     }
 
@@ -204,7 +255,8 @@ class DecisionCreate(BaseModel):
 
 @router.post("/governance/decisions")
 async def create_decision(body: DecisionCreate, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    require_roles(sess, *GOV_ROLES)
+    if sess.role not in BOD_WRITE_ROLES:
+        raise HTTPException(403, "Chỉ Ban Giám đốc (CEO/Admin) mới được ghi nhận hoặc cập nhật Quyết định BGĐ")
     code = await next_decision_code(db, sess.org.id)
     d = BoardDecision(
         organization_id=sess.org.id,
@@ -235,7 +287,8 @@ class DecisionPatch(BaseModel):
 
 @router.patch("/governance/decisions/{decision_id}")
 async def update_decision(decision_id: int, body: DecisionPatch, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    require_roles(sess, *GOV_ROLES)
+    if sess.role not in BOD_WRITE_ROLES:
+        raise HTTPException(403, "Chỉ Ban Giám đốc (CEO/Admin) mới được ghi nhận hoặc cập nhật Quyết định BGĐ")
     d = (
         await db.execute(select(BoardDecision).where(BoardDecision.id == decision_id, BoardDecision.organization_id == sess.org.id))
     ).scalar_one_or_none()

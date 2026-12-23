@@ -51,19 +51,32 @@ export default function MonitoringPage() {
   const u = data?.usage;
   const kpis = [
     { label: "Tổng yêu cầu", value: total },
-    { label: "Lượt gọi AI Local (0đ)", value: u?.local_calls ?? 0 },
-    { label: "Lượt gọi AI Cloud", value: u?.cloud_calls ?? 0 },
+    { label: "Lượt AI Local (0đ)", value: u?.local_calls ?? 0 },
+    { label: "Lượt AI Cloud", value: u?.cloud_calls ?? 0 },
+    { label: "Tra cứu trực tiếp", value: u?.direct_calls ?? 0 },
     { label: "Tổng token", value: (u?.prompt_tokens ?? 0) + (u?.completion_tokens ?? 0) },
   ];
+  const counts = data?.cores?.nocobase.org_counts ?? data?.cores?.nocobase.counts ?? {};
+  const healthEntries = Object.entries(data?.services_health ?? {});
+  const HEALTH_LABELS: Record<string, string> = {
+    bff: "BFF Gateway", database: "PostgreSQL", redis: "Valkey / Redis",
+    storage: "MinIO S3", mcp: "MCP Gateway", litellm: "LiteLLM",
+    nocobase: "NocoBase", agenticos: "AgenticOS", ollama: "Ollama Local",
+  };
 
   return (
     <div className="page">
       <h1 className="page-title">Giám sát</h1>
       <p className="page-sub">{data?.scope === "own" ? "Số liệu của riêng bạn." : "Số liệu toàn tổ chức."} Tách rõ tra cứu trực tiếp, AI nội bộ và AI Cloud để kiểm soát chi phí.</p>
-      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
         {kpis.map((k) => <Card key={k.label}><CardBody><p className="text-title font-semibold"><NumberTicker value={k.value} /></p><p className="text-xs text-ink-muted">{k.label}</p></CardBody></Card>)}
         <Card><CardBody><p className="text-title font-semibold tabular-nums">${(u?.cost_usd ?? 0).toFixed(4)}</p><p className="text-xs text-ink-muted">Chi phí ước tính</p></CardBody></Card>
       </div>
+      {u && (
+        <p className="mt-2 text-xs text-ink-muted">
+          Tổng hợp lượt gọi AI: <b>{u.total_calls}</b> lượt ({u.local_calls} Local + {u.cloud_calls} Cloud + {u.direct_calls} Trực tiếp), khớp với bảng theo phòng ban và Agent bên dưới.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
         {Object.entries(data?.requests_by_status ?? {}).map(([s, n]) => <Badge key={s} tone="blue">{STATUS_LABEL[s] ?? s}: {n}</Badge>)}
       </div>
@@ -83,7 +96,7 @@ export default function MonitoringPage() {
               </div>
               <p className="text-xs text-ink-muted">Lưu trữ nghiệp vụ &amp; Database Explorer (tự host)</p>
               <p className="text-xs tabular-nums text-slate-600">
-                KH: {data.cores.nocobase.counts.customers ?? 0} · Báo giá: {data.cores.nocobase.counts.quotes ?? 0} · Phiếu: {data.cores.nocobase.counts.requests ?? 0} · Duyệt: {data.cores.nocobase.counts.approvals ?? 0} · Listening: {data.cores.nocobase.counts.listening ?? 0}
+                KH: {counts.customers ?? 0} · Báo giá: {counts.quotes ?? 0} · Phiếu: {counts.requests ?? 0} · Duyệt: {counts.approvals ?? 0} · Listening: {counts.listening ?? 0}
               </p>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 {data.cores.nocobase.url ? <a href={data.cores.nocobase.url} target="_blank" rel="noreferrer" className="inline-block text-xs font-medium text-brand hover:underline">Mở NocoBase Core ↗</a> : <span />}
@@ -99,7 +112,9 @@ export default function MonitoringPage() {
                 <Badge tone={data.cores.agenticos.online ? "green" : "red"}>{data.cores.agenticos.online ? "Đang chạy" : "Mất kết nối"}</Badge>
               </div>
               <p className="text-xs text-ink-muted">Điều phối Agent &amp; Workflow tự host</p>
-              <p className="text-xs tabular-nums text-slate-600">Đã đồng bộ {data.cores.agenticos.synced_agents} Agent sẵn sàng chạy</p>
+              <p className="text-xs tabular-nums text-slate-600">
+                {data.cores.agenticos.total_agents ?? data.cores.agenticos.synced_agents} Agent tổ chức · {data.cores.agenticos.synced_agents} đã nối AgenticOS
+              </p>
               {data.cores.agenticos.url && <a href={data.cores.agenticos.url} target="_blank" rel="noreferrer" className="inline-block text-xs font-medium text-brand hover:underline">Mở AgenticOS Studio ↗</a>}
             </div>
             <div className="rounded-md border border-line p-3 space-y-1.5">
@@ -111,6 +126,18 @@ export default function MonitoringPage() {
               <p className="text-xs text-slate-600">Chế độ: {data.cores.litellm.model}</p>
             </div>
           </div>
+          {healthEntries.length > 0 && (
+            <div className="border-t border-line px-4 py-3">
+              <p className="mb-2 text-xs font-semibold text-ink-muted">Kiểm tra sức khỏe 9 thành phần hạ tầng</p>
+              <div className="flex flex-wrap gap-2">
+                {healthEntries.map(([k, st]) => (
+                  <Badge key={k} tone={st === "ok" ? "green" : "red"}>
+                    {HEALTH_LABELS[k] ?? k}: {st === "ok" ? "OK" : "Lỗi"}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
       )}
       <Card className="mt-4">

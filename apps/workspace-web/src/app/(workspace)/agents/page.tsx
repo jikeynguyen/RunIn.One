@@ -57,11 +57,13 @@ export default function AgentsPage() {
             <div className="flex items-start gap-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand-50 text-brand"><Bot size={18} /></span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{a.name}</p>
-                <p className="text-xs text-ink-muted">{a.department || "Chung"}</p>
+                <p className="text-sm font-semibold leading-snug">{a.name}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-ink-muted">{a.department || "Chung"}</span>
+                  <Badge tone={a.scope === "default" ? "blue" : "gray"}>{SCOPE[a.scope]}</Badge>
+                  {a.agenticos_agent_id && <Badge tone="green">Đã nối AgenticOS</Badge>}
+                </div>
               </div>
-              <Badge tone={a.scope === "default" ? "blue" : "gray"}>{SCOPE[a.scope]}</Badge>
-              {a.agenticos_agent_id && <Badge tone="green">Đã nối AgenticOS</Badge>}
             </div>
             <p className="mt-2 text-sm text-slate-600">{a.description || "Chưa có mô tả."}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-muted">

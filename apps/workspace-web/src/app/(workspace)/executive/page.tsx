@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Bot, CheckCircle2, Plus, ShieldAlert } from "lucide-react";
 import { api } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { useSession } from "@/lib/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,6 +18,7 @@ interface ExecData {
   kpis: { code: string; name: string; value_label: string; status: string; owner: string; rule_code: string; trigger_action: string }[];
   decisions: { id: number; decision_code: string; title: string; category: string; exception_code: string; summary: string; owner_name: string; due_label: string; status: string; decided_by_name: string }[];
   authority_matrix: { max_discount_pct: number; min_margin_pct: number; bod_expense_vnd: number; bod_bid_vnd: number; sla_hours: number };
+  can_decide_bod?: boolean;
   cutoff_note: string;
   pending_approvals: { id: number; request_code: string; app_key: string; title: string; assigned_role: string; exception?: { code: string; reasons: string[] } | null }[];
   directives: { id: number; title: string; assignee_name: string; priority: string; status: string; due_label: string; is_goal: boolean }[];
@@ -53,13 +55,16 @@ export default function ExecutivePage() {
 }
 
 function ExecutiveInner() {
+  const { boot } = useSession();
   const sp = useSearchParams();
   const router = useRouter();
   const tab = TABS.some((t) => t.id === sp.get("tab")) ? (sp.get("tab") as string) : "overview";
   const { data, loading, error, reload } = useFetch<ExecData>("/governance/executive-overview");
   const [newDecOpen, setNewDecOpen] = useState(false);
+  const canDecideBod = data?.can_decide_bod ?? (boot.role === "ceo" || boot.role === "admin");
 
   async function toggleDecisionStatus(d: ExecData["decisions"][number]) {
+    if (!canDecideBod) return;
     const next = d.status === "open" ? "in_progress" : d.status === "in_progress" ? "done" : "open";
     await api(`/governance/decisions/${d.id}`, { method: "PATCH", json: { status: next } });
     await reload();
@@ -76,7 +81,11 @@ function ExecutiveInner() {
           <Link href="/chat?agent=exec_brief" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">
             <Bot size={14} className="text-brand" /> Trợ lý lãnh đạo
           </Link>
-          <Button onClick={() => setNewDecOpen(true)}><Plus size={14} /> Ghi nhận Quyết định BGĐ</Button>
+          {canDecideBod ? (
+            <Button onClick={() => setNewDecOpen(true)}><Plus size={14} /> Ghi nhận Quyết định BGĐ</Button>
+          ) : (
+            <Badge tone="amber">Chế độ chỉ xem · Quyền Trưởng phòng</Badge>
+          )}
         </div>
       </div>
 
@@ -173,9 +182,15 @@ function ExecutiveInner() {
                   <p className="text-xs text-ink-muted">{d.category} · Phụ trách: {d.owner_name} · Hạn: {d.due_label}</p>
                   {d.summary && <p className="text-xs text-slate-600">{d.summary}</p>}
                 </div>
-                <Button size="sm" variant="outline" onClick={() => void toggleDecisionStatus(d)}>
-                  <CheckCircle2 size={13} /> {d.status === "done" ? "Đã hoàn tất" : d.status === "in_progress" ? "Đang xử lý → Chốt" : "Mở → Đang xử lý"}
-                </Button>
+                {canDecideBod ? (
+                  <Button size="sm" variant="outline" onClick={() => void toggleDecisionStatus(d)}>
+                    <CheckCircle2 size={13} /> {d.status === "done" ? "Đã hoàn tất" : d.status === "in_progress" ? "Đang xử lý → Chốt" : "Mở → Đang xử lý"}
+                  </Button>
+                ) : (
+                  <Badge tone={d.status === "done" ? "green" : d.status === "in_progress" ? "blue" : "amber"}>
+                    {d.status === "done" ? "Đã hoàn tất" : d.status === "in_progress" ? "Đang xử lý" : "Mở"}
+                  </Badge>
+                )}
               </div>
             ))}
           </Card>

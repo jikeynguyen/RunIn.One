@@ -7,6 +7,7 @@ import { Bot, CheckCircle2, FileDown, Loader2, MessageSquarePlus, Paperclip, Pen
 import * as D from "@radix-ui/react-dialog";
 import { api, type Agent, type ChatAttachmentItem, type ChatMsg, type ChatStep, type ChatThread, type CitationHit, type ChatDraft } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { SheetContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,7 @@ export default function ChatPage() {
 }
 
 function ChatInner() {
+  const { refresh: refreshSession } = useSession();
   const params = useSearchParams();
   const agents = useFetch<{ agents: Agent[] }>("/agents");
   const threads = useFetch<{ threads: ChatThread[] }>("/chat/threads");
@@ -139,7 +141,10 @@ function ChatInner() {
                   : [...(x.steps ?? []).filter((s) => !(s.label === data.label && !s.detail)), data],
               }));
             } else if (ev === "citations") patch((x) => ({ ...x, citations: data.citations }));
-            else if (ev === "draft") patch((x) => ({ ...x, draft: data }));
+            else if (ev === "draft") {
+              patch((x) => ({ ...x, draft: data }));
+              void refreshSession();
+            }
             else if (ev === "delta") patch((x) => ({ ...x, content: x.content + data.text }));
             else if (ev === "done") patch((x) => ({
               ...x, streaming: false, model_used: data.model_used,

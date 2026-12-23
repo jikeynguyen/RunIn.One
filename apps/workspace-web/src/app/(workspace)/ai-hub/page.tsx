@@ -234,9 +234,25 @@ function AiHubInner() {
                 <option>Đối soát danh mục</option>
                 <option>Phối hợp tác nhân</option>
               </select>
-              <Input className="flex-1 min-w-[220px]" value={jobPrompt} onChange={(e) => setJobPrompt(e.target.value)} />
-              <Button type="submit" disabled={busy}><Play size={14} /> Chạy tác vụ</Button>
+              <Input className="flex-1 min-w-[220px]" value={jobPrompt} onChange={(e) => setJobPrompt(e.target.value)} placeholder="Nhập yêu cầu tác vụ AI…" />
+              <Button type="submit" disabled={busy || !jobPrompt.trim()}><Play size={14} /> Chạy tác vụ</Button>
             </form>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {[
+                "Đối chiếu báo giá 680 triệu chiết khấu 12% theo COS-BOD-03",
+                "Tổng hợp danh sách khách hàng có công nợ quá hạn cần thu hồi tuần này",
+                "Kiểm tra quy định mức chi khách sạn công tác trong nước (TC-08)",
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setJobPrompt(sample)}
+                  className="rounded-full border border-line bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-brand-50 hover:text-brand"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
           </Card>
           <Card className="divide-y divide-line">
             {(jobs.data?.jobs ?? []).map((j) => (
@@ -281,11 +297,27 @@ function AiHubInner() {
                 <Badge tone="blue">Mức {currentAgent.autonomy_current}</Badge>
               </div>
               <form onSubmit={(e) => void runSandbox(e)} className="flex flex-wrap gap-2">
-                <Input value={sandboxPrompt} onChange={(e) => setSandboxPrompt(e.target.value)} className="flex-1 min-w-[240px]" required />
-                <Button type="submit" disabled={busy}>
+                <Input value={sandboxPrompt} onChange={(e) => setSandboxPrompt(e.target.value)} placeholder="Nhập kịch bản kiểm thử Agent…" className="flex-1 min-w-[240px]" required />
+                <Button type="submit" disabled={busy || !sandboxPrompt.trim()}>
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Chạy Sandbox
                 </Button>
               </form>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Kiểm tra báo giá chiết khấu 4% và biên lợi nhuận 14% theo COS-BOD-03",
+                  "Khách hàng THCS Sao Khuê đang có công nợ quá hạn bao nhiêu?",
+                  "Tóm tắt điều kiện duyệt đề nghị mua sắm từ 20 triệu trở lên",
+                ].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => setSandboxPrompt(sample)}
+                    className="rounded-full border border-line bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-brand-50 hover:text-brand"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
               {sandboxRes && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1.5">
                   <div className="flex items-center justify-between font-semibold text-emerald-900">
