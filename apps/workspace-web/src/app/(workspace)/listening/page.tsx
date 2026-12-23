@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, FilePlus2, PauseCircle, PlayCircle, Plus, Radio, Send, ShieldAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, Bot, Check, CheckSquare, FilePlus2, PauseCircle, PlayCircle, Plus, Radio, RefreshCw, Send, ShieldAlert, UserCheck } from "lucide-react";
 import { api, type Customer, type ListeningConversation, type ListeningMessage, type ListeningStats } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { Card } from "@/components/ui/card";
@@ -10,15 +11,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Dialog, SheetContent } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtDate } from "@/lib/utils";
 
 interface ListRes { conversations: ListeningConversation[]; stats: ListeningStats; can_approve_send: boolean }
 interface DetailRes { conversation: ListeningConversation; customer: Customer | null; messages: ListeningMessage[]; can_approve_send: boolean }
 
 export default function ListeningPage() {
+  const router = useRouter();
   const { data, loading, error, reload } = useFetch<ListRes>("/listening/conversations");
   const { data: custData } = useFetch<{ customers: Customer[] }>("/customers");
 
+  const [channelTab, setChannelTab] = useState("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<DetailRes | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -115,12 +119,48 @@ export default function ListeningPage() {
       const res = await api<{ request: { request_code: string } }>(`/listening/conversations/${detail.conversation.id}/create-request`, { method: "POST" });
       await reload();
       await loadDetail(detail.conversation.id);
-      setActionMsg(`Đã tạo phiếu xử lý ${res.request.request_code} gắn với hội thoại.`);
+      setActionMsg(`Đã tạo phiếu xử lý ${res.request.request_code} và chuyển sang Phê duyệt.`);
     } catch (e) {
       setActionErr(e instanceof Error ? e.message : "Không tạo được phiếu");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleCreateTask() {
+    if (!detail) return;
+    setBusy(true);
+    setActionErr("");
+    try {
+      const res = await api<{ task: { title: string } }>(`/listening/conversations/${detail.conversation.id}/create-task`, { method: "POST" });
+      setActionMsg(`Đã giao công việc mới: ${res.task.title}`);
+    } catch (e) {
+      setActionErr(e instanceof Error ? e.message : "Không tạo được công việc");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSyncGmail() {
+    setBusy(true);
+    setActionErr("");
+    setActionMsg("");
+    try {
+      const res = await api<{ synced_emails: number; synced_listening?: number }>("/me/connections/google/sync", { method: "POST" });
+      await reload();
+      setActionMsg(`Đã đồng bộ Gmail (${res.synced_emails} thư mới vào Hộp thư, ${res.synced_listening ?? 0} luồng vào Listening).`);
+    } catch (e) {
+      setActionErr(e instanceof Error ? e.message : "Chưa liên kết Google hoặc chưa đồng bộ được");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleAskAi() {
+    if (!detail) return;
+    const body = detail.messages.map((m) => `${m.sender_name}: ${m.content}`).join("\n");
+    const prompt = `Phân tích hội thoại ${detail.conversation.channel_label} với ${detail.conversation.sender_name}, tóm tắt đầu việc và đối chiếu quy chế / Ma trận thẩm quyền COS-BOD:\n\n${body.slice(0, 900)}`;
+    router.push(`/chat?prompt=${encodeURIComponent(prompt)}`);
   }
 
   async function submitIngest(e: React.FormEvent) {
@@ -148,18 +188,38 @@ export default function ListeningPage() {
 
   const conv = detail?.conversation;
   const stats = data?.stats;
+  const filteredConvs = (data?.conversations ?? []).filter((c) => {
+    if (channelTab === "all") return true;
+    if (channelTab === "gmail") return c.channel === "gmail";
+    if (channelTab === "telegram") return c.channel === "telegram_personal";
+    return c.channel === "zalo_oa" || c.channel === "zalo_personal" || c.channel === "viber";
+  });
 
   return (
     <div className="page space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">Listening đa kênh</h1>
-          <p className="page-sub">Tiếp nhận tin từ Zalo OA, Zalo cá nhân, Viber; gắn Khách hàng 360°, duyệt trước khi gửi hoặc tiếp quản dừng AI ngay lập tức.</p>
+          <p className="page-sub">Tiếp nhận tin từ Gmail, Telegram cá nhân, Zalo OA, Viber; AI tự nhận diện khách hàng, soạn nháp có dẫn nguồn và chuyển thành Việc / Phiếu duyệt.</p>
         </div>
-        <Button onClick={() => setIngestOpen(true)}>
-          <Plus size={15} /> Ghi nhận tin đến
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => void handleSyncGmail()}>
+            <RefreshCw size={14} className={busy ? "animate-spin" : ""} /> Đồng bộ Gmail
+          </Button>
+          <Button onClick={() => setIngestOpen(true)}>
+            <Plus size={15} /> Ghi nhận tin đến
+          </Button>
+        </div>
       </div>
+
+      <Tabs value={channelTab} onValueChange={setChannelTab}>
+        <TabsList>
+          <TabsTrigger value="all">Tất cả ({data?.conversations.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="gmail">Gmail</TabsTrigger>
+          <TabsTrigger value="telegram">Telegram</TabsTrigger>
+          <TabsTrigger value="zalo">Zalo / Viber</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {stats && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -179,7 +239,7 @@ export default function ListeningPage() {
           <div className="border-b border-line px-4 py-2.5 text-xs font-semibold text-ink-muted">Hàng đợi hội thoại</div>
           {loading ? <p className="p-4 text-sm text-ink-muted">Đang tải…</p> : (
             <ul className="divide-y divide-line">
-              {data?.conversations.map((c) => (
+              {filteredConvs.map((c) => (
                 <li key={c.id}>
                   <button onClick={() => void loadDetail(c.id)}
                     className={`w-full px-4 py-3 text-left hover:bg-slate-50 ${selectedId === c.id ? "bg-brand-50/60" : ""}`}>
@@ -218,8 +278,14 @@ export default function ListeningPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="soft" disabled={busy} onClick={handleAskAi}>
+                      <Bot size={13} /> Hỏi AI
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void handleCreateTask()}>
+                      <CheckSquare size={13} /> Tạo việc
+                    </Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void handleCreateRequest()}>
-                      <FilePlus2 size={13} /> {conv.linked_request_code ? `Phiếu ${conv.linked_request_code}` : "Tạo phiếu xử lý"}
+                      <FilePlus2 size={13} /> {conv.linked_request_code ? `Phiếu ${conv.linked_request_code}` : "Tạo phiếu duyệt"}
                     </Button>
                     {conv.ai_paused ? (
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => void handleTakeover(false)}>
@@ -306,6 +372,8 @@ export default function ListeningPage() {
               <Label htmlFor="ich">Kênh tiếp nhận</Label>
               <select id="ich" value={inChannel} onChange={(e) => setInChannel(e.target.value)}
                 className="mt-1 h-9 w-full rounded-md border border-line bg-white px-2.5 text-sm">
+                <option value="gmail">Gmail</option>
+                <option value="telegram_personal">Telegram cá nhân</option>
                 <option value="zalo_oa">Zalo OA</option>
                 <option value="zalo_personal">Zalo cá nhân</option>
                 <option value="viber">Viber</option>

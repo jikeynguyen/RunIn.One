@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as D from "@radix-ui/react-dialog";
 import {
-  Bot, ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown,
-  Command, Folder, LogOut, Menu, MessagesSquare, SlidersHorizontal,
+  Bell, Bot, ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown,
+  Command, Compass, Folder, LogOut, Menu, MessagesSquare, Search, Settings, SlidersHorizontal, SquarePen,
 } from "lucide-react";
 import { api, type MenuItem, type NavPreferences } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -24,16 +24,38 @@ import { MenuCustomizeDialog } from "./menu-customize-dialog";
 
 const EMPTY_PREFS: NavPreferences = { pins: [], hidden: [], closed_groups: [], pinned_agents: [] };
 
-function Brand({ collapsed }: { collapsed: boolean }) {
+function Brand({ collapsed, onSearch, onToggleCollapse }: { collapsed: boolean; onSearch: () => void; onToggleCollapse: () => void }) {
   return (
-    <div className={cn("flex h-12 shrink-0 items-center gap-2 border-b border-line px-3", collapsed && "justify-center px-0")}>
-      <Image src="/logo-icon.jpg" alt="RunIn.One" width={28} height={28} className="rounded-md" priority />
-      {!collapsed && <span className="text-sm font-semibold text-brand">RunIn.One</span>}
+    <div className={cn("flex h-12 shrink-0 items-center justify-between border-b border-line px-3", collapsed && "justify-center px-0")}>
+      <Link href="/today" className="flex items-center gap-2 min-w-0">
+        <Image src="/logo-icon.jpg" alt="RunIn.One" width={26} height={26} className="rounded-md shrink-0" priority />
+        {!collapsed && <span className="truncate text-sm font-semibold text-ink">RunIn.One</span>}
+      </Link>
+      {!collapsed && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onSearch}
+            className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
+            aria-label="Tìm nhanh"
+          >
+            <Search size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
+            aria-label="Thu gọn thanh bên"
+          >
+            <ChevronsLeft size={14} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-function NavLink({ it, collapsed, active, onNavigate }: { it: MenuItem; collapsed: boolean; active: boolean; onNavigate?: () => void }) {
+function NavLink({ it, collapsed, active, nested, onNavigate }: { it: MenuItem; collapsed: boolean; active: boolean; nested?: boolean; onNavigate?: () => void }) {
   const link = (
     <Link
       href={it.href}
@@ -41,21 +63,22 @@ function NavLink({ it, collapsed, active, onNavigate }: { it: MenuItem; collapse
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm transition-colors",
+        nested && !collapsed && "pl-2.5",
         collapsed && "justify-center px-0",
         active ? "bg-brand-50 font-medium text-brand" : "text-slate-700 hover:bg-slate-100",
       )}
     >
-      <AppIcon name={it.icon} size={16} className="shrink-0" />
+      <AppIcon name={it.icon} size={15} className="shrink-0" />
       {!collapsed && <span className="min-w-0 flex-1 truncate">{it.label}</span>}
       {it.badge ? (
-        collapsed ? <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-gold" /> : <Badge tone="amber">{it.badge}</Badge>
+        collapsed ? <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-gold" /> : <Badge tone="blue">{it.badge}</Badge>
       ) : null}
     </Link>
   );
   return collapsed ? <Tooltip label={it.label}>{link}</Tooltip> : link;
 }
 
-function NavList({
+function NavListInner({
   collapsed,
   prefs,
   onToggleGroup,
@@ -68,6 +91,9 @@ function NavList({
 }) {
   const { boot } = useSession();
   const path = usePathname();
+  const searchParams = useSearchParams();
+  const currentTab = searchParams.get("tab") || "";
+  const currentAgent = searchParams.get("agent") || "";
   const hiddenSet = new Set(prefs.hidden);
   const pinSet = new Set(prefs.pins);
   const closedSet = new Set(prefs.closed_groups);
@@ -77,31 +103,45 @@ function NavList({
   const pinnedAgents = (boot.agents_brief ?? []).filter((a) => (prefs.pinned_agents || []).includes(a.agent_key));
   const pinnedProjects = boot.pinned_projects ?? [];
 
-  const isActive = (href: string) => path === href || path.startsWith(href + "/");
+  function isActive(href: string) {
+    const [base, qs] = href.split("?");
+    if (qs) {
+      const sp = new URLSearchParams(qs);
+      const t = sp.get("tab");
+      const ag = sp.get("agent");
+      if (t) return path === base && (currentTab === t || (!currentTab && t === "overview"));
+      if (ag) return path === base && currentAgent === ag;
+    }
+    return path === base || path.startsWith(base + "/");
+  }
 
   function renderGroup(title: string, items: MenuItem[], collapsible: boolean) {
     if (items.length === 0) return null;
     const isClosed = collapsible && closedSet.has(title);
     return (
-      <div key={title} className="mb-2.5">
+      <div key={title} className="mb-2">
         {!collapsed ? (
           collapsible ? (
             <button
               type="button"
               onClick={() => onToggleGroup(title)}
               aria-expanded={!isClosed}
-              className="flex w-full items-center justify-between px-2 pb-1 text-2xs font-semibold uppercase tracking-wide text-slate-400 hover:text-slate-600"
+              className="flex h-8 w-full items-center justify-between rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
-              <span>{title}</span>
-              <ChevronDown size={12} className={cn("transition-transform", isClosed && "-rotate-90")} />
+              <span className="truncate">{title}</span>
+              <ChevronDown size={14} className={cn("shrink-0 text-slate-400 transition-transform", isClosed && "-rotate-90")} />
             </button>
-          ) : (
-            <p className="px-2 pb-1 text-2xs font-semibold uppercase tracking-wide text-slate-400">{title}</p>
-          )
+          ) : null
         ) : (
           <div className="mx-2 mb-1 border-t border-line first:hidden" />
         )}
-        {(!isClosed || collapsed) && items.map((it) => <NavLink key={it.key} it={it} collapsed={collapsed} active={isActive(it.href)} onNavigate={onNavigate} />)}
+        {(!isClosed || collapsed) && (
+          <div className={cn(collapsible && !collapsed && "ml-2.5 border-l border-line pl-1.5 mt-0.5 space-y-0.5")}>
+            {items.map((it) => (
+              <NavLink key={it.key} it={it} collapsed={collapsed} nested={collapsible} active={isActive(it.href)} onNavigate={onNavigate} />
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -111,27 +151,31 @@ function NavList({
       {boot.menu[0] && renderGroup(boot.menu[0].title, boot.menu[0].items.filter((i) => !hiddenSet.has(i.key)), false)}
       {renderGroup("Đã ghim", pinnedItems, true)}
       {!collapsed && pinnedProjects.length > 0 && (
-        <div className="mb-2.5">
+        <div className="mb-2">
           <button
             type="button"
             onClick={() => onToggleGroup("Dự án ghim")}
             aria-expanded={!closedSet.has("Dự án ghim")}
-            className="flex w-full items-center justify-between px-2 pb-1 text-2xs font-semibold uppercase tracking-wide text-slate-400 hover:text-slate-600"
+            className="flex h-8 w-full items-center justify-between rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
           >
             <span>Dự án ghim</span>
-            <ChevronDown size={12} className={cn("transition-transform", closedSet.has("Dự án ghim") && "-rotate-90")} />
+            <ChevronDown size={14} className={cn("text-slate-400 transition-transform", closedSet.has("Dự án ghim") && "-rotate-90")} />
           </button>
-          {!closedSet.has("Dự án ghim") && pinnedProjects.map((p) => (
-            <Link
-              key={p.id}
-              href={`/projects?code=${p.code}`}
-              onClick={onNavigate}
-              className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100"
-            >
-              <Folder size={15} className="shrink-0 text-brand" />
-              <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            </Link>
-          ))}
+          {!closedSet.has("Dự án ghim") && (
+            <div className="ml-2.5 border-l border-line pl-1.5 mt-0.5 space-y-0.5">
+              {pinnedProjects.map((p) => (
+                <Link
+                  key={p.id}
+                  href={`/projects?code=${p.code}`}
+                  onClick={onNavigate}
+                  className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100"
+                >
+                  <Folder size={14} className="shrink-0 text-brand" />
+                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {boot.menu.slice(1).map((g) => renderGroup(g.title, g.items.filter((i) => !hiddenSet.has(i.key) && !pinSet.has(i.key)), true))}
@@ -141,30 +185,43 @@ function NavList({
             type="button"
             onClick={() => onToggleGroup("Agent đã ghim")}
             aria-expanded={!closedSet.has("Agent đã ghim")}
-            className="flex w-full items-center justify-between px-2 pb-1 text-2xs font-semibold uppercase tracking-wide text-slate-400 hover:text-slate-600"
+            className="flex h-8 w-full items-center justify-between rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
           >
             <span>Agent đã ghim</span>
-            <ChevronDown size={12} className={cn("transition-transform", closedSet.has("Agent đã ghim") && "-rotate-90")} />
+            <ChevronDown size={14} className={cn("text-slate-400 transition-transform", closedSet.has("Agent đã ghim") && "-rotate-90")} />
           </button>
-          {!closedSet.has("Agent đã ghim") && pinnedAgents.map((a) => (
-            <Link
-              key={a.agent_key}
-              href={`/chat?agent=${a.agent_key}`}
-              onClick={onNavigate}
-              className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100"
-            >
-              <Bot size={15} className="shrink-0 text-brand" />
-              <span className="min-w-0 flex-1 truncate">{a.name}</span>
-            </Link>
-          ))}
+          {!closedSet.has("Agent đã ghim") && (
+            <div className="ml-2.5 border-l border-line pl-1.5 mt-0.5 space-y-0.5">
+              {pinnedAgents.map((a) => (
+                <Link
+                  key={a.agent_key}
+                  href={`/chat?agent=${a.agent_key}`}
+                  onClick={onNavigate}
+                  className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100"
+                >
+                  <Bot size={14} className="shrink-0 text-brand" />
+                  <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </nav>
   );
 }
 
+function NavList(props: { collapsed: boolean; prefs: NavPreferences; onToggleGroup: (title: string) => void; onNavigate?: () => void }) {
+  return (
+    <Suspense fallback={<div className="flex-1 p-3 text-xs text-ink-muted">Đang tải menu…</div>}>
+      <NavListInner {...props} />
+    </Suspense>
+  );
+}
+
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const { me, boot, refresh, logout, switchOrg } = useSession();
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(() => (typeof window !== "undefined" && localStorage.getItem("runin.sidebar") === "1"));
   const [mobile, setMobile] = useState(false);
   const [cmd, setCmd] = useState(false);
@@ -172,16 +229,30 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [streamOpen, setStreamOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [prefsOverride, setPrefsOverride] = useState<NavPreferences | null>(null);
   const path = usePathname();
   const flat = useMemo(() => boot.menu.flatMap((g) => g.items), [boot.menu]);
   const prefs = prefsOverride ?? boot.nav_preferences ?? EMPTY_PREFS;
-  const currentItem = flat.find((i) => path === i.href || path.startsWith(i.href + "/"));
+  const currentItem = flat.find((i) => path === i.href.split("?")[0] || path.startsWith(i.href.split("?")[0] + "/"));
   const pageTitle = currentItem?.label ?? "Không gian làm việc";
+  const notifCount = (boot.summary?.pending_approvals ?? 0) + (boot.summary?.inbox_unread ?? 0) + (boot.summary?.listening_waiting ?? 0);
+  const initials = me.user.full_name.split(" ").filter(Boolean).slice(-2).map((w) => w[0]?.toUpperCase() || "").join("") || "U";
 
   useEffect(() => { localStorage.setItem("runin.sidebar", collapsed ? "1" : "0"); }, [collapsed]);
   useEffect(() => { setMobile(false); }, [path]);
   useEffect(() => { setPrefsOverride(null); }, [boot.nav_preferences]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        router.push("/chat");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
 
   async function savePrefs(next: NavPreferences) {
     setPrefsOverride(next);
@@ -198,48 +269,133 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider>
       <div className="flex h-dvh overflow-hidden bg-white">
-        <aside className={cn("hidden shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-200 lg:flex", collapsed ? "w-16" : "w-[252px]")}>
-          <Brand collapsed={collapsed} />
-          <NavList collapsed={collapsed} prefs={prefs} onToggleGroup={toggleGroup} />
-          <div className="space-y-1 border-t border-line p-2">
-            <div className={cn("flex items-center gap-1", collapsed && "flex-col")}>
-              <Tooltip label="Nhờ Agent hỗ trợ">
+        <aside className={cn("hidden shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-200 lg:flex", collapsed ? "w-16" : "w-[258px]")}>
+          <Brand collapsed={collapsed} onSearch={() => setCmd(true)} onToggleCollapse={() => setCollapsed((v) => !v)} />
+
+          {!collapsed ? (
+            <div className="space-y-2 border-b border-line px-2.5 py-2.5">
+              <div className="flex items-center gap-2 px-1">
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-brand-50 text-xs font-semibold text-brand">
+                  {me.organization.name[0]?.toUpperCase() || "T"}
+                </span>
+                {me.organizations.length > 1 ? (
+                  <select
+                    aria-label="Đổi tổ chức"
+                    value={me.organization.id}
+                    onChange={(e) => void switchOrg(Number(e.target.value))}
+                    className="h-7 min-w-0 flex-1 rounded bg-transparent text-xs font-medium text-ink outline-none"
+                  >
+                    {me.organizations.map((o) => <option key={o.organization_id} value={o.organization_id}>{o.name}</option>)}
+                  </select>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">{me.organization.name}</span>
+                )}
+              </div>
+              <Link
+                href="/chat"
+                className="flex h-9 items-center justify-between rounded-lg border border-brand-200 bg-white px-2.5 text-xs font-medium text-brand shadow-2xs hover:bg-brand-50"
+              >
+                <span className="flex items-center gap-2"><SquarePen size={14} /> Trò chuyện mới</span>
+                <kbd className="text-[10px] text-slate-400">⇧⌘O</kbd>
+              </Link>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5 border-b border-line py-2">
+              <Tooltip label="Mở rộng thanh bên">
                 <button
                   type="button"
-                  onClick={() => setAssistOpen(true)}
-                  className={cn("flex h-8 flex-1 items-center gap-2 rounded-md bg-brand-50 px-2 text-xs font-medium text-brand hover:bg-brand-100", collapsed && "w-full justify-center px-0")}
+                  onClick={() => setCollapsed(false)}
+                  className="grid h-8 w-8 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
+                  aria-label="Mở rộng thanh bên"
                 >
-                  <Bot size={15} />
-                  {!collapsed && <span className="truncate">Nhờ Agent</span>}
+                  <ChevronsRight size={16} />
                 </button>
               </Tooltip>
-              <Tooltip label="Tùy chỉnh menu">
-                <button
-                  type="button"
-                  onClick={() => setCustomizeOpen(true)}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-white text-slate-600 hover:bg-slate-100"
-                  aria-label="Tùy chỉnh menu"
-                >
-                  <SlidersHorizontal size={14} />
-                </button>
+              <Tooltip label="Trò chuyện mới (⇧⌘O)">
+                <Link href="/chat" className="grid h-8 w-8 place-items-center rounded-md border border-brand-200 bg-white text-brand hover:bg-brand-50">
+                  <SquarePen size={15} />
+                </Link>
               </Tooltip>
             </div>
-            <button
-              onClick={() => setCollapsed((v) => !v)}
-              className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs text-slate-500 hover:bg-slate-100", collapsed && "justify-center px-0")}
-              aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
-            >
-              {collapsed ? <ChevronsRight size={16} /> : <><ChevronsLeft size={16} /> Thu gọn</>}
-            </button>
+          )}
+
+          <NavList collapsed={collapsed} prefs={prefs} onToggleGroup={toggleGroup} />
+
+          <div className="border-t border-line p-2 space-y-1.5">
+            {!collapsed ? (
+              <>
+                <div className="flex items-center justify-between gap-1 px-1">
+                  <button
+                    type="button"
+                    onClick={() => setExploreOpen(true)}
+                    className="flex h-8 flex-1 items-center gap-2 rounded-md px-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <Compass size={15} /> Khám phá
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen(true)}
+                    className="relative grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
+                    aria-label="Thông báo"
+                  >
+                    <Bell size={15} />
+                    {notifCount > 0 && (
+                      <span className="absolute -right-0.5 -top-0.5 grid min-w-[16px] h-4 place-items-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
+                        {notifCount > 99 ? "99+" : notifCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomizeOpen(true)}
+                    className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
+                    aria-label="Tùy chỉnh menu"
+                  >
+                    <Settings size={15} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen(true)}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-100"
+                >
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-[11px] font-semibold text-emerald-800">{initials}</span>
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <p className="truncate text-xs font-medium text-ink">{me.user.full_name}</p>
+                    <p className="truncate text-[10px] text-ink-muted">{ROLE_LABEL[boot.role]}</p>
+                  </div>
+                  <ChevronsUpDown size={13} className="shrink-0 text-slate-400" />
+                </button>
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-1">
+                <Tooltip label="Khám phá">
+                  <button type="button" onClick={() => setExploreOpen(true)} className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-100">
+                    <Compass size={15} />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Tài khoản">
+                  <button type="button" onClick={() => setAccountOpen(true)} className="grid h-8 w-8 place-items-center rounded-full bg-emerald-100 text-[11px] font-semibold text-emerald-800">
+                    {initials}
+                  </button>
+                </Tooltip>
+              </div>
+            )}
           </div>
         </aside>
 
         <D.Root open={mobile} onOpenChange={setMobile}>
           <SheetContent side="left" title="Menu" className="bg-sidebar lg:hidden">
-            <Brand collapsed={false} />
+            <Brand collapsed={false} onSearch={() => { setMobile(false); setCmd(true); }} onToggleCollapse={() => setMobile(false)} />
+            <div className="border-b border-line px-3 py-2">
+              <Link href="/chat" onClick={() => setMobile(false)} className="flex h-9 items-center justify-between rounded-lg border border-brand-200 bg-white px-2.5 text-xs font-medium text-brand">
+                <span className="flex items-center gap-2"><SquarePen size={14} /> Trò chuyện mới</span>
+                <kbd className="text-[10px] text-slate-400">⇧⌘O</kbd>
+              </Link>
+            </div>
             <NavList collapsed={false} prefs={prefs} onToggleGroup={toggleGroup} onNavigate={() => setMobile(false)} />
             <div className="flex gap-1.5 border-t border-line p-2">
-              <Button size="sm" variant="soft" className="flex-1" onClick={() => { setMobile(false); setAssistOpen(true); }}><Bot size={14} /> Nhờ Agent</Button>
+              <Button size="sm" variant="soft" className="flex-1" onClick={() => { setMobile(false); setExploreOpen(true); }}><Compass size={14} /> Khám phá</Button>
               <Button size="sm" variant="outline" onClick={() => { setMobile(false); setCustomizeOpen(true); }} aria-label="Tùy chỉnh menu"><SlidersHorizontal size={14} /></Button>
             </div>
           </SheetContent>
@@ -262,32 +418,12 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <kbd className="ml-auto hidden rounded border border-line bg-white px-1.5 text-2xs sm:inline">⌘K</kbd>
             </button>
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              <Button size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setAssistOpen(true)}>
+              <Link href="/settings/connections" className="hidden rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 md:inline-flex">
+                Kết nối cá nhân
+              </Link>
+              <Button size="sm" variant="outline" onClick={() => setAssistOpen(true)}>
                 <Bot size={14} /> Nhờ Agent
               </Button>
-              {me.organizations.length > 1 ? (
-                <select
-                  aria-label="Đổi tổ chức"
-                  value={me.organization.id}
-                  onChange={(e) => void switchOrg(Number(e.target.value))}
-                  className="h-8 max-w-[130px] rounded-md border border-line bg-white px-2 text-xs sm:max-w-[200px]"
-                >
-                  {me.organizations.map((o) => <option key={o.organization_id} value={o.organization_id}>{o.name}</option>)}
-                </select>
-              ) : (
-                <span className="hidden max-w-[180px] truncate text-xs text-ink-muted sm:inline">{me.organization.name}</span>
-              )}
-              <button
-                type="button"
-                onClick={() => setAccountOpen(true)}
-                className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-2 text-left hover:bg-slate-50"
-              >
-                <div className="hidden text-right leading-tight sm:block">
-                  <p className="max-w-[130px] truncate text-xs font-medium">{me.user.full_name}</p>
-                  <p className="text-2xs text-ink-muted">{ROLE_LABEL[boot.role]}</p>
-                </div>
-                <ChevronsUpDown size={13} className="text-slate-400" />
-              </button>
               <Tooltip label="Đăng xuất" side="bottom">
                 <Button variant="ghost" size="icon" onClick={() => void logout()} aria-label="Đăng xuất"><LogOut size={16} /></Button>
               </Tooltip>
@@ -303,6 +439,48 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       {customizeOpen && (
         <MenuCustomizeDialog open={customizeOpen} onOpenChange={setCustomizeOpen} allItems={flat} agents={boot.agents_brief ?? []} prefs={prefs} onSave={savePrefs} />
       )}
+      <Dialog open={exploreOpen} onOpenChange={setExploreOpen}>
+        <DialogContent title="Khám phá chức năng RunIn.One" description="Truy cập nhanh toàn bộ phân hệ đang hoạt động theo quyền của bạn.">
+          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+            {boot.menu.map((g) => (
+              <div key={g.title}>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.title}</p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {g.items.map((it) => (
+                    <Link
+                      key={it.key}
+                      href={it.href}
+                      onClick={() => setExploreOpen(false)}
+                      className="flex items-center gap-2 rounded-md border border-line px-2.5 py-2 text-xs text-slate-700 hover:border-brand-200 hover:bg-brand-50/50"
+                    >
+                      <AppIcon name={it.icon} size={14} className="shrink-0 text-brand" />
+                      <span className="truncate">{it.label}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={notifOpen} onOpenChange={setNotifOpen}>
+        <DialogContent title="Thông báo hệ thống" description="Tổng hợp đầu việc cần xử lý ngay.">
+          <div className="space-y-2 text-sm">
+            <Link href="/approvals" onClick={() => setNotifOpen(false)} className="flex items-center justify-between rounded-md border border-line p-3 hover:bg-slate-50">
+              <span>Hồ sơ chờ phê duyệt</span>
+              <Badge tone={(boot.summary?.pending_approvals ?? 0) > 0 ? "amber" : "gray"}>{boot.summary?.pending_approvals ?? 0}</Badge>
+            </Link>
+            <Link href="/inbox" onClick={() => setNotifOpen(false)} className="flex items-center justify-between rounded-md border border-line p-3 hover:bg-slate-50">
+              <span>Hộp thư chưa đọc</span>
+              <Badge tone={(boot.summary?.inbox_unread ?? 0) > 0 ? "blue" : "gray"}>{boot.summary?.inbox_unread ?? 0}</Badge>
+            </Link>
+            <Link href="/listening" onClick={() => setNotifOpen(false)} className="flex items-center justify-between rounded-md border border-line p-3 hover:bg-slate-50">
+              <span>Hội thoại Listening chờ duyệt gửi</span>
+              <Badge tone={(boot.summary?.listening_waiting ?? 0) > 0 ? "amber" : "gray"}>{boot.summary?.listening_waiting ?? 0}</Badge>
+            </Link>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={accountOpen} onOpenChange={setAccountOpen}>
         <DialogContent title="Tài khoản & Không gian làm việc" description={me.organization.name}>
           <div className="space-y-3 text-sm">
@@ -313,7 +491,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex flex-wrap justify-end gap-2">
               <Link href="/settings/connections" onClick={() => setAccountOpen(false)} className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">
-                Kết nối của tôi (Google / Telegram)
+                Kết nối cá nhân (Google / Telegram)
               </Link>
               <Button variant="outline" onClick={() => { setAccountOpen(false); setCustomizeOpen(true); }}><SlidersHorizontal size={14} /> Tùy chỉnh menu</Button>
               <Button variant="danger" onClick={() => void logout()}><LogOut size={14} /> Đăng xuất</Button>

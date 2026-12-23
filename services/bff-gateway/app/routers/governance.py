@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import Session, get_session, require_roles
 from ..db import get_db
-from ..models import ApprovalRecord, AuditLog, BoardDecision, Customer, ServiceRequest, WorkTask
+from ..models import (
+    AgentProfile, ApprovalRecord, AuditLog, BoardDecision, CalendarEvent,
+    Customer, Membership, Organization, Quote, ServiceRequest, User, WorkProject, WorkTask,
+)
+from ..rag import readable_documents
 from ..seed_suite import DEFAULT_AUTHORITY_MATRIX
 
 router = APIRouter()
@@ -245,3 +249,203 @@ async def update_decision(decision_id: int, body: DecisionPatch, sess: Session =
         d.due_label = body.due_label[:64]
     await db.commit()
     return {"ok": True, "decision": _dec_dict(d)}
+
+
+@router.get("/governance/executive-overview")
+async def get_executive_overview(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    require_roles(sess, *GOV_ROLES)
+    pack = await get_board_pack(sess, db)
+    pending_rows = (
+        await db.execute(
+            select(ApprovalRecord, ServiceRequest)
+            .join(ServiceRequest, ServiceRequest.id == ApprovalRecord.request_id)
+            .where(ApprovalRecord.organization_id == sess.org.id, ApprovalRecord.decision == "pending")
+            .order_by(ServiceRequest.id.desc())
+        )
+    ).all()
+    pending_approvals = [
+        {
+            "id": a.id,
+            "request_code": r.request_code,
+            "app_key": r.app_key,
+            "title": r.title,
+            "assigned_role": r.assigned_role,
+            "exception": (r.payload or {}).get("exception"),
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for a, r in pending_rows
+    ]
+    directives = [
+        {
+            "id": t.id, "title": t.title, "assignee_name": t.assignee_name,
+            "priority": t.priority, "status": t.status, "due_label": t.due_label, "is_goal": t.is_goal,
+        }
+        for t in (
+            await db.execute(
+                select(WorkTask).where(WorkTask.organization_id == sess.org.id)
+                .order_by(WorkTask.status.asc(), WorkTask.id.desc()).limit(30)
+            )
+        ).scalars().all()
+    ]
+    projects = [
+        {
+            "id": p.id, "code": p.code, "name": p.name, "department": p.department,
+            "owner_name": p.owner_name, "status": p.status, "progress_pct": p.progress_pct,
+            "deadline": p.deadline, "summary": p.summary,
+        }
+        for p in (
+            await db.execute(select(WorkProject).where(WorkProject.organization_id == sess.org.id).order_by(WorkProject.id))
+        ).scalars().all()
+    ]
+    custs = (await db.execute(select(Customer).where(Customer.organization_id == sess.org.id).order_by(Customer.debt_overdue_vnd.desc()))).scalars().all()
+    quotes = (await db.execute(select(Quote).where(Quote.organization_id == sess.org.id).order_by(Quote.id.desc()).limit(20))).scalars().all()
+    cust_name = {c.id: c.name for c in custs}
+    finance = {
+        "total_opportunities_vnd": sum(c.open_opportunities_vnd or 0 for c in custs),
+        "total_active_quotes_vnd": sum(c.active_quotes_vnd or 0 for c in custs),
+        "total_debt_vnd": sum(c.debt_total_vnd or 0 for c in custs),
+        "total_overdue_vnd": sum(c.debt_overdue_vnd or 0 for c in custs),
+        "customers": [
+            {
+                "id": c.id, "customer_code": c.customer_code, "name": c.name,
+                "active_quotes_vnd": c.active_quotes_vnd, "debt_total_vnd": c.debt_total_vnd,
+                "debt_overdue_vnd": c.debt_overdue_vnd, "misa_vouchers": c.misa_vouchers,
+            }
+            for c in custs
+        ],
+        "quotes": [
+            {
+                "id": q.id, "quote_code": q.quote_code, "title": q.title,
+                "customer_name": cust_name.get(q.customer_id, ""),
+                "status": q.status, "grand_total_vnd": q.grand_total_vnd,
+            }
+            for q in quotes
+        ],
+    }
+    risks = []
+    for c in custs:
+        if (c.debt_overdue_vnd or 0) > 0:
+            risks.append({
+                "code": f"RSK-DEBT-{c.customer_code}",
+                "level": "red",
+                "title": f"Công nợ quá hạn {c.name}: {c.debt_overdue_vnd:,.0f} đ".replace(",", "."),
+                "owner": "Kế toán trưởng + TP Kinh doanh",
+                "rule_ref": "COS-BOD-04 · R02",
+            })
+    for a in pending_approvals:
+        if a["assigned_role"] == "ceo" or a["exception"]:
+            risks.append({
+                "code": f"RSK-EXC-{a['request_code']}",
+                "level": "amber",
+                "title": f"Hồ sơ ngoại lệ chờ BGĐ: {a['title']}",
+                "owner": "Ban Giám đốc",
+                "rule_ref": "COS-BOD-03 · P05",
+            })
+    meetings = [
+        {
+            "id": e.id, "title": e.title, "event_date": e.event_date,
+            "time_range": e.time_range, "location": e.location,
+            "attendees": e.attendees, "project_code": e.project_code,
+        }
+        for e in (
+            await db.execute(select(CalendarEvent).where(CalendarEvent.organization_id == sess.org.id).order_by(CalendarEvent.event_date, CalendarEvent.id))
+        ).scalars().all()
+    ]
+    return {
+        **pack,
+        "pending_approvals": pending_approvals,
+        "directives": directives,
+        "projects": projects,
+        "finance": finance,
+        "risks": risks,
+        "meetings": meetings,
+    }
+
+
+@router.get("/governance/department-overview")
+async def get_department_overview(dept: str = "", sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    memberships = (
+        await db.execute(
+            select(User, Membership.role)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.organization_id == sess.org.id, User.is_active == True)
+        )
+    ).all()
+    agents = (await db.execute(select(AgentProfile).where(AgentProfile.organization_id == sess.org.id, AgentProfile.enabled == True))).scalars().all()
+    depts = sorted({u.department for u, _ in memberships if u.department} | {a.department for a in agents if a.department})
+    active_dept = dept if dept in depts else (sess.user.department if sess.user.department in depts else (depts[0] if depts else "Kinh doanh"))
+
+    tasks = (await db.execute(select(WorkTask).where(WorkTask.organization_id == sess.org.id).order_by(WorkTask.id.desc()).limit(40))).scalars().all()
+    reqs = (await db.execute(select(ServiceRequest).where(ServiceRequest.organization_id == sess.org.id).order_by(ServiceRequest.id.desc()).limit(30))).scalars().all()
+    projects = (await db.execute(select(WorkProject).where(WorkProject.organization_id == sess.org.id).order_by(WorkProject.id))).scalars().all()
+    decisions = (await db.execute(select(BoardDecision).where(BoardDecision.organization_id == sess.org.id).order_by(BoardDecision.id.desc()).limit(15))).scalars().all()
+    docs = await readable_documents(db, sess)
+
+    dept_members = [u for u, _ in memberships if not active_dept or u.department == active_dept]
+    workload = []
+    for u in (dept_members or [u for u, _ in memberships]):
+        open_cnt = sum(1 for t in tasks if t.status != "done" and (t.assignee_user_id == u.id or t.assignee_name == u.full_name))
+        done_cnt = sum(1 for t in tasks if t.status == "done" and (t.assignee_user_id == u.id or t.assignee_name == u.full_name))
+        workload.append({"name": u.full_name, "title": u.title, "department": u.department, "open_tasks": open_cnt, "done_tasks": done_cnt})
+
+    return {
+        "departments": depts or ["Kinh doanh", "Công nghệ", "Kế toán", "Triển khai"],
+        "active_department": active_dept,
+        "workload": workload,
+        "tasks": [{"id": t.id, "title": t.title, "assignee_name": t.assignee_name, "priority": t.priority, "status": t.status, "due_label": t.due_label} for t in tasks],
+        "requests": [{"id": r.id, "request_code": r.request_code, "app_key": r.app_key, "title": r.title, "status": r.status, "assigned_role": r.assigned_role} for r in reqs],
+        "projects": [{"id": p.id, "code": p.code, "name": p.name, "department": p.department, "owner_name": p.owner_name, "status": p.status, "progress_pct": p.progress_pct, "deadline": p.deadline} for p in projects],
+        "decisions": [_dec_dict(d) for d in decisions],
+        "knowledge_docs": [{"id": d.id, "title": d.title, "department": d.department, "version": d.version} for d in docs[:20]],
+        "agents": [{"agent_key": a.agent_key, "name": a.name, "department": a.department, "description": a.description} for a in agents],
+    }
+
+
+@router.get("/governance/organization-overview")
+async def get_organization_overview(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    members = (
+        await db.execute(
+            select(User, Membership.role)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.organization_id == sess.org.id)
+            .order_by(User.id)
+        )
+    ).all()
+    agents = (await db.execute(select(AgentProfile).where(AgentProfile.organization_id == sess.org.id).order_by(AgentProfile.id))).scalars().all()
+    docs = await readable_documents(db, sess)
+    my_orgs = (
+        await db.execute(
+            select(Organization)
+            .join(Membership, Membership.organization_id == Organization.id)
+            .where(Membership.user_id == sess.user.id)
+        )
+    ).scalars().all()
+
+    unit_map: dict[str, dict] = {}
+    for u, role in members:
+        dept = u.department or "Khối điều hành"
+        entry = unit_map.setdefault(dept, {"department": dept, "headcount": 0, "agent_count": 0, "lead_name": ""})
+        entry["headcount"] += 1
+        if role in ("lead", "ceo") and not entry["lead_name"]:
+            entry["lead_name"] = u.full_name
+    for a in agents:
+        dept = a.department or "Khối điều hành"
+        entry = unit_map.setdefault(dept, {"department": dept, "headcount": 0, "agent_count": 0, "lead_name": ""})
+        entry["agent_count"] += 1
+
+    return {
+        "organization": {"id": sess.org.id, "name": sess.org.name, "org_type": sess.org.org_type, "domain": sess.org.domain},
+        "member_orgs": [{"id": o.id, "name": o.name, "org_type": o.org_type, "domain": o.domain} for o in my_orgs],
+        "units": list(unit_map.values()),
+        "directory": [
+            {"id": u.id, "full_name": u.full_name, "email": u.email, "title": u.title, "department": u.department, "role": role, "is_active": u.is_active}
+            for u, role in members
+        ],
+        "authority_matrix": _matrix(sess.org.settings_json),
+        "sop_docs_total": len(docs),
+        "sop_docs": [{"id": d.id, "title": d.title, "department": d.department, "version": d.version} for d in docs[:15]],
+        "agents": [
+            {"agent_key": a.agent_key, "name": a.name, "department": a.department, "description": a.description, "autonomy_current": a.autonomy_current, "enabled": a.enabled}
+            for a in agents
+        ],
+    }

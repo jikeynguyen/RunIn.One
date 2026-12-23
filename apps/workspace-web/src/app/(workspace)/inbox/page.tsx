@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Inbox, Mail, Pin, PinOff, Plus, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Bot, CheckSquare, FilePlus2, Inbox, Mail, Pin, PinOff, Plus, Radio, Sparkles } from "lucide-react";
 import { api, type InboxItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { Badge } from "@/components/ui/badge";
@@ -15,10 +16,13 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 const SRC_LABEL: Record<string, string> = { mail: "Email", internal: "Nội bộ", zalo: "Zalo", telegram: "Telegram" };
 
 export default function InboxPage() {
+  const router = useRouter();
   const { data, loading, reload } = useFetch<{ messages: InboxItem[] }>("/inbox");
   const [tab, setTab] = useState("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [summary, setSummary] = useState<string>("");
+  const [actionBanner, setActionBanner] = useState<{ text: string; href?: string; linkLabel?: string } | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const all = data?.messages ?? [];
@@ -28,6 +32,7 @@ export default function InboxPage() {
   async function selectMsg(m: InboxItem) {
     setSelectedId(m.id);
     setSummary("");
+    setActionBanner(null);
     if (m.is_unread) {
       await api(`/inbox/${m.id}`, { method: "PATCH", json: { is_unread: false } });
       await reload();
@@ -41,7 +46,42 @@ export default function InboxPage() {
 
   async function summarize(m: InboxItem) {
     const res = await api<{ summary: string; suggested_action: string }>(`/inbox/${m.id}/summarize`, { method: "POST" });
-    setSummary(`${res.summary} Đề xuất: ${res.suggested_action}`);
+    setSummary(`${res.summary}\nĐề xuất: ${res.suggested_action}`);
+  }
+
+  async function pushToListening(m: InboxItem) {
+    setBusyAction(true);
+    try {
+      await api<{ conversation_id: number }>(`/inbox/${m.id}/to-listening`, { method: "POST" });
+      setActionBanner({ text: "Đã đẩy thư sang Listening và tạo sẵn bản nháp trả lời có dẫn nguồn.", href: "/listening", linkLabel: "Mở Listening →" });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function createTaskFromMsg(m: InboxItem) {
+    setBusyAction(true);
+    try {
+      const res = await api<{ task: { title: string; priority: string } }>(`/inbox/${m.id}/create-task`, { method: "POST" });
+      setActionBanner({ text: `Đã tạo công việc (${res.task.priority === "high" ? "Gấp" : "Thường"}): ${res.task.title}`, href: "/tasks", linkLabel: "Mở Công việc →" });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function createRequestFromMsg(m: InboxItem) {
+    setBusyAction(true);
+    try {
+      const res = await api<{ request: { request_code: string; status: string } }>(`/inbox/${m.id}/create-request`, { method: "POST" });
+      setActionBanner({ text: `Đã lập phiếu ${res.request.request_code} và chuyển sang hàng đợi phê duyệt.`, href: "/approvals", linkLabel: "Mở Phê duyệt →" });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  function askAiAboutMsg(m: InboxItem) {
+    const prompt = `Phân tích nội dung thư "${m.subject}" từ ${m.sender_name}, tóm tắt đầu việc và đối chiếu với quy chế / Ma trận thẩm quyền COS-BOD:\n\n${m.body.slice(0, 900)}`;
+    router.push(`/chat?prompt=${encodeURIComponent(prompt)}`);
   }
 
   return (
@@ -49,10 +89,10 @@ export default function InboxPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">Hộp thư</h1>
-          <p className="page-sub">Tập trung Email, trao đổi nội bộ và thông báo dự án kèm tóm tắt nhanh.</p>
+          <p className="page-sub">Tập trung Email, Telegram và trao đổi nội bộ — xử lý 1 chạm sang Listening, Công việc, Phê duyệt hoặc Hỏi AI.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/settings/connections" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">Liên kết Gmail / Telegram →</Link>
+          <Link href="/settings/connections" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">Kết nối Gmail / Telegram →</Link>
           <Button onClick={() => setCreating(true)}><Plus size={15} /> Soạn tin nội bộ</Button>
         </div>
       </div>
@@ -104,7 +144,7 @@ export default function InboxPage() {
                   <h2 className="text-base font-semibold">{active.subject}</h2>
                   <p className="text-xs text-ink-muted">{active.sender_name} {active.sender_title ? `· ${active.sender_title}` : ""}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {active.linked_project && <Badge tone="blue">{active.linked_project}</Badge>}
                   <Button size="sm" variant="outline" onClick={() => void togglePin(active)}>
                     {active.is_pinned ? <><PinOff size={13} /> Bỏ ghim</> : <><Pin size={13} /> Ghim</>}
@@ -114,9 +154,34 @@ export default function InboxPage() {
                   </Button>
                 </div>
               </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-slate-50/80 p-2.5">
+                <Button size="sm" variant="soft" disabled={busyAction} onClick={() => askAiAboutMsg(active)}>
+                  <Bot size={13} /> Hỏi AI xử lý
+                </Button>
+                <Button size="sm" variant="outline" disabled={busyAction} onClick={() => void pushToListening(active)}>
+                  <Radio size={13} /> Đẩy sang Listening
+                </Button>
+                <Button size="sm" variant="outline" disabled={busyAction} onClick={() => void createTaskFromMsg(active)}>
+                  <CheckSquare size={13} /> Tạo công việc
+                </Button>
+                <Button size="sm" variant="outline" disabled={busyAction} onClick={() => void createRequestFromMsg(active)}>
+                  <FilePlus2 size={13} /> Tạo phiếu duyệt
+                </Button>
+              </div>
+
+              {actionBanner && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  <span>{actionBanner.text}</span>
+                  {actionBanner.href && (
+                    <Link href={actionBanner.href} className="font-semibold underline">{actionBanner.linkLabel}</Link>
+                  )}
+                </div>
+              )}
+
               {summary && (
-                <div className="rounded-md border border-brand-100 bg-brand-50 p-3 text-xs text-brand">
-                  <p className="font-semibold">Tóm tắt nhanh</p>
+                <div className="whitespace-pre-line rounded-md border border-brand-100 bg-brand-50 p-3 text-xs text-brand">
+                  <p className="font-semibold">Tóm tắt &amp; Cảnh báo thẩm quyền</p>
                   <p className="mt-1">{summary}</p>
                 </div>
               )}

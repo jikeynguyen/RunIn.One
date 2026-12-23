@@ -19,6 +19,9 @@ from ..models import (
 )
 from ..rag import readable_documents
 from ..seed_suite import DEFAULT_AUTHORITY_MATRIX, DEFAULT_CONNECTIONS, DEFAULT_POLICY
+from .governance import evaluate_exception
+from .listening import ingest_channel_message
+from .workspace import RequestBody, create_request, normalize
 
 router = APIRouter()
 ADMIN_OR_LEAD = ("lead", "ceo", "admin")
@@ -150,11 +153,83 @@ async def summarize_inbox(msg_id: int, sess: Session = Depends(get_session), db:
     m = (await db.execute(select(InboxMessage).where(InboxMessage.id == msg_id, InboxMessage.organization_id == sess.org.id))).scalar_one_or_none()
     if not m:
         raise HTTPException(404, "Không tìm thấy thư")
-    first_sentence = m.body.split(".")[0].strip()
-    summary = f"Người gửi {m.sender_name} ({m.sender_title or m.source}): {first_sentence}."
+    lines = [ln.strip() for ln in (m.body or "").splitlines() if ln.strip()]
+    preview = " · ".join(lines[:4])[:420] if lines else (m.body or "")[:300]
+    summary = f"Người gửi {m.sender_name} ({m.sender_title or m.source}): {preview}"
     if m.linked_project:
-        summary += f" Liên quan dự án {m.linked_project}."
-    return {"summary": summary, "suggested_action": "Tạo việc cần làm hoặc phản hồi sau khi kiểm tra"}
+        summary += f" [Dự án: {m.linked_project}]"
+    exc = evaluate_exception("quote", f"{m.subject}\n{m.body}", None, sess.org.settings_json)
+    if exc:
+        action = f"Cảnh báo {exc['rule_ref']}: {'; '.join(exc['reasons'])}. Nên bấm 'Tạo phiếu duyệt' để trình CEO."
+    else:
+        action = "Bấm 'Đẩy sang Listening' để AI soạn trả lời hoặc 'Tạo công việc' / 'Tạo phiếu duyệt' xử lý ngay."
+    return {"summary": summary, "suggested_action": action}
+
+
+@router.post("/inbox/{msg_id}/to-listening")
+async def inbox_to_listening(msg_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    m = (await db.execute(select(InboxMessage).where(InboxMessage.id == msg_id, InboxMessage.organization_id == sess.org.id))).scalar_one_or_none()
+    if not m:
+        raise HTTPException(404, "Không tìm thấy thư")
+    channel = "gmail" if m.source == "mail" else ("telegram_personal" if m.source == "telegram" else "zalo_oa")
+    res = await ingest_channel_message(
+        db, sess,
+        channel=channel,
+        external_thread_id=f"inbox:{m.id}",
+        sender_name=m.sender_name,
+        sender_phone="",
+        text=f"[{m.subject}]\n\n{m.body}"[:2000],
+        external_message_id=f"inbox:{m.id}",
+    )
+    return {"ok": True, **res}
+
+
+@router.post("/inbox/{msg_id}/create-task")
+async def inbox_create_task(msg_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    m = (await db.execute(select(InboxMessage).where(InboxMessage.id == msg_id, InboxMessage.organization_id == sess.org.id))).scalar_one_or_none()
+    if not m:
+        raise HTTPException(404, "Không tìm thấy thư")
+    norm_txt = normalize(f"{m.subject} {m.body}")
+    prio = "high" if any(k in norm_txt for k in ("khan", "gap", "ngay", "qua han", "chot")) else "medium"
+    t = WorkTask(
+        organization_id=sess.org.id,
+        title=f"[{m.source.upper()}] {m.subject[:120]}",
+        assignee_name=sess.user.full_name,
+        due_label="Trong 48 giờ",
+        priority=prio,
+        status="todo",
+    )
+    db.add(t)
+    db.add(AuditLog(
+        organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role,
+        action="inbox.task_created", resource_type="work_task", resource_id=str(m.id),
+    ))
+    await db.commit()
+    await db.refresh(t)
+    return {"ok": True, "task": {"id": t.id, "title": t.title, "priority": t.priority, "status": t.status}}
+
+
+@router.post("/inbox/{msg_id}/create-request")
+async def inbox_create_request(msg_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    m = (await db.execute(select(InboxMessage).where(InboxMessage.id == msg_id, InboxMessage.organization_id == sess.org.id))).scalar_one_or_none()
+    if not m:
+        raise HTTPException(404, "Không tìm thấy thư")
+    norm_txt = normalize(f"{m.subject} {m.body}")
+    if "tam ung" in norm_txt:
+        app_key = "advance"
+    elif "mua sam" in norm_txt or "dat hang" in norm_txt:
+        app_key = "purchase"
+    elif "bao gia" in norm_txt or "chiet khau" in norm_txt:
+        app_key = "quote"
+    else:
+        app_key = "it"
+    out = await create_request(app_key, RequestBody(
+        title=m.subject[:120],
+        text=f"{m.subject}\n{m.body}"[:2000],
+        fields={"inbox_message_id": m.id, "sender": m.sender_name, "linked_project": m.linked_project},
+        idempotency_key=f"inbox-req-{m.id}",
+    ), sess, db)
+    return {"ok": True, "request": out["request"]}
 
 
 # ---------------------------------------------------------------- projects

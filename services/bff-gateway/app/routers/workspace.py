@@ -75,44 +75,71 @@ async def health(db: AsyncSession = Depends(get_db)):
 
 # ---------------------------------------------------------------- bootstrap
 MENU = [
-    ("Không gian cá nhân", [
+    ("Điều hướng", [
         ("today", "Hôm nay", "/today", "Sun", None),
-        ("chat", "Trò chuyện", "/chat", "MessageSquarePlus", None),
-        ("listening", "Listening", "/listening", "Radio", None),
         ("inbox", "Hộp thư", "/inbox", "Inbox", None),
-        ("apps", "Ứng dụng", "/apps", "LayoutGrid", None),
-    ]),
-    ("Công việc", [
-        ("tasks", "Việc của tôi", "/tasks", "SquareCheckBig", None),
+        ("tasks", "Công việc", "/tasks", "SquareCheckBig", None),
         ("projects", "Dự án", "/projects", "Folders", None),
-        ("calendar", "Lịch & cuộc họp", "/calendar", "CalendarDays", None),
+        ("calendar", "Lịch và họp", "/calendar", "CalendarDays", None),
         ("approvals", "Phê duyệt", "/approvals", "CheckCheck", None),
-        ("customers", "Khách hàng 360°", "/customers", "Users", None),
-        ("tables", "Bảng dữ liệu", "/tables", "Database", None),
+        ("docs", "Tài liệu và ghi chú", "/docs", "Files", None),
     ]),
-    ("Tài liệu & Tri thức", [
-        ("docs", "Tài liệu", "/docs", "Files", None),
-        ("knowledge", "Kho tri thức", "/knowledge", "Library", None),
+    ("Phòng ban", [
+        ("dept_overview", "Tổng quan phòng ban", "/department?tab=overview", "Building2", None),
+        ("dept_requests", "Yêu cầu đến", "/department?tab=requests", "Inbox", None),
+        ("dept_workload", "Kế hoạch và tải việc", "/department?tab=workload", "SquareCheckBig", None),
+        ("dept_kpi", "Mục tiêu và KPI", "/department?tab=kpi", "ChartNoAxesCombined", None),
+        ("dept_collab", "Phối hợp liên phòng", "/department?tab=collab", "Users", None),
+        ("dept_knowledge", "Tri thức và quy trình", "/department?tab=knowledge", "BookOpen", None),
+        ("dept_decisions", "Giao ban và quyết định", "/department?tab=decisions", "CheckCheck", None),
+        ("dept_budget", "Ngân sách và chi phí", "/department?tab=budget", "Wallet", None),
+        ("dept_reports", "Báo cáo phòng ban", "/department?tab=reports", "ReceiptText", None),
+        ("dept_assistant", "Trợ lý phòng ban", "/chat?agent=ops_sop", "Bot", None),
+    ]),
+    ("Ban lãnh đạo", [
+        ("exec_overview", "Tổng quan điều hành", "/executive?tab=overview", "LayoutGrid", ("lead", "ceo", "admin")),
+        ("exec_decisions", "Trung tâm quyết định", "/executive?tab=decisions", "Workflow", ("lead", "ceo", "admin")),
+        ("exec_directives", "Chỉ đạo và theo dõi", "/executive?tab=directives", "SquareCheckBig", ("lead", "ceo", "admin")),
+        ("exec_strategy", "Chiến lược và mục tiêu", "/executive?tab=strategy", "Sparkles", ("lead", "ceo", "admin")),
+        ("exec_portfolio", "Danh mục chiến lược", "/executive?tab=portfolio", "Folders", ("lead", "ceo", "admin")),
+        ("exec_finance", "Tài chính và dòng tiền", "/executive?tab=finance", "ChartNoAxesCombined", ("lead", "ceo", "admin")),
+        ("exec_risks", "Cảnh báo rủi ro", "/executive?tab=risks", "ShieldAlert", ("lead", "ceo", "admin")),
+        ("exec_meetings", "Họp và quản trị", "/executive?tab=meetings", "Building2", ("lead", "ceo", "admin")),
+        ("exec_reports", "Báo cáo điều hành", "/executive?tab=reports", "Activity", ("lead", "ceo", "admin")),
+        ("exec_assistant", "Trợ lý lãnh đạo", "/chat?agent=exec_brief", "MessagesSquare", ("lead", "ceo", "admin")),
+    ]),
+    ("Quản trị tổ chức", [
+        ("org_structure", "Cơ cấu tổ chức", "/organization?tab=structure", "Building2", None),
+        ("org_directory", "Danh bạ nhân sự", "/organization?tab=directory", "Users", None),
+        ("users", "Nhân sự & Vai trò", "/settings/users", "UserCog", ("admin",)),
+        ("security", "Ma trận thẩm quyền & Bảo mật", "/security", "ShieldAlert", ("ceo", "admin")),
         ("watch", "Theo dõi văn bản", "/watch", "Newspaper", None),
         ("learning", "Học tập & đào tạo", "/learning", "GraduationCap", None),
+        ("org_ai", "Đội ngũ AI", "/organization?tab=ai_team", "Bot", None),
     ]),
-    ("AI & Tự động hóa", [
-        ("agents", "Agent", "/agents", "Bot", None),
-        ("workflows", "Quy trình", "/workflows", "Workflow", None),
+    ("AI và quy trình", [
+        ("listening", "Listening đa kênh", "/listening", "Radio", None),
+        ("agents", "Thư viện tác nhân", "/agents", "Bot", None),
+        ("workflows", "Quy trình (Flow)", "/workflows", "Workflow", None),
         ("routines", "Lịch tự động", "/routines", "CalendarClock", None),
-        ("skills", "Kỹ năng", "/skills", "Blocks", None),
-        ("library", "Thư viện", "/library", "Sparkles", None),
+        ("skills", "Kỹ năng AI", "/skills", "Blocks", None),
+        ("library", "Thư viện mẫu", "/library", "Sparkles", None),
     ]),
-    ("Quản trị", [
-        ("monitoring", "Giám sát", "/monitoring", "Activity", ("lead", "ceo", "admin")),
-        ("connections", "Kết nối", "/connections", "Plug", ("lead", "ceo", "admin")),
+    ("Dữ liệu và kết nối", [
+        ("my_connections", "Kết nối cá nhân", "/settings/connections", "Plug", None),
+        ("connections", "Trung tâm kết nối & MCP", "/connections", "Plug", ("lead", "ceo", "admin")),
+        ("customers", "Khách hàng 360°", "/customers", "Users", None),
+        ("tables", "Bảng dữ liệu", "/tables", "Database", None),
+        ("knowledge", "Kho tri thức", "/knowledge", "Library", None),
+    ]),
+    ("Ứng dụng & Giám sát", [
+        ("apps", "Ứng dụng nghiệp vụ", "/apps", "LayoutGrid", None),
+        ("monitoring", "Giám sát AI", "/monitoring", "Activity", ("lead", "ceo", "admin")),
         ("audit", "Nhật ký kiểm toán", "/audit", "ShieldCheck", ("lead", "ceo", "admin")),
-        ("users", "Nhân sự & Vai trò", "/settings/users", "UserCog", ("admin",)),
-        ("security", "Bảo mật & Chính sách AI", "/security", "ShieldAlert", ("admin",)),
     ]),
 ]
-DEFAULT_PINS = {"staff": ["approvals", "customers"], "lead": ["approvals", "monitoring", "tables"],
-                "ceo": ["monitoring", "approvals", "tables"], "admin": ["monitoring", "connections", "security"]}
+DEFAULT_PINS = {"staff": [], "lead": [], "ceo": [], "admin": []}
+DEFAULT_CLOSED_GROUPS = ["Phòng ban", "Quản trị tổ chức", "AI và quy trình", "Ứng dụng & Giám sát"]
 
 
 @router.get("/bootstrap")
@@ -145,7 +172,7 @@ async def bootstrap(sess: Session = Depends(get_session), db: AsyncSession = Dep
         UserNavPreference.organization_id == sess.org.id, UserNavPreference.user_id == sess.user.id))).scalar_one_or_none()
     nav_pref = ({"pins": pref.pins_json or [], "hidden": pref.hidden_json or [],
                  "closed_groups": pref.closed_groups_json or [], "pinned_agents": pref.pinned_agents_json or []}
-                if pref else {"pins": DEFAULT_PINS.get(sess.role, []), "hidden": [], "closed_groups": [], "pinned_agents": ["sales_zalo"]})
+                if pref else {"pins": DEFAULT_PINS.get(sess.role, []), "hidden": [], "closed_groups": DEFAULT_CLOSED_GROUPS, "pinned_agents": []})
     pinned_projects = [{"id": p.id, "code": p.code, "name": p.name} for p in (await db.execute(
         select(WorkProject).where(WorkProject.organization_id == sess.org.id, WorkProject.is_pinned == True).order_by(WorkProject.id)
     )).scalars()]

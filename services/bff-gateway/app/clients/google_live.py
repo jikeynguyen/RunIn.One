@@ -1,6 +1,9 @@
 """Live Google Gmail & Calendar readers with automatic OAuth token refresh."""
 
+import base64
 from datetime import datetime, timedelta, timezone
+import html
+import re
 
 import httpx
 from sqlalchemy import select
@@ -11,6 +14,55 @@ from ..crypto import seal, unseal
 from ..models import UserConnectedAccount
 
 UNLINKED_HINT = "Bạn chưa liên kết tài khoản Google tại /settings/connections."
+
+
+def _decode_b64url(data: str) -> str:
+    if not data:
+        return ""
+    padded = data + "=" * (-len(data) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
+def _strip_html(raw_html: str) -> str:
+    cleaned = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw_html)
+    cleaned = re.sub(r"(?i)<br\s*/?>", "\n", cleaned)
+    cleaned = re.sub(r"(?i)</(p|div|li|tr|h[1-6])>", "\n", cleaned)
+    cleaned = re.sub(r"(?s)<[^>]+>", " ", cleaned)
+    text = html.unescape(cleaned)
+    text = re.sub(r"[ \t\r]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return "\n".join(line.strip() for line in text.splitlines()).strip()
+
+
+def _extract_gmail_body(payload: dict) -> str:
+    """Recursively extract full readable text from Gmail message payload."""
+    if not isinstance(payload, dict):
+        return ""
+    plain_parts: list[str] = []
+    html_parts: list[str] = []
+
+    def walk(part: dict):
+        mime = (part.get("mimeType") or "").lower()
+        body_data = (part.get("body") or {}).get("data") or ""
+        if body_data:
+            decoded = _decode_b64url(body_data)
+            if mime == "text/plain":
+                plain_parts.append(decoded.strip())
+            elif mime == "text/html":
+                html_parts.append(_strip_html(decoded))
+            elif not part.get("parts") and not mime.startswith("image/"):
+                plain_parts.append(decoded.strip())
+        for sub in part.get("parts") or []:
+            walk(sub)
+
+    walk(payload)
+    chosen = "\n\n".join(p for p in plain_parts if p) or "\n\n".join(h for h in html_parts if h)
+    chosen = re.sub(r"\r\n", "\n", chosen)
+    chosen = re.sub(r"\n{3,}", "\n\n", chosen).strip()
+    return chosen[:4000]
 
 
 async def get_valid_google_token(
@@ -105,19 +157,24 @@ async def fetch_gmail_messages(
         for item in list_r.json().get("messages", [])[:limit]:
             mr = await cl.get(
                 f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{item['id']}",
-                params=[("format", "metadata"), ("metadataHeaders", "Subject"), ("metadataHeaders", "From"), ("metadataHeaders", "Date")],
+                params=[("format", "full")],
                 headers=hdrs,
             )
             if mr.status_code != 200:
                 continue
             md = mr.json()
-            hmap = {h["name"].lower(): h["value"] for h in md.get("payload", {}).get("headers", [])}
+            payload = md.get("payload") or {}
+            hmap = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
+            snippet = (md.get("snippet") or "")[:400]
+            body_text = _extract_gmail_body(payload) or snippet
             emails.append({
                 "id": item["id"],
+                "thread_id": md.get("threadId") or item["id"],
                 "from": hmap.get("from", acc.account_label)[:150],
                 "subject": hmap.get("subject", "(Không tiêu đề)")[:280],
                 "date": hmap.get("date", "")[:80],
-                "snippet": (md.get("snippet") or "")[:600],
+                "snippet": snippet,
+                "body": body_text,
             })
     return {"connected": True, "account": acc.account_label, "emails": emails}
 

@@ -20,6 +20,7 @@ from ..models import (
     Organization, User, UserConnectedAccount, UserLinkToken,
 )
 from ..rag import hybrid_search
+from .listening import ingest_channel_message
 
 router = APIRouter()
 ADMIN_ROLES = ("ceo", "admin")
@@ -328,22 +329,36 @@ async def sync_google_data(sess: Session = Depends(get_session), db: AsyncSessio
     if not mail_res.get("connected"):
         raise HTTPException(400, "Bạn chưa liên kết tài khoản Google")
     cal_res = await google_live.fetch_google_calendar(db, sess, g, days=14, limit=5)
-    synced_emails, synced_events = 0, 0
+    synced_emails, synced_events, synced_listening = 0, 0, 0
     for em in mail_res.get("emails", []):
-        exists = (await db.execute(select(InboxMessage.id).where(
+        body_full = (em.get("body") or em.get("snippet") or "")[:4000]
+        existing_msg = (await db.execute(select(InboxMessage).where(
             InboxMessage.organization_id == sess.org.id,
             InboxMessage.source == "mail",
             InboxMessage.sender_name == em["from"][:150],
             InboxMessage.subject == em["subject"][:280],
         ))).scalar_one_or_none()
-        if exists:
-            continue
-        db.add(InboxMessage(
-            organization_id=sess.org.id, source="mail",
-            sender_name=em["from"][:150], sender_title="Gmail · OAuth",
-            subject=em["subject"][:280], body=(em.get("snippet") or "")[:1500], is_unread=True,
-        ))
-        synced_emails += 1
+        if existing_msg:
+            if len(body_full) > len(existing_msg.body or ""):
+                existing_msg.body = body_full
+        else:
+            db.add(InboxMessage(
+                organization_id=sess.org.id, source="mail",
+                sender_name=em["from"][:150], sender_title="Gmail · OAuth",
+                subject=em["subject"][:280], body=body_full, is_unread=True,
+            ))
+            synced_emails += 1
+        ing = await ingest_channel_message(
+            db, sess,
+            channel="gmail",
+            external_thread_id=f"gmail:{em.get('thread_id') or em['id']}",
+            sender_name=em["from"][:150],
+            sender_phone="",
+            text=f"[{em['subject']}]\n\n{body_full}"[:2000],
+            external_message_id=f"gmail:{em['id']}",
+        )
+        if not ing.get("deduplicated"):
+            synced_listening += 1
     for ev in cal_res.get("events", []):
         st = ev.get("start") or ""
         title = (ev.get("summary") or "Sự kiện Google Calendar")[:230]
@@ -366,7 +381,7 @@ async def sync_google_data(sess: Session = Depends(get_session), db: AsyncSessio
     if acc:
         acc.last_sync_at = datetime.now(timezone.utc)
     await db.commit()
-    return {"synced_emails": synced_emails, "synced_events": synced_events}
+    return {"synced_emails": synced_emails, "synced_events": synced_events, "synced_listening": synced_listening}
 
 
 @router.post("/me/connections/microsoft/start")
@@ -597,6 +612,15 @@ async def sync_tg_personal_inbox(sess: Session = Depends(get_session), db: Async
             sender_name=sender, sender_title=f"Telegram · {m['chat_title']}"[:120],
             subject=subj, body=(m.get("text") or "")[:1500], is_unread=True,
         ))
+        await ingest_channel_message(
+            db, sess,
+            channel="telegram_personal",
+            external_thread_id=f"tg:{m['chat_id']}",
+            sender_name=sender,
+            sender_phone="",
+            text=(m.get("text") or subj)[:2000],
+            external_message_id=f"tg:{m['chat_id']}:{m['id']}",
+        )
         synced += 1
         if synced >= 10:
             break

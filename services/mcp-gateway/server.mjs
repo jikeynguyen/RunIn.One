@@ -18,7 +18,11 @@ const CATALOG = [
   { name: "listQuotes", sig: "api.listQuotes(customerId?: number): Promise<{quotes: Quote[]}>",
     doc: "Danh sách báo giá nhiều dòng (đã tách VAT và lịch giao hàng) theo khách hàng.", kw: "bao gia vat lich giao hang quote" },
   { name: "listListening", sig: "api.listListening(): Promise<{conversations: Conversation[], stats: object}>",
-    doc: "Hàng đợi hội thoại Zalo OA, Zalo cá nhân, Viber và trạng thái tạm dừng AI.", kw: "zalo viber listening hoi thoai tin nhan tiep quan" },
+    doc: "Hàng đợi hội thoại đa kênh (Gmail, Telegram cá nhân, Zalo OA, Zalo cá nhân, Viber) và trạng thái tạm dừng AI.", kw: "zalo viber gmail telegram listening hoi thoai tin nhan tiep quan" },
+  { name: "listInbox", sig: "api.listInbox(): Promise<{messages: InboxMsg[]}>",
+    doc: "Hộp thư tập trung của tổ chức (email đã đồng bộ, Telegram, tin nội bộ) gồm tiêu đề và nội dung đầy đủ.", kw: "inbox hop thu email gmail thu den tin nhan noi bo" },
+  { name: "getBoardPack", sig: "api.getBoardPack(): Promise<{kpis: KPI[], decisions: Decision[], authority_matrix: object}>",
+    doc: "Bảng KPI điều hành BGĐ, Decision Log và Ma trận thẩm quyền COS-BOD.", kw: "kpi ban giam doc quyet dinh board pack tham quyen cos-bod" },
   { name: "searchKnowledge", sig: "api.searchKnowledge(query: string): Promise<{citations: Citation[], grounded_answer: string}>",
     doc: "Tìm trong Kho tri thức theo quyền, trả trích dẫn đúng Điều/Mục.", kw: "tai lieu quy che quy dinh chinh sach dieu muc tri thuc" },
   { name: "searchGmail", sig: "api.searchGmail(query?: string, limit?: number): Promise<{connected: boolean, account: string, emails: GmailEmail[], hint?: string}>",
@@ -34,7 +38,7 @@ const CATALOG = [
     doc: "Đọc hoặc tìm kiếm tin nhắn trong Telegram cá nhân của người hỏi (lọc theo chatId hoặc từ khóa query).",
     kw: "telegram tin nhan ca nhan dm nhom chat tim tin nhan tele" },
 ];
-const TYPES = "Ghi chú: công nợ quá hạn = debt_overdue_vnd > 0; tổng phải thu = debt_total_vnd (số nguyên đồng, null nếu không đủ quyền). Customer{customer_code,name,segment,open_opportunities_vnd,active_quotes_vnd,debt_total_vnd|null,debt_overdue_vnd|null,misa_vouchers[]}; Quote{quote_code,customer_name,version,status,subtotal_vnd,vat_total_vnd,grand_total_vnd}; Conversation{channel,sender_name,customer_name,intent,status,ai_paused}; Request{request_code,title,status,created_by}; Approval{request_code,title,decision,version,created_by}; App{app_key,name,department,category}; Citation{document_title,section_title,excerpt}; GmailEmail{id,from,subject,date,snippet}; GoogleEvent{id,summary,start,end,location,attendees[]}; TelegramDialog{chat_id,title,kind,unread_count,last_message,last_date}; TelegramMsg{id,chat_id,chat_title,sender,text,date,outgoing}";
+const TYPES = "Ghi chú: công nợ quá hạn = debt_overdue_vnd > 0; tổng phải thu = debt_total_vnd (số nguyên đồng, null nếu không đủ quyền). Customer{customer_code,name,segment,open_opportunities_vnd,active_quotes_vnd,debt_total_vnd|null,debt_overdue_vnd|null,misa_vouchers[]}; Quote{quote_code,customer_name,version,status,subtotal_vnd,vat_total_vnd,grand_total_vnd}; Conversation{channel,sender_name,customer_name,intent,status,ai_paused}; Request{request_code,title,status,created_by}; Approval{request_code,title,decision,version,created_by}; App{app_key,name,department,category}; Citation{document_title,section_title,excerpt}; GmailEmail{id,thread_id,from,subject,date,snippet,body}; InboxMsg{id,source,sender_name,subject,body,is_unread}; GoogleEvent{id,summary,start,end,location,attendees[]}; TelegramDialog{chat_id,title,kind,unread_count,last_message,last_date}; TelegramMsg{id,chat_id,chat_title,sender,text,date,outgoing}";
 const ADAPTERS = [
   { id: "misa_amis", name: "MISA AMIS", status: "standby_internal_ledger" },
   { id: "eshop_inventory", name: "eShop & Kho", status: "standby_internal_ledger" },
@@ -69,6 +73,8 @@ function makeApi(cookie) {
     listApps: () => get("/apps"),
     listQuotes: (cid) => get(cid ? "/quotes?customer_id=" + encodeURIComponent(String(cid)) : "/quotes"),
     listListening: () => get("/listening/conversations"),
+    listInbox: () => get("/inbox"),
+    getBoardPack: () => get("/governance/board-pack"),
     searchKnowledge: async (q) => {
       const r = await fetch(BFF + "/api/v1/knowledge/search", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ query: String(q).slice(0, 300) }) });
       if (!r.ok) throw new Error("Không tìm được tài liệu");
@@ -86,9 +92,9 @@ async function execute(code, cookie) {
   if (code.length > 4000) throw new Error("Đoạn mã quá dài");
   const hit = code.match(BLOCKED);
   if (hit) throw new Error("Đoạn mã bị chặn: không được dùng '" + hit[0] + "'");
-  // Hàm bên ngoài sandbox chỉ nhận chuỗi/JSON đã làm sạch.
+  // Hàm bên ngoài sandbox chỉ nhận chuỗi/JSON đã làm sạch; expose cả api.* lẫn tên hàm trực tiếp để tránh lỗi gọi nhầm.
   const api = makeApi(cookie);
-  const sandbox = vm.createContext(Object.freeze({ api, Math, Date, JSON, Array, Object, Number, String, Boolean }), { codeGeneration: { strings: false, wasm: false } });
+  const sandbox = vm.createContext(Object.freeze({ api, ...api, Math, Date, JSON, Array, Object, Number, String, Boolean }), { codeGeneration: { strings: false, wasm: false } });
   const script = new vm.Script("(async () => {\n" + code + "\n})()", { filename: "readonly.js" });
   const run = script.runInContext(sandbox, { timeout: 3000, microtaskMode: "afterEvaluate" });
   let timer;

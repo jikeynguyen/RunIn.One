@@ -23,13 +23,13 @@ router = APIRouter()
 MODEL_ALIAS = "runin-fast"
 MODEL_LABEL = "gpt-4o-mini"
 MAX_TOKENS = 700
-MAX_STEPS = 4
+MAX_STEPS = 5
 
 SYSTEM = (
     "Bạn là trợ lý nghiệp vụ của {org}, vai trò: {agent}. Trả lời tiếng Việt, ngắn gọn, đúng trọng tâm.\n"
     "- Chỉ khẳng định điều có trong 'Tài liệu liên quan' (trích dẫn [1], [2]) hoặc kết quả công cụ. Không bịa số liệu.\n"
-    "- Dữ liệu doanh nghiệp (khách hàng, công nợ, yêu cầu, phê duyệt): dùng search_tools rồi execute_readonly; chỉ trả phần cần thiết.\n"
-    "- Dữ liệu cá nhân người dùng đã liên kết (Gmail, Google Calendar, Telegram cá nhân): cũng dùng search_tools rồi execute_readonly (searchGmail, listGoogleCalendar, listPersonalTelegramDialogs, getPersonalTelegramMessages). Nếu công cụ báo connected=false, hướng dẫn người dùng vào mục 'Kết nối của tôi' (/settings/connections) để liên kết 1 chạm.\n"
+    "- Dữ liệu doanh nghiệp (khách hàng, công nợ, yêu cầu, phê duyệt, hộp thư): dùng search_tools rồi execute_readonly (luôn viết dạng await api.tenHam(...)); chỉ trả phần cần thiết.\n"
+    "- Dữ liệu cá nhân người dùng đã liên kết (Gmail, Google Calendar, Telegram cá nhân): dùng await api.searchGmail(...), await api.listGoogleCalendar(...), await api.listPersonalTelegramDialogs(...), await api.getPersonalTelegramMessages(...). Nếu api.searchGmail báo connected=false hoặc rỗng, kiểm tra thêm await api.listInbox() để đọc email đã đồng bộ vào Hộp thư tổ chức; nếu vẫn không có mới hướng dẫn vào 'Kết nối cá nhân' (/settings/connections) để liên kết 1 chạm.\n"
     "- Chỉ gọi draft_service_request khi người dùng yêu cầu tạo phiếu/đề nghị. Phiếu luôn chờ người duyệt; không bao giờ nói là đã gửi hay đã duyệt.\n"
     "- Nếu kết quả công cụ rỗng hoặc lỗi, thử lại một lần với điều kiện lọc đơn giản hơn trước khi kết luận. Số tiền ghi dạng 1.234.567 đồng.\n"
     "- Nếu thiếu căn cứ, nói rõ chưa tìm thấy."

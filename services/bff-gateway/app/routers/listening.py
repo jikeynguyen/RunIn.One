@@ -7,14 +7,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import Session, get_session
 from ..clients import nocobase as nocobase_client
+from ..clients import telegram_mtproto
 from ..db import get_db
-from ..models import AuditLog, Customer, ListeningConversation, ListeningMessage, User
+from ..models import AuditLog, Customer, ListeningConversation, ListeningMessage, User, UserConnectedAccount, WorkTask
 from ..rag import hybrid_search
+from ..crypto import unseal
+from .governance import evaluate_exception
 from .workspace import APPROVERS, FINANCE_ROLES, RESTRICTED, RequestBody, create_request, customer_dict, iso, normalize
 
 router = APIRouter()
 
-CHANNEL_LABELS = {"zalo_oa": "Zalo OA", "zalo_personal": "Zalo cá nhân", "viber": "Viber"}
+CHANNEL_LABELS = {
+    "zalo_oa": "Zalo OA",
+    "zalo_personal": "Zalo cá nhân",
+    "viber": "Viber",
+    "gmail": "Gmail",
+    "telegram_personal": "Telegram cá nhân",
+}
 INTENT_LABELS = {"hoi_gia": "Hỏi giá", "dat_hang": "Đặt hàng", "bao_hanh": "Bảo hành", "khieu_nai": "Khiếu nại", "ho_tro": "Hỗ trợ"}
 
 
@@ -63,6 +72,10 @@ async def build_grounded_draft(db: AsyncSession, sess: Session, text: str, cust:
         draft = f"Dạ chào anh/chị, hệ thống đã ghi nhận yêu cầu cho hồ sơ {cust.name} ({cust.customer_code}). Bộ phận phụ trách đang đối chiếu và sẽ phản hồi sớm ạ."
     else:
         draft = "Dạ chào anh/chị, em đã tiếp nhận thông tin và đang chuyển bộ phận phụ trách kiểm tra dữ liệu trước khi phản hồi chính thức ạ."
+
+    exc = evaluate_exception("quote", text, None, sess.org.settings_json)
+    if exc:
+        draft += f"\n\n[Lưu ý nội bộ {exc['rule_ref']}: {'; '.join(exc['reasons'])} — cần trình Ban Giám đốc phê duyệt ngoại lệ trước khi chốt.]"
     return draft, citations
 
 
@@ -130,23 +143,53 @@ class WebhookIngestBody(BaseModel):
     external_message_id: str = Field(default="", max_length=120)
 
 
-@router.post("/listening/webhook/ingest")
-async def webhook_ingest(body: WebhookIngestBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    if body.channel not in CHANNEL_LABELS:
+async def ingest_channel_message(
+    db: AsyncSession,
+    sess: Session,
+    *,
+    channel: str,
+    external_thread_id: str,
+    sender_name: str,
+    sender_phone: str,
+    text: str,
+    external_message_id: str = "",
+) -> dict:
+    """Ingest a message from any channel into Listening with customer matching & AI draft."""
+    if channel not in CHANNEL_LABELS:
         raise HTTPException(400, "Kênh tiếp nhận không hợp lệ")
+    ext_msg_id = (external_message_id or "").strip()[:120]
+    if ext_msg_id:
+        existing_msg = (
+            await db.execute(
+                select(ListeningMessage).where(
+                    ListeningMessage.organization_id == sess.org.id,
+                    ListeningMessage.external_message_id == ext_msg_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_msg:
+            conv_existing = await db.get(ListeningConversation, existing_msg.conversation_id)
+            return {
+                "conversation_id": existing_msg.conversation_id,
+                "ai_triggered": False,
+                "ai_paused": conv_existing.ai_paused if conv_existing else False,
+                "status": conv_existing.status if conv_existing else "waiting_approval",
+                "deduplicated": True,
+            }
+
     now = datetime.now(timezone.utc)
     conv = (await db.execute(select(ListeningConversation).where(
         ListeningConversation.organization_id == sess.org.id,
-        ListeningConversation.channel == body.channel,
-        ListeningConversation.external_thread_id == body.external_thread_id.strip(),
+        ListeningConversation.channel == channel,
+        ListeningConversation.external_thread_id == external_thread_id.strip(),
     ))).scalar_one_or_none()
-    cust = await match_customer(db, sess.org.id, body.sender_name, body.sender_phone)
-    intent = classify_intent(body.text)
+    cust = await match_customer(db, sess.org.id, sender_name, sender_phone)
+    intent = classify_intent(text)
 
     if conv is None:
         conv = ListeningConversation(
-            organization_id=sess.org.id, external_thread_id=body.external_thread_id.strip(),
-            channel=body.channel, sender_name=body.sender_name.strip(), sender_phone=body.sender_phone.strip(),
+            organization_id=sess.org.id, external_thread_id=external_thread_id.strip(),
+            channel=channel, sender_name=sender_name.strip()[:160], sender_phone=sender_phone.strip()[:40],
             customer_id=cust.id if cust else None, intent=intent, status="open", ai_paused=False, last_message_at=now,
         )
         db.add(conv)
@@ -161,8 +204,8 @@ async def webhook_ingest(body: WebhookIngestBody, sess: Session = Depends(get_se
 
     msg = ListeningMessage(
         organization_id=sess.org.id, conversation_id=conv.id, direction="inbound",
-        sender_type="customer", sender_name=body.sender_name.strip(), content=body.text.strip(),
-        external_message_id=body.external_message_id.strip(), delivery_status="received",
+        sender_type="customer", sender_name=sender_name.strip()[:160], content=text.strip()[:2000],
+        external_message_id=ext_msg_id, delivery_status="received",
     )
     db.add(msg)
 
@@ -180,7 +223,7 @@ async def webhook_ingest(body: WebhookIngestBody, sess: Session = Depends(get_se
         await nocobase_client.sync_listening(conv, cust.name if cust else "")
         return {"conversation_id": conv.id, "ai_triggered": False, "ai_paused": True, "status": conv.status}
 
-    draft, citations = await build_grounded_draft(db, sess, body.text, cust)
+    draft, citations = await build_grounded_draft(db, sess, text, cust)
     conv.draft_reply = draft
     conv.draft_citations_json = citations
     conv.status = "waiting_approval"
@@ -192,6 +235,19 @@ async def webhook_ingest(body: WebhookIngestBody, sess: Session = Depends(get_se
     await db.commit()
     await nocobase_client.sync_listening(conv, cust.name if cust else "")
     return {"conversation_id": conv.id, "ai_triggered": True, "ai_paused": False, "status": conv.status, "draft_reply": draft}
+
+
+@router.post("/listening/webhook/ingest")
+async def webhook_ingest(body: WebhookIngestBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    return await ingest_channel_message(
+        db, sess,
+        channel=body.channel,
+        external_thread_id=body.external_thread_id,
+        sender_name=body.sender_name,
+        sender_phone=body.sender_phone,
+        text=body.text,
+        external_message_id=body.external_message_id,
+    )
 
 
 class LinkCustomerBody(BaseModel):
@@ -290,6 +346,20 @@ async def send_reply(conv_id: int, body: SendReplyBody, sess: Session = Depends(
     ))
     await db.commit()
     await nocobase_client.sync_listening(conv)
+    if conv.channel == "telegram_personal" and conv.external_thread_id.startswith("tg:"):
+        chat_id = conv.external_thread_id.split(":", 1)[1]
+        tp_cfg = ((sess.org.settings_json or {}).get("oauth_apps") or {}).get("telegram_personal") or {}
+        acc = (await db.execute(select(UserConnectedAccount).where(
+            UserConnectedAccount.organization_id == sess.org.id,
+            UserConnectedAccount.user_id == sess.user.id,
+            UserConnectedAccount.provider == "telegram_personal",
+            UserConnectedAccount.status == "connected",
+        ))).scalar_one_or_none()
+        if acc and acc.access_token_enc and tp_cfg.get("api_id") and tp_cfg.get("api_hash"):
+            try:
+                await telegram_mtproto.send_message(int(tp_cfg["api_id"]), tp_cfg["api_hash"], unseal(acc.access_token_enc), chat_id, body.content.strip())
+            except Exception:
+                pass
     return {"ok": True, "delivery_status": "sent", "status": conv.status}
 
 
@@ -300,13 +370,50 @@ async def create_request_from_listening(conv_id: int, sess: Session = Depends(ge
         raise HTTPException(404, "Không tìm thấy hội thoại")
     last_msg = (await db.execute(select(ListeningMessage).where(ListeningMessage.conversation_id == conv.id)
                                  .order_by(ListeningMessage.id.desc()).limit(1))).scalar_one_or_none()
-    app_key = "quote" if conv.intent in ("hoi_gia", "dat_hang") else "it"
-    title = f"[{CHANNEL_LABELS.get(conv.channel, conv.channel)}] {conv.sender_name}: {(last_msg.content if last_msg else 'Yêu cầu từ khách')[:80]}"
+    content = last_msg.content if last_msg else ""
+    norm_txt = normalize(content)
+    if "tam ung" in norm_txt:
+        app_key = "advance"
+    elif "mua sam" in norm_txt or "dat hang" in norm_txt:
+        app_key = "purchase"
+    elif conv.intent in ("hoi_gia", "dat_hang") or "bao gia" in norm_txt or "chiet khau" in norm_txt:
+        app_key = "quote"
+    else:
+        app_key = "it"
+    title = f"[{CHANNEL_LABELS.get(conv.channel, conv.channel)}] {conv.sender_name}: {(content or 'Yêu cầu từ khách')[:80]}"
     out = await create_request(app_key, RequestBody(
-        title=title, text=last_msg.content if last_msg else title,
+        title=title, text=content or title,
         fields={"customer_id": conv.customer_id, "listening_conversation_id": conv.id},
         idempotency_key=f"listen-{conv.id}-{last_msg.id if last_msg else 0}",
     ), sess, db)
     conv.linked_request_code = out["request"]["request_code"]
     await db.commit()
     return {"ok": True, "request": out["request"]}
+
+
+@router.post("/listening/conversations/{conv_id}/create-task")
+async def create_task_from_listening(conv_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    conv = await db.get(ListeningConversation, conv_id)
+    if not conv or conv.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy hội thoại")
+    last_msg = (await db.execute(select(ListeningMessage).where(ListeningMessage.conversation_id == conv.id)
+                                 .order_by(ListeningMessage.id.desc()).limit(1))).scalar_one_or_none()
+    content = (last_msg.content if last_msg else "").strip()
+    norm_txt = normalize(content)
+    prio = "high" if (conv.intent == "khieu_nai" or any(k in norm_txt for k in ("khan", "gap", "ngay", "qua han"))) else "medium"
+    t = WorkTask(
+        organization_id=sess.org.id,
+        title=f"[{CHANNEL_LABELS.get(conv.channel, conv.channel)}] {conv.sender_name}: {(content.splitlines()[0] if content else 'Xử lý hội thoại')[:120]}",
+        assignee_name=sess.user.full_name,
+        due_label="Trong 48 giờ",
+        priority=prio,
+        status="todo",
+    )
+    db.add(t)
+    db.add(AuditLog(
+        organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role,
+        action="listening.task_created", resource_type="work_task", resource_id=str(conv.id),
+    ))
+    await db.commit()
+    await db.refresh(t)
+    return {"ok": True, "task": {"id": t.id, "title": t.title, "priority": t.priority, "status": t.status}}

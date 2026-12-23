@@ -35,7 +35,7 @@ function ChatInner() {
   const [agentKey, setAgentKey] = useState(params.get("agent") || "sales_zalo");
   const [threadId, setThreadId] = useState<number | null>(null);
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(params.get("prompt") || "");
   const [busy, setBusy] = useState(false);
   const [useKb, setUseKb] = useState(true);
   const [useData, setUseData] = useState(true);
