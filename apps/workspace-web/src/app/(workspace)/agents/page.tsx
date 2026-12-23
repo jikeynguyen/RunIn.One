@@ -2,22 +2,28 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Bot, Loader2, MessageSquare, Plus } from "lucide-react";
+import { Bot, Loader2, MessageSquare, Plus, Settings2 } from "lucide-react";
 import { api, type Agent } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, SheetContent } from "@/components/ui/dialog";
 
 const LEVEL: Record<string, string> = { A: "A · Phát hiện", B: "B · Chuẩn bị", C: "C · Phối hợp và thực hiện" };
 const SCOPE: Record<string, string> = { default: "Mặc định", department: "Phòng ban", org: "Toàn tổ chức", personal: "Cá nhân" };
+const ALL_TOOLS = [
+  "inventory.lookup", "quote.draft", "zalo.draft_reply",
+  "debt.lookup", "misa.vouchers", "docs.search",
+  "tender.checklist", "today.summary", "approvals.list",
+];
 
 export default function AgentsPage() {
   const studioUrl = process.env.NEXT_PUBLIC_AGENTICOS_URL ?? "";
   const { data, loading, error, reload } = useFetch<{ agents: Agent[] }>("/agents");
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Agent | null>(null);
   const [levelErr, setLevelErr] = useState("");
 
   async function setLevel(id: number, level: string) {
@@ -34,11 +40,12 @@ export default function AgentsPage() {
     <div className="page">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="page-title">Agent</h1>
-          <p className="page-sub">Mỗi Agent đồng bộ trực tiếp với AgenticOS Runtime, giữ giới hạn công cụ và mức chủ động theo quyền.</p>
+          <h1 className="page-title">Thư viện Tác nhân AI (Agents)</h1>
+          <p className="page-sub">Cấu hình chỉ dẫn nghiệp vụ, công cụ MCP được phép dùng và mức chủ động cho từng tác nhân.</p>
         </div>
         <div className="flex items-center gap-2">
-          {studioUrl && <a href={studioUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">Mở AgenticOS Studio ↗</a>}
+          <Link href="/ai-hub?suite=agents&tab=test" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">RunIn Agents Studio</Link>
+          {studioUrl && <a href={studioUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">AgenticOS Studio ↗</a>}
           <Button onClick={() => setCreating(true)}><Plus size={15} /> Tạo Agent mới</Button>
         </div>
       </div>
@@ -70,15 +77,87 @@ export default function AgentsPage() {
                   ))}
                 </select>
               </label>
-              <span>Doanh nghiệp cho phép tối đa: {a.autonomy_max}</span>
-              {a.allowed_tools.length > 0 && <span>· {a.allowed_tools.length} công cụ</span>}
-              <Link href={`/chat?agent=${a.agent_key}`} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md bg-brand-50 px-2.5 font-medium text-brand hover:bg-brand-100"><MessageSquare size={12} /> Trò chuyện</Link>
+              <span>· {a.allowed_tools.length} công cụ</span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditing(a)}><Settings2 size={12} /> Cấu hình</Button>
+                <Link href={`/chat?agent=${a.agent_key}`} className="inline-flex h-7 items-center gap-1 rounded-md bg-brand-50 px-2.5 font-medium text-brand hover:bg-brand-100"><MessageSquare size={12} /> Trò chuyện</Link>
+              </div>
             </div>
           </Card>
         ))}
       </div>
       {creating && <CreateDialog onClose={() => setCreating(false)} onDone={async () => { setCreating(false); await reload(); }} />}
+      {editing && <ConfigAgentDrawer agent={editing} onClose={() => setEditing(null)} onDone={async () => { setEditing(null); await reload(); }} />}
     </div>
+  );
+}
+
+function ConfigAgentDrawer({ agent, onClose, onDone }: { agent: Agent; onClose: () => void; onDone: () => Promise<void> }) {
+  const [f, setF] = useState({
+    name: agent.name,
+    department: agent.department,
+    description: agent.description,
+    system_prompt: agent.system_prompt,
+    allowed_tools: agent.allowed_tools,
+    enabled: agent.enabled,
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  function toggleTool(tool: string) {
+    setF((prev) => ({
+      ...prev,
+      allowed_tools: prev.allowed_tools.includes(tool)
+        ? prev.allowed_tools.filter((t) => t !== tool)
+        : [...prev.allowed_tools, tool],
+    }));
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api(`/agents/${agent.id}`, { method: "PATCH", json: f });
+      await onDone();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Không lưu được cấu hình");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <SheetContent title={`Cấu hình ${agent.name}`}>
+        <form onSubmit={(e) => void save(e)} className="scroll-thin flex-1 overflow-y-auto p-5 pr-12 space-y-3 text-sm">
+          <div><Label>Tên Agent</Label><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></div>
+          <div><Label>Phòng ban</Label><Input value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} /></div>
+          <div><Label>Mô tả vai trò</Label><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+          <div><Label>Chỉ dẫn hệ thống (System Prompt)</Label><Textarea value={f.system_prompt} onChange={(e) => setF({ ...f, system_prompt: e.target.value })} className="min-h-[100px]" /></div>
+          <div>
+            <Label>Công cụ MCP được phép sử dụng</Label>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-md border border-line p-2.5 text-xs">
+              {ALL_TOOLS.map((t) => (
+                <label key={t} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={f.allowed_tools.includes(t)} onChange={() => toggleTool(t)} />
+                  <span className="font-mono">{t}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />
+            Kích hoạt Agent trong không gian làm việc
+          </label>
+          {err && <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose}>Hủy</Button>
+            <Button type="submit" disabled={busy}>Lưu cấu hình</Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Dialog>
   );
 }
 

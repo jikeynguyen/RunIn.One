@@ -1,13 +1,16 @@
+import csv
+import io
 import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent_orchestrator import (
-    orchestrate_inbox_summary, orchestrate_inbox_triage_task,
+    call_local_agent, orchestrate_inbox_summary, orchestrate_inbox_triage_task,
     orchestrate_routine, orchestrate_workflow,
 )
 from ..auth import Session, get_session, require_roles
@@ -16,12 +19,12 @@ from ..clients import nocobase as nocobase_client
 from ..config import settings
 from ..db import get_db
 from ..models import (
-    AgentProfile, AgentSkill, ApprovalRecord, AuditLog, AutomationRoutine,
-    AutomationWorkflow, CalendarEvent, CaseAction, CaseEvent, Customer, Document, InboxMessage,
-    LearningModule, LearningProgress, ListeningConversation, Quote, ServiceRequest,
+    AgentProfile, AgentSkill, AiMemoryItem, ApprovalRecord, AuditLog, AutomationRoutine,
+    AutomationWorkflow, CalendarEvent, CaseAction, CaseEvent, Customer, Document, DocumentChunk,
+    InboxMessage, LearningModule, LearningProgress, ListeningConversation, Quote, ServiceRequest,
     UserNavPreference, WatchNotice, WorkCase, WorkProject, WorkTask,
 )
-from ..rag import readable_documents
+from ..rag import extract_sections, readable_documents
 from ..seed_suite import DEFAULT_AUTHORITY_MATRIX, DEFAULT_CONNECTIONS, DEFAULT_POLICY
 from .governance import evaluate_exception
 from .listening import ingest_channel_message
@@ -323,19 +326,67 @@ async def create_project(body: ProjectCreate, sess: Session = Depends(get_sessio
     return {"id": p.id, "code": p.code, "name": p.name}
 
 
+class ProjectPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=240)
+    department: str | None = Field(default=None, max_length=120)
+    owner_name: str | None = Field(default=None, max_length=120)
+    status: str | None = None
+    progress_pct: int | None = None
+    deadline: str | None = Field(default=None, max_length=48)
+    summary: str | None = Field(default=None, max_length=1000)
+    is_pinned: bool | None = None
+
+
 @router.patch("/projects/{proj_id}")
 async def patch_project(proj_id: int, body: ProjectPatch, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
     p = (await db.execute(select(WorkProject).where(WorkProject.id == proj_id, WorkProject.organization_id == sess.org.id))).scalar_one_or_none()
     if not p:
         raise HTTPException(404, "Không tìm thấy dự án")
+    if body.name is not None and body.name.strip():
+        p.name = body.name.strip()
+    if body.department is not None:
+        p.department = body.department.strip()
+    if body.owner_name is not None:
+        p.owner_name = body.owner_name.strip()
     if body.status in ("active", "review", "done"):
         p.status = body.status
     if body.progress_pct is not None:
         p.progress_pct = max(0, min(100, body.progress_pct))
+    if body.deadline is not None:
+        p.deadline = body.deadline.strip()
+    if body.summary is not None:
+        p.summary = body.summary.strip()
     if body.is_pinned is not None:
         p.is_pinned = body.is_pinned
+    _log(db, sess, "project.updated", "project", p.code, {"progress_pct": p.progress_pct, "status": p.status})
     await db.commit()
     return {"ok": True, "is_pinned": p.is_pinned, "progress_pct": p.progress_pct, "status": p.status}
+
+
+@router.get("/projects/overview")
+async def projects_overview(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    projs = (await db.execute(select(WorkProject).where(WorkProject.organization_id == sess.org.id)
+                              .order_by(WorkProject.is_pinned.desc(), WorkProject.id.desc()))).scalars().all()
+    tasks = (await db.execute(select(WorkTask).where(WorkTask.organization_id == sess.org.id))).scalars().all()
+    by_user: dict[str, dict] = {}
+    for t in tasks:
+        name = t.assignee_name or "Chưa gán"
+        u = by_user.setdefault(name, {"name": name, "todo": 0, "doing": 0, "done": 0})
+        if t.status in ("todo", "doing", "done"):
+            u[t.status] += 1
+    docs = await readable_documents(db, sess.org.id, sess.user.id, sess.role)
+    reqs = (await db.execute(select(ServiceRequest).where(ServiceRequest.organization_id == sess.org.id)
+                             .order_by(ServiceRequest.id.desc()).limit(12))).scalars().all()
+    return {
+        "projects": [
+            {"id": p.id, "code": p.code, "name": p.name, "department": p.department, "owner_name": p.owner_name,
+             "status": p.status, "progress_pct": p.progress_pct, "deadline": p.deadline, "summary": p.summary,
+             "is_pinned": p.is_pinned, "created_at": _iso(p.created_at)} for p in projs
+        ],
+        "team_workload": sorted(by_user.values(), key=lambda x: -(x["todo"] + x["doing"] + x["done"])),
+        "documents": [{"id": d.id, "title": d.title, "issuer": d.issuer, "version": d.version, "effective_date": d.effective_date} for d in docs[:12]],
+        "requests": [{"id": r.id, "request_code": r.request_code, "title": r.title, "status": r.status, "app_key": r.app_key} for r in reqs],
+    }
 
 
 # ---------------------------------------------------------------- tasks & goals
@@ -350,9 +401,13 @@ class TaskCreate(BaseModel):
 
 
 class TaskPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    detail: str | None = None
     status: str | None = None
     priority: str | None = None
+    assignee_name: str | None = Field(default=None, max_length=120)
     due_label: str | None = None
+    is_goal: bool | None = None
 
 
 @router.get("/tasks")
@@ -364,6 +419,69 @@ async def list_tasks(sess: Session = Depends(get_session), db: AsyncSession = De
          "assignee_name": t.assignee_name, "priority": t.priority, "status": t.status,
          "due_label": t.due_label, "is_goal": t.is_goal, "created_at": _iso(t.created_at)} for t in rows
     ]}
+
+
+@router.get("/tasks/report")
+async def tasks_report(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    tasks = (await db.execute(select(WorkTask).where(WorkTask.organization_id == sess.org.id)
+                              .order_by(WorkTask.id.desc()))).scalars().all()
+    total = len(tasks)
+    todo = sum(1 for t in tasks if t.status == "todo")
+    doing = sum(1 for t in tasks if t.status == "doing")
+    done = sum(1 for t in tasks if t.status == "done")
+    goals = sum(1 for t in tasks if t.is_goal)
+    rate = round(done * 100 / total, 1) if total else 0.0
+    by_assignee: dict[str, dict] = {}
+    for t in tasks:
+        n = t.assignee_name or "Chưa gán"
+        row = by_assignee.setdefault(n, {"name": n, "todo": 0, "doing": 0, "done": 0})
+        if t.status in ("todo", "doing", "done"):
+            row[t.status] += 1
+    by_prio = {
+        "high": sum(1 for t in tasks if t.priority == "high"),
+        "medium": sum(1 for t in tasks if t.priority == "medium"),
+        "low": sum(1 for t in tasks if t.priority == "low"),
+    }
+    logs = (await db.execute(select(AuditLog).where(
+        AuditLog.organization_id == sess.org.id, AuditLog.resource_type == "task"
+    ).order_by(AuditLog.id.desc()).limit(20))).scalars().all()
+    return {
+        "summary": {"total": total, "todo": todo, "doing": doing, "done": done, "goals": goals, "completion_rate_pct": rate},
+        "by_assignee": sorted(by_assignee.values(), key=lambda x: -(x["todo"] + x["doing"] + x["done"])),
+        "by_priority": by_prio,
+        "activity_logs": [
+            {"id": l.id, "action": l.action, "resource_id": l.resource_id, "actor_role": l.actor_role,
+             "metadata": l.metadata_json, "created_at": _iso(l.created_at)} for l in logs
+        ],
+    }
+
+
+@router.post("/tasks/remind")
+async def remind_tasks(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    pending = (await db.execute(select(WorkTask).where(
+        WorkTask.organization_id == sess.org.id, WorkTask.status != "done"
+    ).order_by(WorkTask.id.desc()).limit(5))).scalars().all()
+    if not pending:
+        return {"ok": True, "reminded_count": 0, "inbox_message_id": None, "summary": "Hiện không có đầu việc nào chưa hoàn thành."}
+    lines = "\n".join(f"- {t.title} (Phụ trách: {t.assignee_name}, Hạn: {t.due_label}, Ưu tiên: {t.priority})" for t in pending)
+    ai_res = await call_local_agent(
+        db, sess,
+        agent_key="exec_brief",
+        system_role="Tạo bản tin nhắc việc ngắn gọn (3-4 dòng) thúc đẩy tiến độ các đầu việc đang mở.",
+        user_prompt=f"Danh sách việc cần nhắc:\n{lines}",
+        max_tokens=220,
+    )
+    summary = ai_res.get("content") if ai_res.get("ok") else f"Nhắc {len(pending)} đầu việc đang mở:\n{lines}"
+    msg = InboxMessage(
+        organization_id=sess.org.id, source="internal", sender_name="AI Agent · Trợ lý Điều phối",
+        sender_ref="ai-reminder", subject=f"[Nhắc việc AI] {len(pending)} đầu việc cần xử lý",
+        body=summary, project_code="", is_unread=True,
+    )
+    db.add(msg)
+    _log(db, sess, "task.remind", "task", str(len(pending)), {"inbox_subject": msg.subject})
+    await db.commit()
+    await db.refresh(msg)
+    return {"ok": True, "reminded_count": len(pending), "inbox_message_id": msg.id, "summary": summary}
 
 
 @router.post("/tasks")
@@ -389,12 +507,21 @@ async def patch_task(task_id: int, body: TaskPatch, sess: Session = Depends(get_
     t = (await db.execute(select(WorkTask).where(WorkTask.id == task_id, WorkTask.organization_id == sess.org.id))).scalar_one_or_none()
     if not t:
         raise HTTPException(404, "Không tìm thấy công việc")
+    if body.title is not None and body.title.strip():
+        t.title = body.title.strip()[:300]
+    if body.detail is not None:
+        t.detail = body.detail.strip()
     if body.status in ("todo", "doing", "done"):
         t.status = body.status
     if body.priority in ("high", "medium", "low"):
         t.priority = body.priority
+    if body.assignee_name is not None and body.assignee_name.strip():
+        t.assignee_name = body.assignee_name.strip()[:120]
     if body.due_label is not None:
         t.due_label = body.due_label[:64]
+    if body.is_goal is not None and sess.role != "staff":
+        t.is_goal = body.is_goal
+    _log(db, sess, "task.update", "task", str(t.id), {"status": t.status, "priority": t.priority})
     if t.status == "done":
         linked_acts = (await db.execute(select(CaseAction).where(CaseAction.linked_task_id == t.id))).scalars().all()
         for act in linked_acts:
@@ -417,6 +544,19 @@ async def patch_task(task_id: int, body: TaskPatch, sess: Session = Depends(get_
     return {"ok": True, "status": t.status}
 
 
+@router.delete("/tasks/{task_id}")
+async def delete_task(task_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    t = (await db.execute(select(WorkTask).where(WorkTask.id == task_id, WorkTask.organization_id == sess.org.id))).scalar_one_or_none()
+    if not t:
+        raise HTTPException(404, "Không tìm thấy công việc")
+    if t.created_by_id != sess.user.id and sess.role not in ADMIN_OR_LEAD:
+        raise HTTPException(403, "Không có quyền xóa công việc này")
+    await db.delete(t)
+    _log(db, sess, "task.deleted", "task", str(task_id), {})
+    await db.commit()
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- calendar
 class CalendarCreate(BaseModel):
     title: str = Field(min_length=2, max_length=240)
@@ -426,6 +566,86 @@ class CalendarCreate(BaseModel):
     attendees: list[str] = Field(default_factory=list)
     project_code: str = ""
     note: str = ""
+
+
+class SmartScheduleBody(BaseModel):
+    topic: str = Field(min_length=2, max_length=240)
+    preferred_date: str = "24/12/2026"
+    duration_minutes: int = 60
+    attendees: list[str] = Field(default_factory=list)
+
+
+class MeetingMinutesBody(BaseModel):
+    raw_notes: str = Field(min_length=5, max_length=6000)
+    auto_create_tasks: bool = True
+
+
+@router.post("/calendar/smart-schedule")
+async def smart_schedule(body: SmartScheduleBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    events = (await db.execute(select(CalendarEvent).where(CalendarEvent.organization_id == sess.org.id))).scalars().all()
+    busy_ranges = {(e.event_date.strip(), e.time_range.strip()) for e in events}
+    candidates = ["08:30 – 09:30", "10:00 – 11:00", "14:00 – 15:00", "15:30 – 16:30"]
+    slots: list[dict] = []
+    for rng in candidates:
+        if (body.preferred_date.strip(), rng) not in busy_ranges:
+            slots.append({"event_date": body.preferred_date.strip(), "time_range": rng, "reason": f"Khung giờ trống cho '{body.topic[:40]}'"})
+        if len(slots) >= 3:
+            break
+    if not slots:
+        slots = [{"event_date": body.preferred_date.strip(), "time_range": "16:30 – 17:30", "reason": "Khung giờ bổ sung cuối ngày"}]
+    return {"slots": slots}
+
+
+@router.post("/calendar/{event_id}/minutes")
+async def generate_meeting_minutes(event_id: int, body: MeetingMinutesBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    e = (await db.execute(select(CalendarEvent).where(CalendarEvent.id == event_id, CalendarEvent.organization_id == sess.org.id))).scalar_one_or_none()
+    if not e:
+        raise HTTPException(404, "Không tìm thấy cuộc họp")
+    ai_res = await call_local_agent(
+        db, sess,
+        agent_key="exec_brief",
+        system_role=(
+            "Bạn là Trợ lý cuộc họp. Hãy phân tích ghi chú cuộc họp và chỉ trả về JSON thuần:\n"
+            '{"summary":"tóm tắt 2-3 câu","decisions":["quyết định 1"],"action_items":[{"title":"tên việc","assignee_name":"người phụ trách","due_label":"hạn","priority":"high|medium|low"}]}'
+        ),
+        user_prompt=f"Cuộc họp: {e.title}\nThành phần: {', '.join(e.attendees or [])}\nNội dung trao đổi:\n{body.raw_notes}",
+        max_tokens=500,
+        expect_json=True,
+    )
+    parsed = ai_res.get("json") if ai_res.get("ok") else None
+    if not isinstance(parsed, dict):
+        parsed = {
+            "summary": (ai_res.get("content") or body.raw_notes)[:280],
+            "decisions": ["Thống nhất phương án triển khai theo biên bản cuộc họp."],
+            "action_items": [{"title": f"Triển khai sau họp: {e.title[:60]}", "assignee_name": sess.user.full_name, "due_label": "Trong 48 giờ", "priority": "high"}],
+        }
+    summary = str(parsed.get("summary") or "").strip()
+    decisions = [str(x) for x in (parsed.get("decisions") or []) if str(x).strip()]
+    action_items = [x for x in (parsed.get("action_items") or []) if isinstance(x, dict) and str(x.get("title") or "").strip()][:5]
+
+    e.note = f"[Biên bản AI]\n{summary}\nQuyết định: " + "; ".join(decisions)
+    created_tasks: list[dict] = []
+    if body.auto_create_tasks:
+        for act in action_items:
+            prio = str(act.get("priority") or "medium")
+            if prio not in ("high", "medium", "low"):
+                prio = "medium"
+            tk = WorkTask(
+                organization_id=sess.org.id,
+                title=str(act.get("title"))[:280],
+                detail=f"Tách tự động từ biên bản họp '{e.title}'",
+                assignee_name=str(act.get("assignee_name") or sess.user.full_name)[:120],
+                priority=prio,
+                status="todo",
+                due_label=str(act.get("due_label") or "Trong tuần")[:64],
+                created_by_id=sess.user.id,
+            )
+            db.add(tk)
+            await db.flush()
+            created_tasks.append({"id": tk.id, "title": tk.title, "assignee_name": tk.assignee_name})
+    _log(db, sess, "calendar.minutes", "calendar", str(e.id), {"tasks_created": len(created_tasks)})
+    await db.commit()
+    return {"ok": True, "minutes": {"summary": summary, "decisions": decisions, "action_items": action_items}, "created_tasks": created_tasks}
 
 
 @router.get("/calendar")
@@ -466,9 +686,9 @@ async def delete_calendar(event_id: int, sess: Session = Depends(get_session), d
 # ---------------------------------------------------------------- nocobase tables
 @router.get("/tables/{resource}")
 async def get_table_records(resource: str, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    if resource not in ("customers", "quotes", "requests", "approvals", "listening"):
+    if resource not in ("customers", "quotes", "requests", "approvals", "listening", "tasks", "projects"):
         raise HTTPException(400, "Bảng dữ liệu không hợp lệ")
-    nb_rows = await nocobase_client.list_records(resource, sess.org.id)
+    nb_rows = await nocobase_client.list_records(resource, sess.org.id) if resource in ("customers", "quotes", "requests", "approvals", "listening") else []
     source = "nocobase" if nb_rows else "postgres"
     rows: list[dict] = nb_rows
 
@@ -491,6 +711,12 @@ async def get_table_records(resource: str, sess: Session = Depends(get_session),
         elif resource == "listening":
             items = (await db.execute(select(ListeningConversation).where(ListeningConversation.organization_id == sess.org.id).order_by(ListeningConversation.id.desc()))).scalars().all()
             rows = [{"channel": l.channel, "senderName": l.sender_name, "intent": l.intent, "status": l.status, "aiPaused": l.ai_paused} for l in items]
+        elif resource == "tasks":
+            items = (await db.execute(select(WorkTask).where(WorkTask.organization_id == sess.org.id).order_by(WorkTask.id.desc()))).scalars().all()
+            rows = [{"id": t.id, "title": t.title, "assignee": t.assignee_name, "priority": t.priority, "status": t.status, "due": t.due_label} for t in items]
+        elif resource == "projects":
+            items = (await db.execute(select(WorkProject).where(WorkProject.organization_id == sess.org.id).order_by(WorkProject.id.desc()))).scalars().all()
+            rows = [{"code": p.code, "name": p.name, "department": p.department, "owner": p.owner_name, "progressPct": p.progress_pct, "status": p.status} for p in items]
 
     if resource == "customers" and sess.role == "staff":
         for r in rows:
@@ -499,6 +725,75 @@ async def get_table_records(resource: str, sess: Session = Depends(get_session),
             r["debtPolicy"] = "Ẩn theo phân quyền"
 
     return {"resource": resource, "source": source, "rows": rows, "total": len(rows), "nocobase_url": settings.nocobase_public_url}
+
+
+@router.get("/tables/{resource}/export.csv")
+async def export_table_csv(resource: str, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    data = await get_table_records(resource, sess, db)
+    rows = data["rows"]
+    buf = io.StringIO()
+    if rows:
+        cols = list(rows[0].keys())
+        writer = csv.DictWriter(buf, fieldnames=cols)
+        writer.writeheader()
+        for r in rows:
+            writer.writerow({k: r.get(k, "") for k in cols})
+    else:
+        buf.write("Khong co du lieu\n")
+    content = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{resource}.csv"'},
+    )
+
+
+class TableRowCreate(BaseModel):
+    data: dict = Field(default_factory=dict)
+
+
+@router.post("/tables/{resource}/rows")
+async def add_table_row(resource: str, body: TableRowCreate, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    d = body.data or {}
+    if resource == "customers":
+        cnt = (await db.execute(select(func.count()).select_from(Customer).where(Customer.organization_id == sess.org.id))).scalar_one()
+        c = Customer(
+            organization_id=sess.org.id,
+            customer_code=str(d.get("customerCode") or f"KH-{cnt + 1:04d}")[:32],
+            name=str(d.get("name") or "Khách hàng mới").strip()[:160],
+            segment=str(d.get("segment") or "Doanh nghiệp").strip()[:80],
+            contact_name=str(d.get("contactName") or "").strip()[:120],
+            contact_phone=str(d.get("contactPhone") or "").strip()[:40],
+        )
+        db.add(c)
+        await db.commit()
+        return {"ok": True, "id": c.id}
+    if resource == "tasks":
+        t = WorkTask(
+            organization_id=sess.org.id,
+            title=str(d.get("title") or "Đầu việc mới").strip()[:300],
+            assignee_name=str(d.get("assignee") or sess.user.full_name).strip()[:120],
+            priority=str(d.get("priority") or "medium") if d.get("priority") in ("high", "medium", "low") else "medium",
+            status="todo",
+            due_label=str(d.get("due") or "Trong tuần").strip()[:64],
+            created_by_id=sess.user.id,
+        )
+        db.add(t)
+        await db.commit()
+        return {"ok": True, "id": t.id}
+    if resource == "projects":
+        p = WorkProject(
+            organization_id=sess.org.id,
+            code=str(d.get("code") or "PRJ-NEW").upper()[:32],
+            name=str(d.get("name") or "Dự án mới").strip()[:240],
+            department=str(d.get("department") or sess.user.department).strip()[:120],
+            owner_name=str(d.get("owner") or sess.user.full_name).strip()[:120],
+            deadline=str(d.get("deadline") or "31/01/2027").strip()[:48],
+        )
+        db.add(p)
+        await db.commit()
+        return {"ok": True, "id": p.id}
+    raise HTTPException(400, "Chỉ hỗ trợ thêm dòng trực tiếp cho Khách hàng, Công việc và Dự án")
 
 
 # ---------------------------------------------------------------- docs & watch & learning
@@ -515,6 +810,80 @@ async def list_docs_hub(sess: Session = Depends(get_session), db: AsyncSession =
         "records": [{"code": r.request_code, "title": r.title, "kind": r.app_key, "status": r.status, "version": r.version} for r in reqs],
         "quotes": [{"id": q.id, "quote_code": q.quote_code, "title": q.title, "grand_total_vnd": q.grand_total_vnd, "status": q.status} for q in quotes],
     }
+
+
+class DocAiDraftBody(BaseModel):
+    doc_type: str = "Tài liệu nội bộ"
+    topic: str = Field(min_length=2, max_length=300)
+    context: str = ""
+
+
+class DocNoteSaveBody(BaseModel):
+    title: str = Field(min_length=2, max_length=240)
+    content: str = Field(min_length=5, max_length=20000)
+    doc_type: str = "Tài liệu nội bộ"
+    save_to_knowledge: bool = True
+
+
+@router.post("/docs/ai-draft")
+async def ai_draft_doc(body: DocAiDraftBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    ai_res = await call_local_agent(
+        db, sess,
+        agent_key="tender_docs",
+        system_role="Bạn là trợ lý soạn thảo văn bản doanh nghiệp Việt Nam. Hãy soạn văn bản có cấu trúc rõ ràng (Tiêu đề, Căn cứ, Nội dung chi tiết, Tổ chức thực hiện).",
+        user_prompt=f"Loại văn bản: {body.doc_type}\nChủ đề: {body.topic}\nNgữ cảnh bổ sung: {body.context}",
+        max_tokens=700,
+    )
+    content = ai_res.get("content") if ai_res.get("ok") else f"# {body.topic}\n\n## 1. Mục tiêu\n{body.context or body.topic}\n\n## 2. Nội dung thực hiện\n- Phân công đầu mối thực hiện.\n- Theo dõi tiến độ và báo cáo định kỳ."
+    await db.commit()
+    return {"ok": True, "title": body.topic.strip(), "content": content}
+
+
+@router.post("/docs/notes")
+async def save_doc_note(body: DocNoteSaveBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    if body.save_to_knowledge:
+        doc = Document(
+            organization_id=sess.org.id,
+            title=body.title.strip(),
+            filename=f"{re.sub(r'[^a-zA-Z0-9_-]', '-', normalize(body.title))[:40]}.md",
+            mime_type="text/markdown",
+            scope="department",
+            security_level="internal",
+            allowed_roles=["staff", "lead", "ceo", "admin"],
+            issuer=sess.user.department or sess.org.name,
+            effective_date=datetime.now(timezone.utc).strftime("%d/%m/%Y"),
+            version="v1.0",
+            current_version=1,
+            index_status="indexed",
+            owner_user_id=sess.user.id,
+        )
+        db.add(doc)
+        await db.flush()
+        secs = extract_sections("note.md", body.content.encode("utf-8"))
+        for idx, (stitle, sloc, scont) in enumerate(secs[:20]):
+            db.add(DocumentChunk(
+                organization_id=sess.org.id,
+                document_id=doc.id,
+                chunk_index=idx,
+                section_title=stitle[:200],
+                location_label=sloc[:120],
+                content=scont,
+            ))
+        _log(db, sess, "doc.created", "document", str(doc.id), {"title": doc.title})
+        await db.commit()
+        return {"ok": True, "id": doc.id, "title": doc.title, "saved_as": "knowledge"}
+
+    mem = AiMemoryItem(
+        organization_id=sess.org.id,
+        user_id=sess.user.id,
+        title=body.title.strip(),
+        content=body.content.strip()[:4000],
+        scope="personal",
+    )
+    db.add(mem)
+    await db.commit()
+    await db.refresh(mem)
+    return {"ok": True, "id": mem.id, "title": mem.title, "saved_as": "personal"}
 
 
 class WatchCreate(BaseModel):
@@ -643,14 +1012,77 @@ async def create_workflow(body: WorkflowCreate, sess: Session = Depends(get_sess
     return {"id": w.id, "name": w.name}
 
 
+class WorkflowPatchBody(BaseModel):
+    name: str | None = Field(default=None, max_length=240)
+    trigger_label: str | None = Field(default=None, max_length=240)
+    steps: list[str] | None = None
+    requires_approval: bool | None = None
+    enabled: bool | None = None
+
+
+class WorkflowAiGenerateBody(BaseModel):
+    description: str = Field(min_length=4, max_length=1500)
+
+
+@router.post("/workflows/ai-generate")
+async def ai_generate_workflow(body: WorkflowAiGenerateBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    ai_res = await call_local_agent(
+        db, sess,
+        agent_key="exec_brief",
+        system_role=(
+            "Thiết kế quy trình nghiệp vụ doanh nghiệp và chỉ trả về JSON thuần:\n"
+            '{"name":"tên quy trình","trigger_label":"điều kiện kích hoạt","steps":["Bước 1","Bước 2","Bước 3","Bước 4"],"requires_approval":true}'
+        ),
+        user_prompt=f"Mô tả quy trình cần tạo: {body.description}",
+        max_tokens=360,
+        expect_json=True,
+    )
+    parsed = ai_res.get("json") if ai_res.get("ok") else None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("steps"), list):
+        parsed = {
+            "name": body.description.strip()[:80],
+            "trigger_label": "Khi có sự kiện hoặc phiếu mới",
+            "steps": ["Tiếp nhận yêu cầu đầu vào", "AI Agent tra cứu quy chế & dữ liệu", "Lập phiếu/tác vụ nháp", "Trình cấp có thẩm quyền phê duyệt"],
+            "requires_approval": True,
+        }
+    await db.commit()
+    return {
+        "name": str(parsed.get("name") or body.description[:80]),
+        "trigger_label": str(parsed.get("trigger_label") or "Khi có yêu cầu mới"),
+        "steps": [str(s).strip() for s in parsed.get("steps", []) if str(s).strip()][:8],
+        "requires_approval": bool(parsed.get("requires_approval", True)),
+    }
+
+
 @router.patch("/workflows/{wf_id}")
-async def patch_workflow(wf_id: int, body: EnabledPatch, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+async def patch_workflow(wf_id: int, body: WorkflowPatchBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
     w = (await db.execute(select(AutomationWorkflow).where(AutomationWorkflow.id == wf_id, AutomationWorkflow.organization_id == sess.org.id))).scalar_one_or_none()
     if not w:
         raise HTTPException(404, "Không tìm thấy quy trình")
-    w.enabled = body.enabled
+    if body.name is not None and body.name.strip():
+        w.name = body.name.strip()
+    if body.trigger_label is not None and body.trigger_label.strip():
+        w.trigger_label = body.trigger_label.strip()
+    if body.steps is not None:
+        clean_steps = [s.strip() for s in body.steps if s.strip()]
+        if clean_steps:
+            w.steps_json = clean_steps
+    if body.requires_approval is not None:
+        w.requires_approval = body.requires_approval
+    if body.enabled is not None:
+        w.enabled = body.enabled
     await db.commit()
     return {"ok": True, "enabled": w.enabled}
+
+
+@router.delete("/workflows/{wf_id}")
+async def delete_workflow(wf_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    w = (await db.execute(select(AutomationWorkflow).where(AutomationWorkflow.id == wf_id, AutomationWorkflow.organization_id == sess.org.id))).scalar_one_or_none()
+    if not w:
+        raise HTTPException(404, "Không tìm thấy quy trình")
+    await db.delete(w)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.post("/workflows/{wf_id}/run")
@@ -687,14 +1119,41 @@ async def create_routine(body: RoutineCreate, sess: Session = Depends(get_sessio
     return {"id": r.id, "name": r.name}
 
 
+class RoutinePatchBody(BaseModel):
+    name: str | None = None
+    schedule_label: str | None = None
+    agent_key: str | None = None
+    prompt: str | None = None
+    enabled: bool | None = None
+
+
 @router.patch("/routines/{rt_id}")
-async def patch_routine(rt_id: int, body: EnabledPatch, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+async def patch_routine(rt_id: int, body: RoutinePatchBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
     r = (await db.execute(select(AutomationRoutine).where(AutomationRoutine.id == rt_id, AutomationRoutine.organization_id == sess.org.id))).scalar_one_or_none()
     if not r:
         raise HTTPException(404, "Không tìm thấy lịch tự động")
-    r.enabled = body.enabled
+    if body.name is not None and body.name.strip():
+        r.name = body.name.strip()
+    if body.schedule_label is not None and body.schedule_label.strip():
+        r.schedule_label = body.schedule_label.strip()
+    if body.agent_key is not None and body.agent_key.strip():
+        r.agent_key = body.agent_key.strip()
+    if body.prompt is not None and body.prompt.strip():
+        r.prompt = body.prompt.strip()
+    if body.enabled is not None:
+        r.enabled = body.enabled
     await db.commit()
     return {"ok": True, "enabled": r.enabled}
+
+
+@router.delete("/routines/{rt_id}")
+async def delete_routine(rt_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    r = (await db.execute(select(AutomationRoutine).where(AutomationRoutine.id == rt_id, AutomationRoutine.organization_id == sess.org.id))).scalar_one_or_none()
+    if not r:
+        raise HTTPException(404, "Không tìm thấy lịch tự động")
+    await db.delete(r)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.post("/routines/{rt_id}/run")
@@ -705,6 +1164,14 @@ async def run_routine(rt_id: int, sess: Session = Depends(get_session), db: Asyn
     return await orchestrate_routine(db, sess, r)
 
 
+class SkillCreateBody(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    category: str = "Nghiệp vụ"
+    tool_scope: str = "mcp.readonly"
+    description: str = Field(min_length=4, max_length=600)
+    requires_approval: bool = True
+
+
 @router.get("/skills")
 async def list_skills(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(select(AgentSkill).where(AgentSkill.organization_id == sess.org.id).order_by(AgentSkill.id))).scalars().all()
@@ -713,6 +1180,22 @@ async def list_skills(sess: Session = Depends(get_session), db: AsyncSession = D
          "description": s.description, "tool_scope": s.tool_scope, "requires_approval": s.requires_approval,
          "enabled": s.enabled} for s in rows
     ]}
+
+
+@router.post("/skills")
+async def create_skill(body: SkillCreateBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    require_roles(sess, *ADMIN_OR_LEAD)
+    key = f"skill_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    s = AgentSkill(
+        organization_id=sess.org.id, skill_key=key, name=body.name.strip(),
+        category=body.category.strip(), tool_scope=body.tool_scope.strip(),
+        description=body.description.strip(), requires_approval=body.requires_approval, enabled=True,
+    )
+    db.add(s)
+    _log(db, sess, "skill.created", "skill", key, {"name": s.name})
+    await db.commit()
+    await db.refresh(s)
+    return {"id": s.id, "skill_key": s.skill_key, "name": s.name}
 
 
 @router.patch("/skills/{skill_id}")

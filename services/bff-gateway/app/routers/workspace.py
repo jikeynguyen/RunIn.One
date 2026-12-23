@@ -337,6 +337,43 @@ async def list_apps(sess: Session = Depends(get_session), db: AsyncSession = Dep
     return {"apps": [app_dict(a) for a in rows], "can_manage": sess.role == "admin"}
 
 
+class AppCreate(BaseModel):
+    app_key: str = Field(min_length=2, max_length=48)
+    name: str = Field(min_length=2, max_length=64)
+    department: str = Field(default="Chung", max_length=64)
+    category: str = Field(default="Phiếu nội bộ", max_length=48)
+    description: str = Field(default="", max_length=140)
+    review_rule: str = Field(default="Trình Trưởng phòng duyệt trước khi thực hiện.", max_length=200)
+    allowed_roles: list[str] = Field(default_factory=lambda: ["staff", "lead", "ceo", "admin"])
+
+
+@router.post("/apps")
+async def create_app(body: AppCreate, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    require_roles(sess, *APPROVERS)
+    key = re.sub(r"[^a-z0-9_]", "_", normalize(body.app_key).replace(" ", "_")).strip("_")[:48]
+    if len(key) < 2:
+        raise HTTPException(400, "Mã ứng dụng không hợp lệ")
+    exists = (await db.execute(select(AppCatalogItem).where(
+        AppCatalogItem.organization_id == sess.org.id, AppCatalogItem.app_key == key
+    ))).scalar_one_or_none()
+    if exists:
+        raise HTTPException(409, f"Mã ứng dụng '{key}' đã tồn tại")
+    roles = [r for r in body.allowed_roles if r in ("staff", "lead", "ceo", "admin")] or ["staff", "lead", "ceo", "admin"]
+    a = AppCatalogItem(
+        organization_id=sess.org.id, app_key=key, name=body.name.strip(),
+        department=body.department.strip() or sess.user.department,
+        icon="LayoutGrid", tone="blue", description=body.description.strip() or body.name.strip(),
+        category=body.category.strip() or "Phiếu nội bộ", agent_key="exec_brief",
+        source_label="Biểu mẫu nội bộ", review_rule=body.review_rule.strip(),
+        example_prompt=f"Tạo đề nghị {body.name.strip()}", allowed_roles=roles, enabled=True,
+    )
+    db.add(a)
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="app.create",
+                    resource_type="app", resource_id=key, metadata_json={"name": a.name}))
+    await db.commit()
+    return app_dict(a)
+
+
 class AppPatch(BaseModel):
     enabled: bool | None = None
     allowed_roles: list[str] | None = None
@@ -908,6 +945,11 @@ async def today(sess: Session = Depends(get_session), db: AsyncSession = Depends
 
 # ------------------------------------------------------- agent autonomy (AGT-04)
 class AgentPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    department: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=400)
+    system_prompt: str | None = Field(default=None, max_length=4000)
+    allowed_tools: list[str] | None = None
     autonomy_current: str | None = None
     autonomy_max: str | None = None
     enabled: bool | None = None
@@ -922,8 +964,8 @@ async def patch_agent(agent_id: int, body: AgentPatch, sess: Session = Depends(g
     for k in ("autonomy_current", "autonomy_max"):
         if k in changes and changes[k] not in ("A", "B", "C"):
             raise HTTPException(400, "Mức chủ động không hợp lệ")
-    if ("autonomy_max" in changes or "enabled" in changes) and sess.role not in APPROVERS:
-        raise HTTPException(403, "Chỉ Trưởng phòng trở lên được đổi giới hạn hoặc bật/tắt Agent")
+    if any(k in changes for k in ("autonomy_max", "enabled", "allowed_tools")) and sess.role not in APPROVERS:
+        raise HTTPException(403, "Chỉ Trưởng phòng trở lên được đổi giới hạn, công cụ hoặc bật/tắt Agent")
     new_max = changes.get("autonomy_max", a.autonomy_max)
     new_cur = changes.get("autonomy_current", a.autonomy_current)
     if "ABC".index(new_cur) > "ABC".index(new_max):
@@ -934,3 +976,37 @@ async def patch_agent(agent_id: int, body: AgentPatch, sess: Session = Depends(g
                     resource_type="agent", resource_id=a.agent_key, metadata_json=changes))
     await db.commit()
     return agent_dict(a)
+
+
+class AgentSandboxBody(BaseModel):
+    prompt: str = Field(min_length=2, max_length=2000)
+    use_knowledge: bool = True
+
+
+@router.post("/agents/{agent_id}/sandbox-test")
+async def sandbox_test_agent(agent_id: int, body: AgentSandboxBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    import time
+    from ..agent_orchestrator import call_local_agent
+
+    a = await db.get(AgentProfile, agent_id)
+    if not a or a.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy Agent")
+    t0 = time.time()
+    res = await call_local_agent(
+        db, sess,
+        agent_key=a.agent_key,
+        system_role="Bạn đang chạy trong Môi trường thử nghiệm (Sandbox). Hãy trả lời trực tiếp, chuẩn xác và nêu căn cứ nếu có.",
+        user_prompt=body.prompt.strip(),
+        include_rag=body.use_knowledge,
+        rag_query=body.prompt.strip(),
+        max_tokens=420,
+    )
+    await db.commit()
+    return {
+        "ok": bool(res.get("ok")),
+        "agent_name": a.name,
+        "output": res.get("content") or res.get("error") or "Không có phản hồi",
+        "tokens": res.get("tokens", 0),
+        "latency_ms": round((time.time() - t0) * 1000),
+        "citations": res.get("citations", []),
+    }
