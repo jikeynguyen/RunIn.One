@@ -29,26 +29,5 @@ services:
     depends_on:
       - ollama
 
-  thh-edge-tunnel:
-    image: alpine:3.21
-    restart: always
-    network_mode: host
-    volumes:
-      - /home/sysadmin/.ssh/id_runin_tunnel:/keys/id_runin_tunnel:ro
-    command: >-
-      sh -c "apk add --no-cache openssh-client >/dev/null &&
-      exec ssh -NT
-      -o KexAlgorithms=curve25519-sha256
-      -o StrictHostKeyChecking=no
-      -o UserKnownHostsFile=/dev/null
-      -o ServerAliveInterval=15
-      -o ServerAliveCountMax=3
-      -o ExitOnForwardFailure=yes
-      -i /keys/id_runin_tunnel
-      -R 127.0.0.1:18100:127.0.0.1:8100
-      -R 127.0.0.1:13100:127.0.0.1:3100
-      -R 127.0.0.1:13001:127.0.0.1:13000
-      root@72.60.208.224"
-
 volumes:
   ollama_data:
