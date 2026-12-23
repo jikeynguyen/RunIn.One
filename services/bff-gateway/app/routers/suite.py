@@ -374,7 +374,7 @@ async def projects_overview(sess: Session = Depends(get_session), db: AsyncSessi
         u = by_user.setdefault(name, {"name": name, "todo": 0, "doing": 0, "done": 0})
         if t.status in ("todo", "doing", "done"):
             u[t.status] += 1
-    docs = await readable_documents(db, sess.org.id, sess.user.id, sess.role)
+    docs = await readable_documents(db, sess)
     reqs = (await db.execute(select(ServiceRequest).where(ServiceRequest.organization_id == sess.org.id)
                              .order_by(ServiceRequest.id.desc()).limit(12))).scalars().all()
     return {
@@ -384,7 +384,7 @@ async def projects_overview(sess: Session = Depends(get_session), db: AsyncSessi
              "is_pinned": p.is_pinned, "created_at": _iso(p.created_at)} for p in projs
         ],
         "team_workload": sorted(by_user.values(), key=lambda x: -(x["todo"] + x["doing"] + x["done"])),
-        "documents": [{"id": d.id, "title": d.title, "issuer": d.issuer, "version": d.version, "effective_date": d.effective_date} for d in docs[:12]],
+        "documents": [{"id": d.id, "title": d.title, "issuer": d.issuer, "version": f"v{d.current_version}.0", "effective_date": d.effective_date} for d in docs[:12]],
         "requests": [{"id": r.id, "request_code": r.request_code, "title": r.title, "status": r.status, "app_key": r.app_key} for r in reqs],
     }
 
@@ -475,7 +475,7 @@ async def remind_tasks(sess: Session = Depends(get_session), db: AsyncSession = 
     msg = InboxMessage(
         organization_id=sess.org.id, source="internal", sender_name="AI Agent · Trợ lý Điều phối",
         subject=f"[Nhắc việc AI] {len(pending)} đầu việc cần xử lý",
-        body=summary, project_code="", is_unread=True,
+        body=summary, linked_project="", is_unread=True,
     )
     db.add(msg)
     _log(db, sess, "task.remind", "task", str(len(pending)), {"inbox_subject": msg.subject})
@@ -799,13 +799,13 @@ async def add_table_row(resource: str, body: TableRowCreate, sess: Session = Dep
 # ---------------------------------------------------------------- docs & watch & learning
 @router.get("/docs")
 async def list_docs_hub(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    docs = await readable_documents(db, sess.org.id, sess.user.id, sess.role)
+    docs = await readable_documents(db, sess)
     reqs = (await db.execute(select(ServiceRequest).where(
-        ServiceRequest.organization_id == sess.org.id, ServiceRequest.status.in_(["submitted", "approved"])
+        ServiceRequest.organization_id == sess.org.id, ServiceRequest.status.in_(["pending_approval", "submitted", "approved"])
     ).order_by(ServiceRequest.id.desc()).limit(20))).scalars().all()
     quotes = (await db.execute(select(Quote).where(Quote.organization_id == sess.org.id).order_by(Quote.id.desc()).limit(20))).scalars().all()
     return {
-        "documents": [{"id": d.id, "title": d.title, "issuer": d.issuer, "version": d.version,
+        "documents": [{"id": d.id, "title": d.title, "issuer": d.issuer, "version": f"v{d.current_version}.0",
                        "effective_date": d.effective_date, "security_level": d.security_level} for d in docs],
         "records": [{"code": r.request_code, "title": r.title, "kind": r.app_key, "status": r.status, "version": r.version} for r in reqs],
         "quotes": [{"id": q.id, "quote_code": q.quote_code, "title": q.title, "grand_total_vnd": q.grand_total_vnd, "status": q.status} for q in quotes],
@@ -847,12 +847,11 @@ async def save_doc_note(body: DocNoteSaveBody, sess: Session = Depends(get_sessi
             title=body.title.strip(),
             filename=f"{re.sub(r'[^a-zA-Z0-9_-]', '-', normalize(body.title))[:40]}.md",
             mime_type="text/markdown",
-            scope="department",
+            scope="dept",
             security_level="internal",
             allowed_roles=["staff", "lead", "ceo", "admin"],
             issuer=sess.user.department or sess.org.name,
             effective_date=datetime.now(timezone.utc).strftime("%d/%m/%Y"),
-            version="v1.0",
             current_version=1,
             index_status="indexed",
             owner_user_id=sess.user.id,
@@ -864,10 +863,12 @@ async def save_doc_note(body: DocNoteSaveBody, sess: Session = Depends(get_sessi
             db.add(DocumentChunk(
                 organization_id=sess.org.id,
                 document_id=doc.id,
+                version_number=1,
                 chunk_index=idx,
                 section_title=stitle[:200],
                 location_label=sloc[:120],
                 content=scont,
+                content_normalized=normalize(scont),
             ))
         _log(db, sess, "doc.created", "document", str(doc.id), {"title": doc.title})
         await db.commit()
