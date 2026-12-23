@@ -1,15 +1,17 @@
 import asyncio
 import hashlib
+import io
 import json
 import re
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from .. import storage
 from ..auth import Session, get_session
 from ..agent_orchestrator import load_org_memory
 from ..clients import agenticos as agenticos_client
@@ -18,7 +20,7 @@ from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import AgentProfile, ChatMessage, ChatThread, ServiceRequest, TokenUsageLog, WorkTask
 from ..pii import mask_pii, unmask_pii
-from ..rag import hybrid_search
+from ..rag import extract_sections, hybrid_search
 from .workspace import RESTRICTED, RequestBody, create_request, normalize
 
 router = APIRouter()
@@ -51,10 +53,13 @@ TOOLS = [
                                           "title": {"type": "string"}, "assignee_name": {"type": "string"},
                                           "priority": {"type": "string", "enum": ["high", "medium", "low"]},
                                           "due_label": {"type": "string"}}, "required": ["title"]}}},
-    {"type": "function", "function": {"name": "draft_service_request", "description": "Tạo phiếu/đề nghị nháp chờ duyệt.",
+    {"type": "function", "function": {"name": "draft_service_request", "description": "Tạo phiếu/đề nghị nháp có cấu trúc chờ duyệt.",
                                       "parameters": {"type": "object", "properties": {
-                                          "app_key": {"type": "string", "enum": ["vehicle", "purchase", "leave", "time", "advance", "it", "quote"]},
-                                          "title": {"type": "string"}, "text": {"type": "string"}}, "required": ["app_key", "text"]}}},
+                                          "app_key": {"type": "string", "enum": ["vehicle", "purchase", "leave", "time", "advance", "it", "quote", "business", "contract", "tender", "rollout"]},
+                                          "title": {"type": "string"}, "text": {"type": "string"},
+                                          "amount_vnd": {"type": "integer", "description": "Số tiền VND nếu có"},
+                                          "discount_pct": {"type": "number", "description": "Phần trăm chiết khấu nếu có"},
+                                          "customer_name": {"type": "string"}}, "required": ["app_key", "text"]}}},
     {"type": "function", "function": {"name": "search_tools", "description": "Tìm hàm đọc dữ liệu bổ sung trong sandbox.",
                                       "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {"name": "execute_readonly", "description": "Chạy đoạn JS async chỉ đọc bằng await api.xxx().",
@@ -79,6 +84,50 @@ class ChatBody(BaseModel):
     use_enterprise_data: bool = True
     use_agenticos: bool = False
     mock_ai: bool = False
+    ai_preference: str = "auto"  # "auto" | "local" | "cloud"
+    attachments: list[dict] = Field(default_factory=list)
+
+
+@router.post("/chat/attachments")
+async def upload_chat_attachment(file: UploadFile = File(...), sess: Session = Depends(get_session)):
+    filename = (file.filename or "tep-dinh-kem.txt").strip()[:180]
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "Tệp trống")
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(400, "Tệp vượt quá giới hạn 10 MB")
+    low = filename.lower()
+    extracted = ""
+    try:
+        if low.endswith((".png", ".jpg", ".jpeg", ".webp")):
+            import pytesseract
+            from PIL import Image
+            img = Image.open(io.BytesIO(data))
+            extracted = (pytesseract.image_to_string(img, lang="vie+eng") or "").strip()
+        elif low.endswith(".csv"):
+            lines = data.decode("utf-8", errors="replace").splitlines()[:150]
+            extracted = "\n".join(lines).strip()
+        else:
+            secs = extract_sections(filename, data)
+            extracted = "\n\n".join(f"[{s[0]}] {s[2]}" for s in secs if s[2].strip()).strip()
+    except Exception as e:
+        extracted = f"(Không trích xuất được toàn văn: {str(e)[:120]})"
+
+    if not extracted:
+        extracted = "(Tệp không chứa văn bản đọc được)"
+
+    att_id = hashlib.sha1(f"{sess.user.id}|{filename}|{len(data)}".encode()).hexdigest()[:16]
+    try:
+        storage.put_bytes(f"chat_attachments/{sess.org.id}/{att_id}_{filename}", data, file.content_type or "application/octet-stream")
+    except Exception:
+        pass
+    return {
+        "attachment_id": att_id,
+        "filename": filename,
+        "size_bytes": len(data),
+        "excerpt_preview": extracted[:240],
+        "extracted_text": extracted[:6000],
+    }
 
 
 @router.get("/chat/threads")
@@ -171,6 +220,7 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
         r = out["request"]
         payload_r = r.get("payload") or {}
         draft = {
+            "request_id": r["id"],
             "request_code": r["request_code"],
             "title": r["title"],
             "status": r["status"],
@@ -184,9 +234,9 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
     return json.dumps({"ok": False, "error": "Công cụ không tồn tại"}), None
 
 
-async def call_llm(messages: list[dict], allow_tools: bool = True) -> dict:
-    max_tok = 420 if settings.ai_mode == "local" else MAX_TOKENS
-    payload: dict = {"model": MODEL_ALIAS, "messages": messages, "max_tokens": max_tok, "temperature": 0.2}
+async def call_llm(messages: list[dict], allow_tools: bool = True, model_alias: str = "runin-cloud") -> dict:
+    max_tok = 420 if model_alias == "runin-local" else MAX_TOKENS
+    payload: dict = {"model": model_alias, "messages": messages, "max_tokens": max_tok, "temperature": 0.2}
     if allow_tools:
         payload["tools"] = TOOLS
     async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as cl:
@@ -547,9 +597,9 @@ def _pick_local_draft_app(norm_msg: str) -> str:
     return "purchase"
 
 
-async def stream_llm_local(messages: list[dict], max_tokens: int = 320):
+async def stream_llm_local(messages: list[dict], max_tokens: int = 320, model_alias: str = "runin-local"):
     payload = {
-        "model": MODEL_ALIAS,
+        "model": model_alias,
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0.15,
@@ -622,7 +672,18 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
     thread_id, agent_name, agent_prompt, agent_key, agenticos_id = t.id, agent.name, agent.system_prompt, agent.agent_key, agent.agenticos_agent_id
     cookie = f"runin_session={_cookie_value(sess)}"
     nm_msg = normalize(body.message)
-    is_smalltalk = (settings.ai_mode == "local") and _is_conversational_only(nm_msg)
+    has_attachments = bool(body.attachments)
+    is_smalltalk = (settings.ai_mode in ("local", "hybrid")) and _is_conversational_only(nm_msg) and not has_attachments
+    att_block = ""
+    if body.attachments:
+        att_parts = []
+        for idx, att in enumerate(body.attachments[:4], 1):
+            fname = str(att.get("filename") or f"tep-{idx}")
+            etxt = str(att.get("extracted_text") or "").strip()[:3000]
+            if etxt:
+                att_parts.append(f"[Tệp đính kèm {idx}: {fname}]\n{etxt}")
+        if att_parts:
+            att_block = "Tài liệu người dùng đính kèm:\n" + "\n\n".join(att_parts)
 
     async def gen():
         steps: list[dict] = []
@@ -637,6 +698,11 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         already_streamed = False
         yield sse("start", {"thread_id": thread_id})
         try:
+            if body.attachments:
+                for att in body.attachments[:4]:
+                    st = {"label": f"Đọc tệp đính kèm · {str(att.get('filename') or 'tệp')[:40]}", "detail": "đã trích xuất nội dung"}
+                    steps.append(st)
+                    yield sse("step", st)
             context = ""
             if body.use_knowledge and not is_smalltalk:
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
@@ -652,7 +718,16 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 yield sse("citations", {"citations": citations})
                 context = "\n".join(f"[{c['n']}] {c['document_title']} · {c['section_title']}: {c['excerpt'][:rag_snip]}" for c in citations)
 
-            if body.mock_ai or (settings.ai_mode != "local" and not settings.openai_api_key):
+            has_sensitive_cit = any(c.get("security_level") in ("sensitive", "confidential") for c in citations)
+            pref = (body.ai_preference or "auto").lower()
+            if settings.ai_mode == "local" or pref == "local" or not settings.openai_api_key:
+                use_local_route = True
+            elif settings.ai_mode == "hybrid" and pref == "auto":
+                use_local_route = is_smalltalk or has_sensitive_cit
+            else:
+                use_local_route = False
+
+            if body.mock_ai or (settings.ai_mode not in ("local", "hybrid") and not settings.openai_api_key):
                 answer = grounded or "Chế độ tra cứu trực tiếp: chưa bật AI."
             elif body.use_agenticos and agenticos_id and settings.agenticos_api_key:
                 route, model = "agenticos", f"agenticos/{settings.llm_model_label}"
@@ -670,9 +745,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 c_tok = int(ag_res.get("output_tokens") or usage.get("output_tokens") or usage.get("completion_tokens") or 0)
                 steps.append({"label": "Thực thi qua AgenticOS Runtime", "detail": f"Run {agenticos_run_id[:8]}" if agenticos_run_id else ""})
                 yield sse("step", steps[-1])
-            elif is_local := (settings.ai_mode == "local"):
+            elif use_local_route:
                 route = "local"
-                model = settings.llm_model_label
+                model = settings.local_model_label
                 masked, mapping = mask_pii(body.message)
                 if is_smalltalk:
                     sys_local = (
@@ -769,6 +844,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     user_local = ""
                     if context:
                         user_local += f"Tài liệu liên quan:\n{context}\n\n"
+                    if att_block:
+                        user_local += f"{att_block}\n\n"
                     if tool_snippets:
                         user_local += "Dữ liệu hệ thống vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
                     user_local += f"Câu hỏi: {masked}"
@@ -778,6 +855,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     async for ev in stream_llm_local(
                         [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
                         max_tokens=320,
+                        model_alias="runin-local",
                     ):
                         if ev[0] == "delta":
                             txt_piece = unmask_pii(ev[1], mapping)
@@ -791,24 +869,29 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     else:
                         already_streamed = True
             else:
-                is_local = False
                 route = "cloud"
-                model = settings.llm_model_label
+                model = settings.cloud_model_label
                 masked, mapping = mask_pii(body.message)
                 sys_content = SYSTEM.format(org=sess.org.name, agent=agent_name)
                 if agent_prompt:
                     sys_content += "\n" + agent_prompt
                 if org_memory:
                     sys_content += "\n\n" + org_memory
-                msgs = [{"role": "system", "content": sys_content},
-                        {"role": "user", "content": (f"Tài liệu liên quan:\n{context}\n\n" if context else "") + f"Câu hỏi: {masked}"}]
+                user_cloud = ""
+                if context:
+                    user_cloud += f"Tài liệu liên quan:\n{context}\n\n"
+                if att_block:
+                    user_cloud += f"{mask_pii(att_block)[0]}\n\n"
+                user_cloud += f"Câu hỏi: {masked}"
+                msgs = [{"role": "system", "content": sys_content}, *history_msgs, {"role": "user", "content": user_cloud}]
                 tools_used = 0
                 search_calls = 0
+                cloud_customers: list[dict] = []
                 for step_idx in range(MAX_STEPS):
                     steps.append({"label": "Soạn câu trả lời", "detail": ""})
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
                     allow_tools = step_idx < MAX_STEPS - 1 and tools_used < 6
-                    data = await call_llm(msgs, allow_tools=allow_tools)
+                    data = await call_llm(msgs, allow_tools=allow_tools, model_alias="runin-cloud")
                     steps.pop()
                     u = data.get("usage", {})
                     p_tok += u.get("prompt_tokens", 0)
@@ -845,8 +928,35 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                 result, d = await run_tool(name, args, sess, cookie, thread_id)
                         elif name != "draft_service_request" and not body.use_enterprise_data:
                             result, d = json.dumps({"ok": False, "error": "Người dùng đã tắt dữ liệu doanh nghiệp"}), None
+                        elif name == "draft_service_request":
+                            ak = str(args.get("app_key") or _pick_local_draft_app(nm_msg))
+                            raw_txt = str(args.get("text") or body.message)
+                            d_title, d_text, d_fields = _build_structured_draft(ak, f"{body.message} {raw_txt}", sess, cloud_customers, citations)
+                            if args.get("title") and len(str(args.get("title"))) > 4:
+                                d_title = str(args["title"])[:120]
+                            if isinstance(args.get("amount_vnd"), int) and args["amount_vnd"] > 0:
+                                d_fields["amount_vnd"] = args["amount_vnd"]
+                            if isinstance(args.get("discount_pct"), (int, float)):
+                                d_fields["discount_pct"] = float(args["discount_pct"])
+                            result, d = await run_tool(
+                                "draft_service_request",
+                                {"app_key": ak, "title": d_title, "text": d_text, "fields": d_fields},
+                                sess, cookie, thread_id,
+                            )
+                            if not d and ak != "purchase":
+                                d_title, d_text, d_fields = _build_structured_draft("purchase", f"{body.message} {raw_txt}", sess, cloud_customers, citations)
+                                result, d = await run_tool(
+                                    "draft_service_request",
+                                    {"app_key": "purchase", "title": d_title, "text": d_text, "fields": d_fields},
+                                    sess, cookie, thread_id,
+                                )
                         else:
-                            result, d = await run_tool(name, args, sess, cookie, thread_id)
+                            result, d = await run_tool(name, args, sess, cookie, thread_id, raw_full=(name == "query_enterprise_data" and args.get("target") == "customers"))
+                            if name == "query_enterprise_data" and args.get("target") == "customers":
+                                inner_c = _extract_mcp_inner(result)
+                                if inner_c and isinstance(inner_c.get("customers"), list):
+                                    cloud_customers = inner_c["customers"]
+                                result = _format_tool_for_local("customers", result)
                         detail = ""
                         try:
                             rj = json.loads(result)
@@ -951,7 +1061,13 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
     cores_dict = {
         "nocobase": {"online": nb_ok, "url": settings.nocobase_public_url, "counts": nb_counts},
         "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents},
-        "litellm": {"online": litellm_ok, "model": settings.llm_model_label, "mode": settings.ai_mode},
+        "litellm": {
+            "online": litellm_ok,
+            "model": settings.llm_model_label,
+            "mode": settings.ai_mode,
+            "local_model": settings.local_model_label,
+            "cloud_model": settings.cloud_model_label,
+        },
     }
     if ollama_info is not None:
         cores_dict["ollama"] = ollama_info

@@ -1,18 +1,27 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, FileDown, GitCompare, Loader2, Lock, MessageSquareWarning, RotateCcw, X } from "lucide-react";
-import { api, type ApprovalItem, type DeliveryBatch, type QuoteLineItem } from "@/lib/api";
+import { Check, CheckSquare, Clock, FileDown, GitCompare, Loader2, Lock, MessageSquareWarning, RotateCcw, Search, X } from "lucide-react";
+import { api, type ApprovalItem, type DeliveryBatch, type QuoteLineItem, type SlaResponse } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { useSession } from "@/lib/session";
 import { SubNavBar } from "@/components/layout/sub-nav-bar";
-import { Card } from "@/components/ui/card";
+import { Card, CardBody } from "@/components/ui/card";
 import { Badge, statusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Dialog, SheetContent } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { STATUS_LABEL, fmtDate, vnd } from "@/lib/utils";
+
+const SLA_BADGE: Record<string, { label: string; tone: "green" | "amber" | "red" | "gray" }> = {
+  on_time: { label: "Trong hạn", tone: "green" },
+  near_due: { label: "Sắp đến hạn", tone: "amber" },
+  overdue: { label: "Quá hạn SLA", tone: "red" },
+  met: { label: "Đạt SLA", tone: "green" },
+  breached: { label: "Trễ SLA", tone: "red" },
+};
 
 export default function ApprovalsPage() {
   return (
@@ -23,10 +32,16 @@ export default function ApprovalsPage() {
 }
 
 function ApprovalsInner() {
+  const { me } = useSession();
   const params = useSearchParams();
+  const activeTab = params.get("tab") || "list";
   const targetCode = params.get("code")?.trim() ?? "";
   const { data, loading, error, reload } = useFetch<{ approvals: ApprovalItem[]; can_decide: boolean }>("/approvals");
+  const slaFetch = useFetch<SlaResponse>("/approvals/sla");
+
   const [tab, setTab] = useState("pending");
+  const [q, setQ] = useState("");
+  const [appFilter, setAppFilter] = useState("");
   const [open, setOpen] = useState<ApprovalItem | null>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,7 +53,23 @@ function ApprovalsInner() {
   const [revText, setRevText] = useState("");
   const [revNote, setRevNote] = useState("");
 
-  const list = (data?.approvals ?? []).filter((a) => (tab === "pending" ? a.decision === "pending" : a.decision !== "pending"));
+  // Batch states
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [batchComment, setBatchComment] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchRes, setBatchRes] = useState<{ processed: { request_code: string }[]; skipped: { request_code: string; reason: string }[] } | null>(null);
+
+  const allApprovals = useMemo(() => data?.approvals ?? [], [data]);
+  const appNames = useMemo(() => [...new Set(allApprovals.map((a) => a.app_name))], [allApprovals]);
+
+  const list = allApprovals.filter((a) => {
+    const matchStatus = tab === "pending" ? a.decision === "pending" : a.decision !== "pending";
+    const matchApp = !appFilter || a.app_name === appFilter;
+    const matchQ = !q.trim() || `${a.request_code} ${a.title} ${a.created_by} ${a.app_name}`.toLowerCase().includes(q.trim().toLowerCase());
+    return matchStatus && matchApp && matchQ;
+  });
+
+  const pendingList = allApprovals.filter((a) => a.decision === "pending");
 
   const selectItem = useCallback((a: ApprovalItem) => {
     setOpen(a);
@@ -51,14 +82,14 @@ function ApprovalsInner() {
   }, []);
 
   useEffect(() => {
-    if (!targetCode || autoOpened.current || !data?.approvals?.length) return;
-    const match = data.approvals.find((a) => a.request_code.toLowerCase() === targetCode.toLowerCase());
+    if (!targetCode || autoOpened.current || !allApprovals.length) return;
+    const match = allApprovals.find((a) => a.request_code.toLowerCase() === targetCode.toLowerCase());
     if (match) {
       autoOpened.current = true;
       setTab(match.decision === "pending" ? "pending" : "done");
       selectItem(match);
     }
-  }, [targetCode, data, selectItem]);
+  }, [targetCode, allApprovals, selectItem]);
 
   async function decide(decision: string) {
     if (!open) return;
@@ -68,7 +99,7 @@ function ApprovalsInner() {
       await api(`/approvals/${open.id}/decision`, { method: "POST", json: { decision, comment } });
       setOpen(null);
       setComment("");
-      await reload();
+      await Promise.all([reload(), slaFetch.reload()]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Không ghi nhận được quyết định");
     } finally {
@@ -89,11 +120,45 @@ function ApprovalsInner() {
       setOpen(null);
       setRevising(false);
       setTab("pending");
-      await reload();
+      await Promise.all([reload(), slaFetch.reload()]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Không thể lập phiên bản mới");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function toggleSelect(id: number) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function toggleSelectAllEligible() {
+    const eligible = pendingList.filter((a) => a.created_by_id !== me.user.id).map((a) => a.id);
+    if (selectedIds.length === eligible.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(eligible);
+    }
+  }
+
+  async function runBatch(decision: string) {
+    if (!selectedIds.length) return;
+    setBatchBusy(true);
+    setBatchRes(null);
+    setErr("");
+    try {
+      const r = await api<{ processed: { request_code: string }[]; skipped: { request_code: string; reason: string }[] }>("/approvals/batch-decision", {
+        method: "POST",
+        json: { approval_ids: selectedIds, decision, comment: batchComment },
+      });
+      setBatchRes(r);
+      setSelectedIds([]);
+      setBatchComment("");
+      await Promise.all([reload(), slaFetch.reload()]);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Không thể duyệt hàng loạt");
+    } finally {
+      setBatchBusy(false);
     }
   }
 
@@ -114,36 +179,196 @@ function ApprovalsInner() {
         />
       </div>
       <h1 className="page-title">Phê duyệt</h1>
-      <p className="page-sub">{data?.can_decide ? "Xem bản nháp, quyết định và lưu lại lý do. Bản đã duyệt được khóa phiên bản; chỉnh sửa sẽ tạo phiên bản mới." : "Theo dõi trạng thái các hồ sơ bạn đã trình."}</p>
-      <Tabs value={tab} onValueChange={setTab} className="mt-4">
-        <TabsList>
-          <TabsTrigger value="pending">Chờ duyệt</TabsTrigger>
-          <TabsTrigger value="done">Đã quyết định</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <p className="page-sub">
+        {data?.can_decide
+          ? "Xem bản nháp có cấu trúc, duyệt từng hồ sơ hoặc duyệt hàng loạt và theo dõi SLA xử lý."
+          : "Theo dõi trạng thái và thời hạn xử lý (SLA) các hồ sơ bạn đã trình."}
+      </p>
+
       {error && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
-      <Card className="mt-3 overflow-hidden">
-        {loading ? <p className="p-6 text-sm text-ink-muted">Đang tải…</p> : list.length === 0 ? (
-          <p className="p-8 text-center text-sm text-ink-muted">{tab === "pending" ? "Không có hồ sơ nào đang chờ." : "Chưa có hồ sơ nào được quyết định."}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {list.map((a) => (
-              <li key={a.id}>
-                <button onClick={() => selectItem(a)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50">
-                  <span className="min-w-0">
-                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                      <span className="truncate">{a.title}</span>
-                      {a.exception && <Badge tone="red">Ngoại lệ BGĐ · {a.exception.code}</Badge>}
-                    </span>
-                    <span className="text-xs text-ink-muted">{a.request_code} · v{a.version} · {a.app_name} · {a.created_by} · {fmtDate(a.created_at)}</span>
-                  </span>
-                  <Badge tone={statusTone(a.decision)}>{STATUS_LABEL[a.decision]}</Badge>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+
+      {activeTab === "list" && (
+        <>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabsList>
+                <TabsTrigger value="pending">Chờ duyệt ({pendingList.length})</TabsTrigger>
+                <TabsTrigger value="done">Đã quyết định ({allApprovals.length - pendingList.length})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-56">
+                <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã, tiêu đề, người lập" className="h-8 pl-7 text-xs" />
+              </div>
+              <select value={appFilter} onChange={(e) => setAppFilter(e.target.value)} aria-label="Lọc loại phiếu" className="h-8 rounded-md border border-line bg-white px-2 text-xs">
+                <option value="">Tất cả loại phiếu</option>
+                {appNames.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <Card className="mt-3 overflow-hidden">
+            {loading ? <p className="p-6 text-sm text-ink-muted">Đang tải…</p> : list.length === 0 ? (
+              <p className="p-8 text-center text-sm text-ink-muted">{tab === "pending" ? "Không có hồ sơ nào đang chờ." : "Chưa có hồ sơ nào được quyết định."}</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {list.map((a) => (
+                  <li key={a.id}>
+                    <button onClick={() => selectItem(a)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50">
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                          <span className="truncate">{a.title}</span>
+                          {a.exception && <Badge tone="red">Ngoại lệ BGĐ · {a.exception.code}</Badge>}
+                        </span>
+                        <span className="text-xs text-ink-muted">{a.request_code} · v{a.version} · {a.app_name} · {a.created_by} · {fmtDate(a.created_at)}</span>
+                      </span>
+                      <Badge tone={statusTone(a.decision)}>{STATUS_LABEL[a.decision]}</Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </>
+      )}
+
+      {activeTab === "batch" && (
+        <div className="mt-4 space-y-3">
+          {!data?.can_decide ? (
+            <Card><CardBody><p className="text-sm text-ink-muted">Chỉ Trưởng phòng, Giám đốc điều hành hoặc Quản trị viên mới có quyền duyệt hàng loạt.</p></CardBody></Card>
+          ) : (
+            <>
+              <Card className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={toggleSelectAllEligible}>
+                    <CheckSquare size={14} /> {selectedIds.length > 0 ? `Bỏ chọn (${selectedIds.length})` : "Chọn tất cả hợp lệ"}
+                  </Button>
+                  <span className="text-xs text-ink-muted">Đã chọn <b>{selectedIds.length}</b> hồ sơ chờ duyệt</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                  <Input value={batchComment} onChange={(e) => setBatchComment(e.target.value)} placeholder="Ghi chú duyệt hàng loạt (tùy chọn)..." className="h-8 max-w-xs text-xs" />
+                  <Button size="sm" disabled={batchBusy || selectedIds.length === 0} onClick={() => void runBatch("approved")}>
+                    {batchBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Phê duyệt ({selectedIds.length})
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={batchBusy || selectedIds.length === 0} onClick={() => void runBatch("revision_requested")}>
+                    Yêu cầu sửa
+                  </Button>
+                  <Button size="sm" variant="danger" disabled={batchBusy || selectedIds.length === 0} onClick={() => void runBatch("rejected")}>
+                    Từ chối
+                  </Button>
+                </div>
+              </Card>
+              {err && <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
+              {batchRes && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+                  <p className="font-semibold">Đã xử lý {batchRes.processed.length} hồ sơ: {batchRes.processed.map((p) => p.request_code).join(", ") || "0"}</p>
+                  {batchRes.skipped.length > 0 && (
+                    <p className="text-amber-800">Bỏ qua {batchRes.skipped.length}: {batchRes.skipped.map((s) => `${s.request_code} (${s.reason})`).join("; ")}</p>
+                  )}
+                </div>
+              )}
+              <Card className="overflow-hidden">
+                {pendingList.length === 0 ? (
+                  <p className="p-8 text-center text-sm text-ink-muted">Không còn hồ sơ nào đang chờ duyệt.</p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {pendingList.map((a) => {
+                      const selfCreated = a.created_by_id === me.user.id;
+                      const checked = selectedIds.includes(a.id);
+                      return (
+                        <li key={a.id} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
+                          <input
+                            type="checkbox"
+                            disabled={selfCreated}
+                            checked={checked}
+                            onChange={() => toggleSelect(a.id)}
+                            aria-label={`Chọn ${a.request_code}`}
+                            className="h-4 w-4 rounded border-slate-300"
+                          />
+                          <button type="button" onClick={() => selectItem(a)} className="min-w-0 flex-1 text-left">
+                            <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                              <span className="truncate">{a.title}</span>
+                              {a.exception && <Badge tone="red">Ngoại lệ · {a.exception.code}</Badge>}
+                              {selfCreated && <Badge tone="gray">Phiếu của bạn (không tự duyệt)</Badge>}
+                            </span>
+                            <span className="text-xs text-ink-muted">{a.request_code} · {a.app_name} · {a.created_by} · {fmtDate(a.created_at)}</span>
+                          </button>
+                          <Badge tone="amber">Chờ duyệt</Badge>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === "sla" && (
+        <div className="mt-4 space-y-4">
+          {slaFetch.loading ? (
+            <p className="text-sm text-ink-muted">Đang tính toán SLA xử lý…</p>
+          ) : slaFetch.data ? (
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <Card><CardBody><p className="text-title font-semibold">{slaFetch.data.summary.total}</p><p className="text-xs text-ink-muted">Tổng hồ sơ theo dõi</p></CardBody></Card>
+                <Card><CardBody><p className="text-title font-semibold text-emerald-700">{slaFetch.data.summary.on_time_rate_pct}%</p><p className="text-xs text-ink-muted">Tỷ lệ đạt SLA</p></CardBody></Card>
+                <Card><CardBody><p className="text-title font-semibold">{slaFetch.data.summary.avg_hours}h</p><p className="text-xs text-ink-muted">Thời gian xử lý TB</p></CardBody></Card>
+                <Card><CardBody><p className="text-title font-semibold text-red-700">{slaFetch.data.summary.overdue_count} / {slaFetch.data.summary.near_due_count}</p><p className="text-xs text-ink-muted">Quá hạn / Sắp đến hạn</p></CardBody></Card>
+              </div>
+              <Card className="overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-ink-muted">
+                      <tr>
+                        <th className="px-3 py-2">Mã &amp; Tiêu đề</th>
+                        <th className="px-3 py-2">Người trình</th>
+                        <th className="px-3 py-2">Định mức SLA</th>
+                        <th className="px-3 py-2">Đã trôi qua</th>
+                        <th className="px-3 py-2">Trạng thái SLA</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {slaFetch.data.items.map((it) => {
+                        const badge = SLA_BADGE[it.sla_status] ?? SLA_BADGE.on_time;
+                        const pct = Math.min(100, Math.round((it.elapsed_hours / Math.max(1, it.sla_hours)) * 100));
+                        return (
+                          <tr
+                            key={it.id}
+                            className="cursor-pointer hover:bg-slate-50"
+                            onClick={() => {
+                              const found = allApprovals.find((a) => a.id === it.id);
+                              if (found) selectItem(found);
+                            }}
+                          >
+                            <td className="px-3 py-2.5">
+                              <p className="font-medium text-slate-900">{it.request_code} · {it.title}</p>
+                              <p className="text-ink-muted">{it.app_name}</p>
+                            </td>
+                            <td className="px-3 py-2.5">{it.created_by}</td>
+                            <td className="px-3 py-2.5 tabular-nums">{it.sla_hours}h</td>
+                            <td className="px-3 py-2.5">
+                              <div className="flex items-center gap-2">
+                                <span className="tabular-nums font-medium">{it.elapsed_hours}h</span>
+                                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
+                                  <div className={`h-full ${it.sla_status === "overdue" || it.sla_status === "breached" ? "bg-red-500" : it.sla_status === "near_due" ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} />
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5"><Badge tone={badge.tone}><Clock size={11} /> {badge.label}</Badge></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </>
+          ) : null}
+        </div>
+      )}
 
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
         {open && (
@@ -164,17 +389,15 @@ function ApprovalsInner() {
                   </ul>
                 </div>
               )}
-              {open.quote_id && (
+              <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={`/api/v1/quotes/${open.quote_id}/pdf`}
+                  href={open.quote_id ? `/api/v1/quotes/${open.quote_id}/pdf` : `/api/v1/requests/${open.request_id}/pdf`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-xs font-medium text-brand hover:bg-brand-50"
                 >
-                  <FileDown size={13} /> Tải PDF báo giá
+                  <FileDown size={13} /> {open.quote_id ? "Tải PDF báo giá" : "Tải PDF phiếu"}
                 </a>
-              )}
-              <div className="flex flex-wrap items-center gap-2">
                 {open.decision !== "pending" && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600"><Lock size={11} /> Đã khóa v{open.version}</span>
                 )}
@@ -226,7 +449,7 @@ function ApprovalsInner() {
                   <div className="overflow-x-auto rounded-md border border-line">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 text-ink-muted">
-                        <tr><th className="px-2.5 py-1.5">Hạng mục</th><th className="px-2 py-1.5 text-right">SL</th><th className="px-2 py-1.5 text-right">Đơn giá</th><th className="px-2 py-1.5 text-right">VAT</th><th className="px-2.5 py-1.5 text-right">Thành tiền</th></tr>
+                        <tr><th className="px-2.5 py-1.5">Hạng mục</th><th className="px-2.5 py-1.5 text-right">SL</th><th className="px-2.5 py-1.5 text-right">Đơn giá</th><th className="px-2.5 py-1.5 text-right">VAT</th><th className="px-2.5 py-1.5 text-right">Thành tiền</th></tr>
                       </thead>
                       <tbody className="divide-y divide-line">
                         {quoteItems.map((it, idx) => (

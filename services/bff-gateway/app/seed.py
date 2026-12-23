@@ -7,8 +7,8 @@ from .models import (AgentProfile, AppCatalogItem, ApprovalRecord, AuditLog, Cus
                      ServiceRequest, User)
 
 SHARED = ["staff", "lead", "ceo", "admin"]
-BUSINESS = ["staff"]
-CUSTOMER = ["staff", "lead", "ceo"]
+BUSINESS = ["staff", "lead", "ceo", "admin"]
+CUSTOMER = ["staff", "lead", "ceo", "admin"]
 REQUESTS = {"leave", "time", "advance", "it", "vehicle", "purchase"}
 PLANS = {"business", "contract", "tender", "rollout"}
 AGENT_MAP = {"stock": "sales_zalo", "sales": "sales_zalo", "finance": "finance_misa", "docs": "tender_docs",

@@ -22,8 +22,10 @@ class Settings(BaseSettings):
     s3_secret_key: str = "runinadmin123"
     s3_bucket: str = "runin-docs"
     openai_api_key: str = ""
-    ai_mode: str = "cloud"                  # "cloud" | "local"
+    ai_mode: str = "cloud"                  # "cloud" | "local" | "hybrid"
     llm_model_label: str = "gpt-4o-mini"
+    local_model_label: str = "qwen2.5:3b (Local Ollama)"
+    cloud_model_label: str = "gpt-4o-mini (Cloud + PII Mask)"
     local_llm_url: str = ""                 # e.g. http://ollama:11434
     llm_timeout_seconds: int = 120
     docling_serve_url: str = ""

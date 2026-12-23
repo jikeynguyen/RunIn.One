@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import httpx
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ from ..db import get_db
 from ..models import (AgentProfile, AppCatalogItem, ApprovalRecord, AuditLog, BoardDecision, Customer,
                       InboxMessage, LearningModule, LearningProgress, ListeningConversation,
                       Quote, ServiceRequest, User, UserNavPreference, WatchNotice, WorkProject)
+from ..pdf_export import render_request_pdf
 from .governance import evaluate_exception, next_decision_code, next_exception_code
 
 router = APIRouter()
@@ -441,6 +443,92 @@ async def get_request(request_id: int, sess: Session = Depends(get_session), db:
     return await request_dict(db, r)
 
 
+class UpdateRequestBody(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    text: str | None = Field(default=None, max_length=3000)
+    fields: dict | None = None
+
+
+@router.patch("/requests/{request_id}")
+async def update_request(request_id: int, body: UpdateRequestBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    r = await db.get(ServiceRequest, request_id)
+    if not r or r.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy phiếu")
+    if r.created_by_id != sess.user.id and sess.role not in APPROVERS:
+        raise HTTPException(403, "Bạn không có quyền chỉnh sửa phiếu này")
+    if r.status not in ("draft", "pending_approval"):
+        raise HTTPException(409, "Phiếu đã khóa quyết định; hãy lập phiên bản mới nếu cần sửa")
+
+    joined = " ".join([body.title or "", body.text or "", json.dumps(body.fields or {}, ensure_ascii=False)]) if False else ((body.title or "") + " " + (body.text or ""))
+    if RESTRICTED.search(normalize(joined)):
+        raise HTTPException(400, "Bỏ thông tin nhạy cảm và giữ nguyên các bước phê duyệt.")
+
+    if body.title is not None and body.title.strip():
+        r.title = body.title.strip()[:300]
+    new_payload = dict(r.payload or {})
+    if body.fields:
+        new_payload.update(body.fields)
+    if body.text is not None and body.text.strip():
+        new_payload["text"] = body.text.strip()
+    elif isinstance(new_payload.get("form_fields"), list):
+        lines = [f"PHIẾU {str(new_payload.get('app_label') or r.app_key).upper()}", ""]
+        for f in new_payload["form_fields"]:
+            if isinstance(f, dict):
+                lines.append(f"• {f.get('label', '')}: {f.get('value', '')}")
+        new_payload["text"] = "\n".join(lines)
+
+    exc = evaluate_exception(r.app_key, str(new_payload.get("text") or "") + " " + r.title, new_payload, sess.org.settings_json)
+    if exc:
+        old_exc = new_payload.get("exception") if isinstance(new_payload.get("exception"), dict) else {}
+        exc_code = old_exc.get("code") or await next_exception_code(db, sess.org.id)
+        new_payload["exception"] = {"code": exc_code, **exc}
+        r.assigned_role = "ceo"
+    else:
+        new_payload.pop("exception", None)
+        r.assigned_role = "lead"
+
+    r.payload = new_payload
+    ap = (await db.execute(select(ApprovalRecord).where(
+        ApprovalRecord.request_id == r.id, ApprovalRecord.version == r.version, ApprovalRecord.decision == "pending"
+    ))).scalar_one_or_none()
+    if ap:
+        ap.payload_snapshot = {"title": r.title, "payload": new_payload}
+    db.add(AuditLog(
+        organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role,
+        action="request.update", resource_type="request", resource_id=r.request_code,
+        metadata_json={"version": r.version},
+    ))
+    await db.commit()
+    await nocobase_client.sync_request(r)
+    return {"ok": True, "request": await request_dict(db, r)}
+
+
+@router.get("/requests/{request_id}/pdf")
+async def download_request_pdf(request_id: int, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    r = await db.get(ServiceRequest, request_id)
+    if not r or r.organization_id != sess.org.id or (sess.role == "staff" and r.created_by_id != sess.user.id):
+        raise HTTPException(404, "Không tìm thấy phiếu")
+    app_item = (await db.execute(select(AppCatalogItem).where(
+        AppCatalogItem.organization_id == sess.org.id, AppCatalogItem.app_key == r.app_key
+    ))).scalar_one_or_none()
+    app_name = app_item.name if app_item else r.app_key
+    creator = await db.get(User, r.created_by_id)
+    ap = (await db.execute(select(ApprovalRecord).where(
+        ApprovalRecord.request_id == r.id, ApprovalRecord.version == r.version
+    ).order_by(ApprovalRecord.id.desc()))).scalar_one_or_none()
+    approver = await db.get(User, ap.decided_by_id) if (ap and ap.decided_by_id) else None
+    req_d = await request_dict(db, r)
+    pdf_bytes = render_request_pdf(
+        sess.org.name, req_d, app_name, creator.full_name if creator else "",
+        approver.full_name if approver else None, iso(ap.decided_at) if ap else None,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{r.request_code}-v{r.version}.pdf"'},
+    )
+
+
 # ---------------------------------------------------------------- approvals
 async def approval_rows(db: AsyncSession, sess: Session):
     q = (select(ApprovalRecord, ServiceRequest).join(ServiceRequest, ServiceRequest.id == ApprovalRecord.request_id)
@@ -452,7 +540,9 @@ async def approval_rows(db: AsyncSession, sess: Session):
 
 @router.get("/approvals")
 async def list_approvals(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    names = {u.id: u.full_name for u in (await db.execute(select(User))).scalars().all()}
+    users = (await db.execute(select(User))).scalars().all()
+    names = {u.id: u.full_name for u in users}
+    depts = {u.id: u.department for u in users}
     apps = {a.app_key: a.name for a in (await db.execute(select(AppCatalogItem).where(
         AppCatalogItem.organization_id == sess.org.id))).scalars().all()}
     rows = await approval_rows(db, sess)
@@ -464,17 +554,141 @@ async def list_approvals(sess: Session = Depends(get_session), db: AsyncSession 
         prev = snaps.get((ap.request_id, ap.version - 1)) if ap.version > 1 else None
         can_revise = ((r.created_by_id == sess.user.id or sess.role in APPROVERS)
                       and ap.version == r.version and ap.decision in ("approved", "revision_requested"))
-        items.append({"id": ap.id, "request_id": r.id, "request_code": r.request_code,
+        items.append({"id": ap.id, "request_id": r.id, "request_code": r.request_code, "app_key": r.app_key,
                       "quote_id": q_map.get((r.id, ap.version)),
                       "title": snap.get("title") or r.title, "app_name": apps.get(r.app_key, r.app_key),
                       "payload": snap.get("payload") if isinstance(snap.get("payload"), dict) else r.payload,
                       "created_by": names.get(r.created_by_id, ""), "created_by_id": r.created_by_id,
+                      "department": depts.get(r.created_by_id, ""),
                       "assigned_role": r.assigned_role, "exception": (r.payload or {}).get("exception"),
                       "version": ap.version, "decision": ap.decision, "can_revise": can_revise,
                       "previous_snapshot": prev, "comment": ap.comment,
                       "decided_by": names.get(ap.decided_by_id) if ap.decided_by_id else None,
                       "decided_at": iso(ap.decided_at), "created_at": iso(ap.created_at)})
     return {"approvals": items, "can_decide": sess.role in APPROVERS}
+
+
+class BatchDecisionBody(BaseModel):
+    approval_ids: list[int] = Field(min_length=1, max_length=50)
+    decision: str
+    comment: str = ""
+
+
+@router.post("/approvals/batch-decision")
+async def batch_decide(body: BatchDecisionBody, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    require_roles(sess, *APPROVERS)
+    if body.decision not in ("approved", "revision_requested", "rejected"):
+        raise HTTPException(400, "Quyết định không hợp lệ")
+    now = datetime.now(timezone.utc)
+    processed: list[dict] = []
+    skipped: list[dict] = []
+    for aid in body.approval_ids:
+        ap = await db.get(ApprovalRecord, aid)
+        if not ap or ap.organization_id != sess.org.id:
+            skipped.append({"id": aid, "request_code": "", "reason": "Không tìm thấy hồ sơ"})
+            continue
+        r = await db.get(ServiceRequest, ap.request_id)
+        if ap.decision != "pending":
+            skipped.append({"id": aid, "request_code": r.request_code if r else "", "reason": "Đã quyết định trước đó"})
+            continue
+        if r and r.created_by_id == sess.user.id:
+            skipped.append({"id": aid, "request_code": r.request_code, "reason": "Không thể tự duyệt phiếu do chính mình tạo"})
+            continue
+        ap.decision, ap.comment, ap.decided_by_id, ap.decided_at = body.decision, body.comment, sess.user.id, now
+        if r:
+            r.status = body.decision
+            q = (await db.execute(select(Quote).where(Quote.request_id == r.id, Quote.version == ap.version))).scalar_one_or_none()
+            if q:
+                q.status = body.decision
+                from .quotes import sync_customer_active_quotes
+                await sync_customer_active_quotes(db, sess.org.id, q.customer_id)
+            db.add(AuditLog(
+                organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role,
+                action="approval.batch_decide", resource_type="request", resource_id=r.request_code,
+                metadata_json={"decision": body.decision, "version": ap.version},
+            ))
+            exc_info = (r.payload or {}).get("exception")
+            if body.decision == "approved" and isinstance(exc_info, dict):
+                creator = await db.get(User, r.created_by_id)
+                dec_code = await next_decision_code(db, sess.org.id)
+                db.add(BoardDecision(
+                    organization_id=sess.org.id, decision_code=dec_code, category="Ngoại lệ",
+                    exception_code=str(exc_info.get("code") or ""),
+                    title=f"Phê duyệt ngoại lệ {r.request_code}: {r.title}"[:260],
+                    summary="; ".join(exc_info.get("reasons") or []) or body.comment,
+                    owner_name=creator.full_name if creator else "",
+                    due_label=f"SLA {exc_info.get('sla_hours', 48)}h", status="open",
+                    decided_by_name=sess.user.full_name,
+                ))
+            processed.append({"id": aid, "request_code": r.request_code, "status": r.status})
+    await db.commit()
+    return {"ok": True, "processed": processed, "skipped": skipped}
+
+
+@router.get("/approvals/sla")
+async def approvals_sla(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
+    users = (await db.execute(select(User))).scalars().all()
+    names = {u.id: u.full_name for u in users}
+    apps = {a.app_key: a.name for a in (await db.execute(select(AppCatalogItem).where(
+        AppCatalogItem.organization_id == sess.org.id))).scalars().all()}
+    rows = await approval_rows(db, sess)
+    now = datetime.now(timezone.utc)
+    items: list[dict] = []
+    elapsed_all: list[float] = []
+    on_time_count = 0
+    overdue_count = 0
+    near_due_count = 0
+    pending_count = 0
+    decided_count = 0
+    for ap, r in rows:
+        exc = (r.payload or {}).get("exception") if isinstance(r.payload, dict) else None
+        sla_hours = int(exc.get("sla_hours") or 48) if isinstance(exc, dict) else 24
+        created = ap.created_at or now
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        end_dt = ap.decided_at or now
+        if end_dt.tzinfo is None:
+            end_dt = end_dt.replace(tzinfo=timezone.utc)
+        elapsed = max(0.0, round((end_dt - created).total_seconds() / 3600, 1))
+        elapsed_all.append(elapsed)
+        remaining = round(sla_hours - elapsed, 1)
+        if ap.decision == "pending":
+            pending_count += 1
+            if elapsed > sla_hours:
+                sla_status = "overdue"
+                overdue_count += 1
+            elif elapsed >= sla_hours * 0.75:
+                sla_status = "near_due"
+                near_due_count += 1
+                on_time_count += 1
+            else:
+                sla_status = "on_time"
+                on_time_count += 1
+        else:
+            decided_count += 1
+            if elapsed <= sla_hours:
+                sla_status = "met"
+                on_time_count += 1
+            else:
+                sla_status = "breached"
+        items.append({
+            "id": ap.id, "request_id": r.id, "request_code": r.request_code,
+            "title": r.title, "app_name": apps.get(r.app_key, r.app_key),
+            "created_by": names.get(r.created_by_id, ""), "decision": ap.decision,
+            "sla_hours": sla_hours, "elapsed_hours": elapsed, "remaining_hours": remaining,
+            "sla_status": sla_status, "has_exception": bool(exc), "created_at": iso(ap.created_at),
+        })
+    total = len(items)
+    avg_hours = round(sum(elapsed_all) / total, 1) if total else 0.0
+    on_time_rate = round(on_time_count * 100 / total, 1) if total else 100.0
+    return {
+        "summary": {
+            "total": total, "pending_count": pending_count, "decided_count": decided_count,
+            "avg_hours": avg_hours, "on_time_rate_pct": on_time_rate,
+            "overdue_count": overdue_count, "near_due_count": near_due_count,
+        },
+        "items": items,
+    }
 
 
 class Decision(BaseModel):

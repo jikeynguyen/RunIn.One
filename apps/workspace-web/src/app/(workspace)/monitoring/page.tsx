@@ -108,7 +108,7 @@ export default function MonitoringPage() {
                 <Badge tone={data.cores.litellm.online ? "green" : "red"}>{data.cores.litellm.online ? "Đang chạy" : "Mất kết nối"}</Badge>
               </div>
               <p className="text-xs text-ink-muted">Định tuyến AI, che PII &amp; kiểm soát ngân sách</p>
-              <p className="text-xs text-slate-600">Model mặc định: {data.cores.litellm.model}</p>
+              <p className="text-xs text-slate-600">Chế độ: {data.cores.litellm.model}</p>
             </div>
           </div>
         </Card>

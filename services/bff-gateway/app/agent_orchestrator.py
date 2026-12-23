@@ -104,9 +104,10 @@ async def call_local_agent(
     include_rag: bool = False,
     rag_query: str = "",
     expect_json: bool = False,
+    prefer_local: bool = False,
 ) -> dict:
-    """Invoke a configured Agent via LiteLLM and log TokenUsageLog."""
-    if settings.ai_mode != "local" and not settings.openai_api_key:
+    """Invoke a configured Agent via LiteLLM (Hybrid/Local/Cloud) and log TokenUsageLog."""
+    if settings.ai_mode not in ("local", "hybrid") and not settings.openai_api_key:
         return {"ok": False, "error": "AI chưa bật"}
 
     ag = (
@@ -140,13 +141,22 @@ async def call_local_agent(
     if rag_txt:
         sys_parts.append(rag_txt)
 
+    use_cloud = (
+        settings.ai_mode in ("cloud", "hybrid")
+        and bool(settings.openai_api_key)
+        and not prefer_local
+    )
+    model_alias = "runin-cloud" if use_cloud else "runin-local"
+    route = "cloud" if use_cloud else "local"
+    model_label = settings.cloud_model_label if use_cloud else settings.local_model_label
+
     try:
         async with httpx.AsyncClient(timeout=timeout) as cl:
             r = await cl.post(
                 settings.litellm_url + "/v1/chat/completions",
                 headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
                 json={
-                    "model": "runin-fast",
+                    "model": model_alias,
                     "messages": [
                         {"role": "system", "content": "\n\n".join(sys_parts)},
                         {"role": "user", "content": user_prompt},
@@ -155,6 +165,23 @@ async def call_local_agent(
                     "max_tokens": max_tokens,
                 },
             )
+            if r.status_code != 200 and use_cloud and settings.local_llm_url:
+                model_alias = "runin-local"
+                route = "local"
+                model_label = settings.local_model_label
+                r = await cl.post(
+                    settings.litellm_url + "/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+                    json={
+                        "model": model_alias,
+                        "messages": [
+                            {"role": "system", "content": "\n\n".join(sys_parts)},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                    },
+                )
         if r.status_code != 200:
             return {"ok": False, "error": f"LLM HTTP {r.status_code}", "agent_name": ag_name}
         data = r.json()
@@ -162,14 +189,13 @@ async def call_local_agent(
         usage = data.get("usage") or {}
         p_tok = int(usage.get("prompt_tokens") or 0)
         c_tok = int(usage.get("completion_tokens") or 0)
-        route = "local" if settings.ai_mode == "local" else "cloud"
         cost = 0 if route == "local" else round(p_tok * 0.15 + c_tok * 0.60)
         db.add(TokenUsageLog(
             organization_id=sess.org.id,
             user_id=sess.user.id,
             department=sess.user.department,
             agent_key=agent_key,
-            model=settings.llm_model_label,
+            model=model_label[:48],
             route_type=route,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,

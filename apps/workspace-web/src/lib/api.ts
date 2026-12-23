@@ -58,8 +58,8 @@ export interface ExceptionInfo {
   code: string; reasons: string[]; sla_hours: number; escalated_to: string; rule_ref?: string;
 }
 export interface ApprovalItem {
-  id: number; request_id: number; request_code: string; quote_id?: number | null; title: string; app_name: string; payload: Record<string, unknown>;
-  created_by: string; created_by_id: number; assigned_role?: string; exception?: ExceptionInfo | null;
+  id: number; request_id: number; request_code: string; app_key?: string; quote_id?: number | null; title: string; app_name: string; payload: Record<string, unknown>;
+  created_by: string; created_by_id: number; department?: string; assigned_role?: string; exception?: ExceptionInfo | null;
   version: number; decision: string; can_revise: boolean;
   previous_snapshot: ApprovalSnapshot | null; comment: string; decided_by: string | null; decided_at: string | null; created_at: string | null;
 }
@@ -129,6 +129,7 @@ export const LEVEL_LABEL: Record<string, string> = { public: "Công khai", inter
 export interface ChatThread { id: number; title: string; agent_key: string; updated_at: string | null }
 export interface ChatStep { label: string; detail?: string }
 export interface ChatDraft {
+  request_id?: number;
   request_code: string;
   title: string;
   status: string;
@@ -137,6 +138,40 @@ export interface ChatDraft {
   form_fields?: { label: string; value: string }[];
   summary_text?: string;
   exception?: { code: string; reasons?: string[] } | null;
+}
+export interface ChatAttachmentItem {
+  attachment_id: string;
+  filename: string;
+  size_bytes: number;
+  excerpt_preview: string;
+  extracted_text: string;
+}
+export interface SlaItem {
+  id: number;
+  request_id: number;
+  request_code: string;
+  title: string;
+  app_name: string;
+  created_by: string;
+  decision: string;
+  sla_hours: number;
+  elapsed_hours: number;
+  remaining_hours: number;
+  sla_status: "on_time" | "near_due" | "overdue" | "met" | "breached";
+  has_exception: boolean;
+  created_at: string | null;
+}
+export interface SlaResponse {
+  summary: {
+    total: number;
+    pending_count: number;
+    decided_count: number;
+    avg_hours: number;
+    on_time_rate_pct: number;
+    overdue_count: number;
+    near_due_count: number;
+  };
+  items: SlaItem[];
 }
 export interface ChatMsg {
   id: number | string; role: "user" | "assistant"; content: string; steps?: ChatStep[]; citations?: CitationHit[]; draft?: ChatDraft | null;

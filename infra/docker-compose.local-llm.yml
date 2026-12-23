@@ -15,14 +15,14 @@ services:
 
   litellm:
     volumes:
-      - ./litellm/config.local.yaml:/app/config.yaml:ro
+      - ./litellm/config.hybrid.yaml:/app/config.yaml:ro
     depends_on:
       - ollama
 
   bff-gateway:
     environment:
-      AI_MODE: local
-      LLM_MODEL_LABEL: "qwen2.5:3b (Local Ollama)"
+      AI_MODE: hybrid
+      LLM_MODEL_LABEL: "Hybrid (Ollama qwen2.5:3b + Cloud)"
       LOCAL_LLM_URL: http://ollama:11434
       LLM_TIMEOUT_SECONDS: "120"
     depends_on:

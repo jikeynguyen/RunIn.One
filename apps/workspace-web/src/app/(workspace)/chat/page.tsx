@@ -3,19 +3,20 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Bot, CheckCircle2, Loader2, MessageSquarePlus, Send, Sparkles } from "lucide-react";
+import { Bot, CheckCircle2, FileDown, Loader2, MessageSquarePlus, Paperclip, Pencil, Send, Sparkles, X } from "lucide-react";
 import * as D from "@radix-ui/react-dialog";
-import { api, type Agent, type ChatMsg, type ChatStep, type ChatThread, type CitationHit, type ChatDraft } from "@/lib/api";
+import { api, type Agent, type ChatAttachmentItem, type ChatMsg, type ChatStep, type ChatThread, type CitationHit, type ChatDraft } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { Button } from "@/components/ui/button";
 import { SheetContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { cn, fmtDate } from "@/lib/utils";
 
 const STARTERS = [
   "Mức chi khách sạn tối đa theo quy chế là bao nhiêu?",
-  "Khách hàng nào đang có báo giá mở?",
+  "Khách hàng nào đang có báo giá mở và công nợ quá hạn?",
   "Điều kiện duyệt báo giá là gì?",
   "Tạo đề nghị điều xe khảo sát trường An Linh sáng mai 8h, 4 người",
 ];
@@ -40,9 +41,13 @@ function ChatInner() {
   const [useKb, setUseKb] = useState(true);
   const [useData, setUseData] = useState(true);
   const [useAgenticos, setUseAgenticos] = useState(false);
+  const [aiPref, setAiPref] = useState<"auto" | "local" | "cloud">("auto");
+  const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [list, setList] = useState(false);
   const [err, setErr] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs]);
 
@@ -54,89 +59,142 @@ function ChatInner() {
     setList(false);
   }, [agentKey]);
 
-  const fresh = () => { setThreadId(null); setMsgs([]); setErr(""); setList(false); };
+  const fresh = () => { setThreadId(null); setMsgs([]); setErr(""); setList(false); setAttachments([]); };
+
+  async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
+    setUploading(true);
+    setErr("");
+    try {
+      for (const f of files.slice(0, 3)) {
+        const fd = new FormData();
+        fd.append("file", f);
+        const r = await fetch("/api/v1/chat/attachments", { method: "POST", body: fd, credentials: "include" });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          throw new Error(j.detail || `Không tải được ${f.name}`);
+        }
+        const item: ChatAttachmentItem = await r.json();
+        setAttachments((prev) => [...prev, item]);
+      }
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Không tải được tệp đính kèm");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
 
   async function send(text: string) {
     const q = text.trim();
     if (!q || busy) return;
+    const usedAttachments = [...attachments];
     setInput("");
+    setAttachments([]);
     setErr("");
     setBusy(true);
-    const mid = "a-" + Date.now();
-    setMsgs((m) => [...m, { id: "u-" + Date.now(), role: "user", content: q }, { id: mid, role: "assistant", content: "", steps: [], citations: [], streaming: true }]);
-    const patch = (fn: (m: ChatMsg) => ChatMsg) => setMsgs((all) => all.map((m) => (m.id === mid ? fn(m) : m)));
+    const aid = `a-${Date.now()}`;
+    const displayMsg = usedAttachments.length
+      ? `${q}\n\n📎 Đính kèm: ${usedAttachments.map((a) => a.filename).join(", ")}`
+      : q;
+    setMsgs((m) => [...m, { id: `u-${Date.now()}`, role: "user", content: displayMsg }, { id: aid, role: "assistant", content: "", steps: [], citations: [], streaming: true }]);
     try {
-      const res = await fetch("/api/v1/chat/stream", {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ thread_id: threadId, agent_key: agentKey, message: q, use_knowledge: useKb, use_enterprise_data: useData, use_agenticos: useAgenticos }),
+      const r = await fetch("/api/v1/chat/stream", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          thread_id: threadId,
+          agent_key: agentKey,
+          message: q,
+          use_knowledge: useKb,
+          use_enterprise_data: useData,
+          use_agenticos: useAgenticos,
+          ai_preference: aiPref,
+          attachments: usedAttachments.map((a) => ({ filename: a.filename, extracted_text: a.extracted_text })),
+        }),
       });
-      if (!res.ok || !res.body) {
-        let detail = "Không gửi được câu hỏi";
-        try { detail = (await res.json()).detail ?? detail; } catch {}
-        throw new Error(detail);
-      }
-      const reader = res.body.getReader();
+      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail || "Không kết nối được dịch vụ AI");
+      const reader = r.body.getReader();
       const dec = new TextDecoder();
       let buf = "";
-      for (;;) {
+      let ev = "";
+      const patch = (fn: (prev: ChatMsg) => ChatMsg) => setMsgs((ms) => ms.map((x) => (x.id === aid ? fn(x) : x)));
+      while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buf += dec.decode(value, { stream: true });
-        const blocks = buf.split("\n\n");
-        buf = blocks.pop() ?? "";
-        for (const b of blocks) {
-          const [e, d] = b.split("\n");
-          if (!d) continue;
-          const ev = e.slice(7);
-          const data = JSON.parse(d.slice(6));
-          if (ev === "start") setThreadId(data.thread_id);
-          else if (ev === "step" && data.state !== "running") patch((m) => ({ ...m, steps: [...(m.steps ?? []), { label: data.label, detail: data.detail }] }));
-          else if (ev === "citations") patch((m) => ({ ...m, citations: data.citations }));
-          else if (ev === "delta") patch((m) => ({ ...m, content: m.content + data.text }));
-          else if (ev === "draft") patch((m) => ({ ...m, draft: data }));
-          else if (ev === "done") patch((m) => ({ ...m, streaming: false, model_used: data.model_used, tokens: data.prompt_tokens + data.completion_tokens, route_type: data.route_type, agenticos_run_id: data.agenticos_run_id }));
+        for (const line of buf.split("\n")) {
+          if (line.startsWith("event:")) ev = line.slice(6).trim();
+          else if (line.startsWith("data:")) {
+            const data = JSON.parse(line.slice(5).trim());
+            if (ev === "start" && data.thread_id) setThreadId(data.thread_id);
+            else if (ev === "step") {
+              patch((x) => ({
+                ...x,
+                steps: data.state === "running"
+                  ? [...(x.steps ?? []), { label: data.label }]
+                  : [...(x.steps ?? []).filter((s) => !(s.label === data.label && !s.detail)), data],
+              }));
+            } else if (ev === "citations") patch((x) => ({ ...x, citations: data.citations }));
+            else if (ev === "draft") patch((x) => ({ ...x, draft: data }));
+            else if (ev === "delta") patch((x) => ({ ...x, content: x.content + data.text }));
+            else if (ev === "done") patch((x) => ({
+              ...x, streaming: false, model_used: data.model_used,
+              tokens: (data.prompt_tokens ?? 0) + (data.completion_tokens ?? 0),
+              route_type: data.route_type, agenticos_run_id: data.agenticos_run_id,
+            }));
+          }
         }
+        buf = buf.slice(buf.lastIndexOf("\n") + 1);
       }
       await threads.reload();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Có lỗi xảy ra");
-      setMsgs((all) => all.filter((m) => m.id !== mid));
+      setErr(e instanceof Error ? e.message : "Lỗi gọi AI");
+      setMsgs((ms) => ms.filter((x) => x.id !== aid));
     } finally {
       setBusy(false);
-      patch((m) => ({ ...m, streaming: false }));
     }
   }
 
-  const agentName = agents.data?.agents.find((a) => a.agent_key === agentKey)?.name ?? "Agent";
-  const sidebar = (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="p-3 pr-12 md:pr-3"><Button variant="outline" className="w-full" onClick={fresh}><MessageSquarePlus size={15} /> Trò chuyện mới</Button></div>
-      <ul className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {threads.data?.threads.map((t) => (
+  function updateDraftInMsg(msgId: number | string, nextDraft: ChatDraft) {
+    setMsgs((ms) => ms.map((x) => (x.id === msgId ? { ...x, draft: nextDraft } : x)));
+  }
+
+  const agentName = agents.data?.agents.find((a) => a.agent_key === agentKey)?.name ?? "Trợ lý doanh nghiệp";
+  const threadList = (
+    <div className="flex h-full flex-col">
+      <div className="border-b border-line p-3"><Button variant="outline" className="w-full" onClick={fresh}><MessageSquarePlus size={15} /> Trò chuyện mới</Button></div>
+      <ul className="scroll-thin flex-1 space-y-0.5 overflow-y-auto p-2">
+        {(threads.data?.threads ?? []).map((t) => (
           <li key={t.id}>
-            <button onClick={() => void open(t.id)} className={cn("w-full rounded-md px-3 py-2 text-left hover:bg-slate-100", threadId === t.id && "bg-brand-50")}>
-              <span className="block truncate text-sm">{t.title || "Cuộc trò chuyện"}</span>
+            <button onClick={() => void open(t.id)} className={cn("w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-slate-100", threadId === t.id && "bg-brand-50 text-brand")}>
+              <span className="block truncate font-medium">{t.title}</span>
               <span className="text-2xs text-ink-muted">{fmtDate(t.updated_at)}</span>
             </button>
           </li>
         ))}
-        {threads.data && threads.data.threads.length === 0 && <li className="px-3 py-4 text-xs text-ink-muted">Chưa có cuộc trò chuyện nào.</li>}
+        {threads.data?.threads.length === 0 && <li className="px-2.5 py-4 text-center text-xs text-ink-muted">Chưa có lịch sử</li>}
       </ul>
     </div>
   );
 
   return (
-    <div className="absolute inset-0 flex min-h-0">
-      <aside className="hidden w-60 shrink-0 border-r border-line bg-sidebar md:block">{sidebar}</aside>
-      <D.Root open={list} onOpenChange={setList}>
-        <SheetContent side="left" title="Cuộc trò chuyện" className="bg-sidebar md:hidden">{sidebar}</SheetContent>
-      </D.Root>
+    <div className="flex h-[calc(100vh-3.5rem)] min-h-0">
+      <aside className="hidden w-64 shrink-0 border-r border-line bg-white md:block">{threadList}</aside>
+      <D.Root open={list} onOpenChange={setList}><SheetContent title="Lịch sử trò chuyện" side="left">{threadList}</SheetContent></D.Root>
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2.5">
           <Button variant="outline" size="sm" className="md:hidden" onClick={() => setList(true)}>Lịch sử</Button>
-          <select value={agentKey} onChange={(e) => { setAgentKey(e.target.value); fresh(); }} aria-label="Chọn Agent" className="h-8 max-w-[180px] rounded-md border border-line bg-white px-2 text-xs">
-            {agents.data?.agents.filter((a) => a.enabled).map((a) => <option key={a.agent_key} value={a.agent_key}>{a.name}</option>)}
+          <select value={agentKey} onChange={(e) => setAgentKey(e.target.value)} aria-label="Chọn Agent" className="h-8 rounded-md border border-line bg-white px-2 text-sm font-medium">
+            {(agents.data?.agents ?? []).map((a) => <option key={a.agent_key} value={a.agent_key}>{a.name}</option>)}
+          </select>
+          <select value={aiPref} onChange={(e) => setAiPref(e.target.value as "auto" | "local" | "cloud")} aria-label="Chế độ AI" className="h-8 rounded-md border border-line bg-white px-2 text-xs">
+            <option value="auto">Tự động (Hybrid)</option>
+            <option value="local">Chỉ AI Local (0đ)</option>
+            <option value="cloud">Cloud nâng cao</option>
           </select>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useKb} onChange={(e) => setUseKb(e.target.checked)} /> Kho tri thức</label>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useData} onChange={(e) => setUseData(e.target.checked)} /> Dữ liệu doanh nghiệp</label>
@@ -148,14 +206,14 @@ function ChatInner() {
             <div className="mx-auto max-w-xl pt-6 text-center">
               <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-brand-50 text-brand"><Bot size={22} /></span>
               <h1 className="mt-3 text-title font-semibold">{agentName}</h1>
-              <p className="mt-1 text-sm text-ink-muted">Hỏi một lần. Câu trả lời dẫn nguồn, việc gửi ra ngoài luôn cần người duyệt.</p>
+              <p className="mt-1 text-sm text-ink-muted">Hỏi một lần hoặc đính kèm file PDF/Word/Excel/Ảnh. Phiếu nháp có thể sửa và xuất PDF ngay.</p>
               <div className="mt-5 grid gap-2 sm:grid-cols-2">
                 {STARTERS.map((s) => <button key={s} onClick={() => void send(s)} className="rounded-lg border border-line px-3 py-2.5 text-left text-sm hover:border-brand/40 hover:bg-brand-50/50">{s}</button>)}
               </div>
             </div>
           ) : (
             <div className="mx-auto max-w-3xl space-y-4">
-              {msgs.map((m) => <Bubble key={m.id} m={m} />)}
+              {msgs.map((m) => <Bubble key={m.id} m={m} onDraftUpdated={(d) => updateDraftInMsg(m.id, d)} />)}
               <div ref={bottom} />
             </div>
           )}
@@ -163,13 +221,35 @@ function ChatInner() {
 
         <div className="border-t border-line bg-white px-3 py-3 sm:px-6">
           {err && <p role="alert" className="mx-auto mb-2 max-w-3xl rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
+          {attachments.length > 0 && (
+            <div className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-1.5">
+              {attachments.map((a) => (
+                <span key={a.attachment_id} className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs text-brand-900">
+                  <Paperclip size={11} />
+                  <span className="max-w-[180px] truncate">{a.filename}</span>
+                  <button type="button" onClick={() => setAttachments((p) => p.filter((x) => x.attachment_id !== a.attachment_id))} aria-label={`Bỏ ${a.filename}`}><X size={12} /></button>
+                </span>
+              ))}
+            </div>
+          )}
           <form onSubmit={(e) => { e.preventDefault(); void send(input); }} className="mx-auto flex max-w-3xl items-end gap-2">
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp"
+              className="hidden"
+              onChange={(e) => void onPickFiles(e)}
+            />
+            <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading || busy} aria-label="Đính kèm tệp" title="Đính kèm PDF, Word, Excel, Ảnh">
+              {uploading ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
+            </Button>
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
               rows={1}
-              placeholder="Nhập câu hỏi… (Enter để gửi, Shift+Enter xuống dòng)"
+              placeholder="Nhập câu hỏi hoặc yêu cầu lập phiếu… (Enter để gửi)"
               aria-label="Câu hỏi"
               className="max-h-32 min-h-9 w-full resize-none rounded-md border border-line px-3 py-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20"
             />
@@ -181,7 +261,42 @@ function ChatInner() {
   );
 }
 
-function Bubble({ m }: { m: ChatMsg }) {
+function Bubble({ m, onDraftUpdated }: { m: ChatMsg; onDraftUpdated: (d: ChatDraft) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(m.draft?.title ?? "");
+  const [editFields, setEditFields] = useState<{ label: string; value: string }[]>(m.draft?.form_fields ?? []);
+  const [saving, setSaving] = useState(false);
+  const [editErr, setEditErr] = useState("");
+
+  useEffect(() => {
+    if (m.draft) {
+      setEditTitle(m.draft.title);
+      setEditFields(m.draft.form_fields ?? []);
+    }
+  }, [m.draft]);
+
+  async function saveDraftEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!m.draft?.request_id) return;
+    setSaving(true);
+    setEditErr("");
+    try {
+      await api(`/requests/${m.draft.request_id}`, {
+        method: "PATCH",
+        json: {
+          title: editTitle,
+          fields: { form_fields: editFields },
+        },
+      });
+      onDraftUpdated({ ...m.draft, title: editTitle, form_fields: editFields });
+      setEditing(false);
+    } catch (ex) {
+      setEditErr(ex instanceof Error ? ex.message : "Không lưu được thay đổi");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (m.role === "user") {
     return <div className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-brand px-4 py-2 text-sm text-white">{m.content}</p></div>;
   }
@@ -208,21 +323,63 @@ function Bubble({ m }: { m: ChatMsg }) {
                   {m.draft.status === "pending_approval" ? "Chờ phê duyệt" : "Bản nháp"}
                 </Badge>
               </div>
-              <Link href={`/approvals?code=${encodeURIComponent(m.draft.request_code)}`} className="text-xs font-medium text-emerald-800 underline hover:text-emerald-950">
-                Mở phiếu trên Phê duyệt →
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                {m.draft.request_id && !editing && (
+                  <>
+                    <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-brand">
+                      <Pencil size={11} /> Sửa phiếu
+                    </button>
+                    <a href={`/api/v1/requests/${m.draft.request_id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+                      <FileDown size={12} /> PDF
+                    </a>
+                  </>
+                )}
+                <Link href={`/approvals?code=${encodeURIComponent(m.draft.request_code)}`} className="text-xs font-medium text-emerald-800 underline hover:text-emerald-950">
+                  Mở trên Phê duyệt →
+                </Link>
+              </div>
             </div>
-            <p className="mt-2 font-semibold text-slate-900">{m.draft.title}</p>
-            {m.draft.form_fields && m.draft.form_fields.length > 0 && (
-              <dl className="mt-2 grid gap-x-4 gap-y-1.5 rounded-md border border-emerald-200/80 bg-white/90 px-3 py-2 text-xs sm:grid-cols-2">
-                {m.draft.form_fields.map((f, idx) => (
-                  <div key={idx} className="min-w-0">
-                    <dt className="text-ink-muted">{f.label}</dt>
-                    <dd className="font-medium text-slate-800 break-words">{f.value}</dd>
-                  </div>
-                ))}
-              </dl>
+
+            {editing ? (
+              <form onSubmit={(e) => void saveDraftEdit(e)} className="mt-2.5 space-y-2 rounded-md border border-emerald-200 bg-white p-2.5 text-xs">
+                <div>
+                  <span className="text-ink-muted">Tiêu đề phiếu</span>
+                  <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="mt-0.5 h-8 text-xs" required />
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {editFields.map((f, idx) => (
+                    <div key={idx}>
+                      <span className="text-ink-muted">{f.label}</span>
+                      <Input
+                        value={f.value}
+                        onChange={(e) => setEditFields((prev) => prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)))}
+                        className="mt-0.5 h-8 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+                {editErr && <p className="text-red-700">{editErr}</p>}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>Hủy</Button>
+                  <Button type="submit" size="sm" disabled={saving}>{saving ? "Đang lưu…" : "Lưu phiếu"}</Button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <p className="mt-2 font-semibold text-slate-900">{m.draft.title}</p>
+                {m.draft.form_fields && m.draft.form_fields.length > 0 && (
+                  <dl className="mt-2 grid gap-x-4 gap-y-1.5 rounded-md border border-emerald-200/80 bg-white/90 px-3 py-2 text-xs sm:grid-cols-2">
+                    {m.draft.form_fields.map((f, idx) => (
+                      <div key={idx} className="min-w-0">
+                        <dt className="text-ink-muted">{f.label}</dt>
+                        <dd className="font-medium text-slate-800 break-words">{f.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </>
             )}
+
             {m.draft.exception && (
               <p className="mt-2 rounded bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700">
                 Ngoại lệ vượt ngưỡng · {m.draft.exception.code}
@@ -242,6 +399,7 @@ function Bubble({ m }: { m: ChatMsg }) {
         {!m.streaming && m.model_used && (
           <p className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-muted">
             <Badge>{m.model_used}</Badge>
+            {m.route_type === "local" && <Badge tone="green">Local 0đ</Badge>}
             {m.route_type === "agenticos" && <Badge tone="green">AgenticOS</Badge>}
             <span>{m.tokens ? `${m.tokens} token` : "tra cứu trực tiếp, 0 token"}</span>
           </p>
