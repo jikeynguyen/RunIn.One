@@ -599,3 +599,39 @@ class AiJobRun(Base):
     status: Mapped[str] = mapped_column(String(24), default="done")
     result_text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThreadMemoryFact(Base):
+    """Structured Mem0-style persistent memory extracted per conversation thread."""
+    __tablename__ = "thread_memory_facts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("chat_threads.id"), unique=True, index=True)
+    facts_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    summary_text: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AgentRunTrace(Base):
+    """OpenTelemetry-style execution trace and post-generation evaluation log."""
+    __tablename__ = "agent_run_traces"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trace_id: Mapped[str] = mapped_column(String(36), index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_role: Mapped[str] = mapped_column(String(16), default="staff")
+    thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    intent: Mapped[str] = mapped_column(String(40), default="general")
+    persona: Mapped[str] = mapped_column(String(120), default="")
+    prompt_preview: Mapped[str] = mapped_column(String(240), default="")
+    agent_keys_json: Mapped[list] = mapped_column(JSONB, default=list)
+    spans_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    kb_count: Mapped[int] = mapped_column(Integer, default=0)
+    web_count: Mapped[int] = mapped_column(Integer, default=0)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    eval_score: Mapped[int] = mapped_column(Integer, default=100)
+    eval_flags_json: Mapped[list] = mapped_column(JSONB, default=list)
+    route_type: Mapped[str] = mapped_column(String(16), default="local")
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

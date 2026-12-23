@@ -185,7 +185,7 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       S3_BUCKET: runin-docs
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LOCAL_EMBED_MODEL: intfloat/multilingual-e5-small
+      LOCAL_EMBED_MODEL: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
       ASSETS_DIR: /srv/assets
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://runin.one}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}

@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     docling_serve_url: str = ""
     litellm_master_key: str = "sk-runin-dev-litellm"
     mcp_gateway_url: str = "http://mcp-gateway:8200"
-    local_embed_model: str = "intfloat/multilingual-e5-small"
+    local_embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     assets_dir: str = "/srv/assets"
     public_base_url: str = "https://runin.one"
     google_oauth_client_id: str = ""

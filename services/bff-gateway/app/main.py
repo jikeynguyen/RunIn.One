@@ -87,6 +87,12 @@ async def lifespan(_: FastAPI):
             "UPDATE approval_records ar SET payload_snapshot = jsonb_build_object('title', sr.title, 'payload', sr.payload) "
             "FROM service_requests sr WHERE ar.request_id = sr.id AND (ar.payload_snapshot IS NULL OR ar.payload_snapshot = '{}'::jsonb)"
         ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_doc_chunks_emb_hnsw ON document_chunks USING hnsw (embedding vector_cosine_ops)"
+        ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_doc_chunks_fts_gin ON document_chunks USING gin (to_tsvector('simple', content_normalized))"
+        ))
     async with SessionLocal() as db:
         await seed(db)
         await seed_knowledge(db)

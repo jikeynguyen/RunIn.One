@@ -234,6 +234,20 @@ export interface MonitoringSummary {
   mcp_adapters: { id: string; name: string; status: string }[]; cores?: MonitoringCores;
   services_health?: Record<string, string>; scope: string;
 }
+export interface AgentTraceItem {
+  id: number; trace_id: string; user_role: string; thread_id: number | null;
+  intent: string; persona: string; prompt_preview: string; agent_keys: string[];
+  spans: Record<string, number>; kb_count: number; web_count: number;
+  tokens: number; eval_score: number; eval_flags: string[]; route_type: string;
+  status: string; created_at: string | null;
+}
+export interface EvalSummary {
+  total_traces: number; avg_total_ms: number; p50_total_ms: number; p95_total_ms: number;
+  avg_ttft_ms: number; avg_eval_score: number; clean_pass_rate_pct: number;
+  rag_hit_rate_pct: number; web_hit_rate_pct: number; rbac_blocks: number;
+  embedder: { model: string; neural_active: boolean; dim: number };
+  by_intent: { intent: string; count: number; avg_ms: number; avg_score: number }[];
+}
 export interface AuditLogItem {
   id: number; action: string; action_label: string; actor_name: string; actor_email: string;
   actor_role: string; resource_type: string; resource_id: string; metadata: Record<string, unknown>; created_at: string | null;

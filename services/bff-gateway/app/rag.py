@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unicodedata
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import storage
@@ -345,11 +345,23 @@ def _get_embedder():
     return _EMBEDDER
 
 
+def get_embedder_info() -> dict:
+    return {
+        "model": settings.local_embed_model,
+        "neural_active": _get_embedder() is not None,
+        "dim": DIM,
+    }
+
+
 def embed_text(text: str, is_query: bool = False) -> list[float]:
     embedder = _get_embedder()
     if embedder is not None:
-        prefix = "query: " if is_query else "passage: "
-        vec = next(embedder.embed([prefix + text[:6000]]))
+        if "e5" in settings.local_embed_model.lower():
+            prefix = "query: " if is_query else "passage: "
+            payload = prefix + text[:6000]
+        else:
+            payload = text[:6000]
+        vec = next(embedder.embed([payload]))
         return [float(x) for x in vec]
     return _hash_embed(text)
 
@@ -357,7 +369,10 @@ def embed_text(text: str, is_query: bool = False) -> list[float]:
 # ----------------------------------------------------------------- ingestion
 async def ingest_version(db: AsyncSession, doc: Document, uploader_id: int, filename: str, data: bytes, mime: str) -> int:
     sections = split_long(await asyncio.to_thread(extract_sections, filename, data))
-    vectors = [await asyncio.to_thread(embed_text, f"{t}\n{c}") for t, _, c in sections]
+    vectors = [
+        await asyncio.to_thread(embed_text, f"[Tài liệu: {doc.title} | Mục: {t}]\n{c}", False)
+        for t, _, c in sections
+    ]
     version = doc.current_version
     key = f"{doc.organization_id}/{doc.id}/v{version}/{filename}"
     try:
@@ -409,12 +424,31 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
         out["grounded_answer"] = "Không tìm thấy căn cứ trong các tài liệu đang chọn hoặc bạn không có quyền đọc tài liệu liên quan."
         return out
     qvec = await asyncio.to_thread(embed_text, query, True)
-    using_e5 = _get_embedder() is not None
+    using_neural = _get_embedder() is not None
     doc_codes = re.findall(r"\b(?:hc|tc|hd|cos|bod|st|bmdt)[-_]?\d+\b", normalize(query))
     by_id = {d.id: d for d in docs}
     dist = DocumentChunk.embedding.cosine_distance(qvec).label("dist")
     rows = (await db.execute(select(DocumentChunk, dist).where(DocumentChunk.document_id.in_(by_id.keys()))
-                             .order_by(dist).limit(200))).all()
+                             .order_by(dist).limit(40))).all()
+
+    fts_ranks: dict[int, int] = {}
+    if qtok:
+        try:
+            fts_q = " ".join(qtok[:10])
+            fts_rows = (await db.execute(
+                select(DocumentChunk.id)
+                .where(
+                    DocumentChunk.document_id.in_(by_id.keys()),
+                    text("to_tsvector('simple', content_normalized) @@ plainto_tsquery('simple', :fq)"),
+                )
+                .params(fq=fts_q)
+                .order_by(text("ts_rank_cd(to_tsvector('simple', content_normalized), plainto_tsquery('simple', :fq)) DESC"))
+                .limit(40)
+            )).all()
+            fts_ranks = {row[0]: r_idx for r_idx, row in enumerate(fts_rows, 1)}
+        except Exception:
+            fts_ranks = {}
+
     candidates = []
     for vec_rank, (ch, d) in enumerate(rows, 1):
         doc = by_id[ch.document_id]
@@ -427,19 +461,23 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
         sim = 1.0 - float(d)
         bigrams = sum(1 for a, b in zip(qtok, qtok[1:]) if f"{a} {b}" in ch.content_normalized)
         code_match = bool(doc_codes) and any(c.replace("-", "") in hay_norm.replace("-", "") for c in doc_codes)
-        if using_e5:
-            keep = code_match or sim >= 0.81 or (sim >= 0.77 and bigrams >= 1 and kw >= 0.35)
+        if using_neural:
+            keep = code_match or sim >= 0.56 or (sim >= 0.44 and (bigrams >= 1 or kw >= 0.40))
         else:
             keep = code_match or sim >= 0.42 or (sim >= 0.31 and bigrams >= 1 and kw >= 0.35)
         if not keep:
             continue
-        lex_key = kw + min(0.25, 0.08 * bigrams) + (0.5 if code_match else 0.0)
-        candidates.append({"vec_rank": vec_rank, "lex_key": lex_key, "sim": sim, "code_match": code_match, "ch": ch, "doc": doc})
+        lex_key = kw + min(0.25, 0.08 * bigrams) + (0.5 if code_match else 0.0) + (0.2 if ch.id in fts_ranks else 0.0)
+        candidates.append({"vec_rank": vec_rank, "fts_rank": fts_ranks.get(ch.id), "lex_key": lex_key, "sim": sim, "code_match": code_match, "ch": ch, "doc": doc})
 
     candidates.sort(key=lambda x: (-x["lex_key"], -x["sim"]))
     scored = []
     for lex_rank, item in enumerate(candidates, 1):
-        rrf = (1.0 / (60 + item["vec_rank"])) + (1.0 / (60 + lex_rank)) + (0.02 if item["code_match"] else 0.0)
+        rrf = (1.0 / (60 + item["vec_rank"])) + (1.0 / (60 + lex_rank))
+        if item["fts_rank"]:
+            rrf += 0.6 / (60 + item["fts_rank"])
+        if item["code_match"]:
+            rrf += 0.02
         scored.append((rrf, item["ch"], item["doc"]))
     scored.sort(key=lambda x: -x[0])
     picked: list[tuple[float, DocumentChunk, Document]] = []
@@ -473,15 +511,18 @@ async def hybrid_search(db: AsyncSession, sess, query: str, collection_id: int |
 
 
 async def reindex_all_documents(db: AsyncSession) -> None:
-    """Re-embed all existing chunks with local ONNX multilingual-e5-small once."""
+    """Re-embed all existing chunks with local ONNX neural embedder once per model."""
     if _get_embedder() is None:
         return
     orgs = (await db.execute(select(Organization))).scalars().all()
     if all((o.settings_json or {}).get("rag_embed_model") == settings.local_embed_model for o in orgs):
         return
+    docs = {d.id: d for d in (await db.execute(select(Document))).scalars().all()}
     chunks = (await db.execute(select(DocumentChunk))).scalars().all()
     for ch in chunks:
-        ch.embedding = await asyncio.to_thread(embed_text, f"{ch.section_title}\n{ch.content}", False)
+        doc = docs.get(ch.document_id)
+        title_ctx = f"[Tài liệu: {doc.title} | Mục: {ch.section_title}]\n" if doc else f"{ch.section_title}\n"
+        ch.embedding = await asyncio.to_thread(embed_text, f"{title_ctx}{ch.content}", False)
     for o in orgs:
         s = dict(o.settings_json or {})
         s["rag_embed_model"] = settings.local_embed_model

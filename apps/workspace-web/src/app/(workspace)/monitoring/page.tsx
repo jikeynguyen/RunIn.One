@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
-import { api, type MonitoringSummary, type SyncNocoBaseResult } from "@/lib/api";
+import { api, type AgentTraceItem, type EvalSummary, type MonitoringSummary, type SyncNocoBaseResult } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,8 @@ function Table({ title, rows }: { title: string; rows: MonitoringSummary["by_dep
 
 export default function MonitoringPage() {
   const { data, loading, reload } = useFetch<MonitoringSummary>("/monitoring/summary");
+  const { data: evalSum, reload: reloadEval } = useFetch<EvalSummary>("/monitoring/eval-summary");
+  const { data: traceRes, reload: reloadTraces } = useFetch<{ traces: AgentTraceItem[] }>("/monitoring/traces?limit=15");
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState("");
 
@@ -150,6 +152,81 @@ export default function MonitoringPage() {
         </ul>
         <p className="px-4 pb-3 text-xs text-ink-muted">Khi khách cấp khóa API, bật kết nối tại đây và các Agent dùng ngay, không cần sửa mã. <Link href="/agents" className="text-brand">Xem Agent</Link></p>
       </Card>
+
+      {evalSum && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>Giám sát Chất lượng Agent &amp; Traces (Observability &amp; Eval)</CardTitle>
+            <div className="flex items-center gap-2">
+              <Badge tone={evalSum.embedder.neural_active ? "green" : "amber"}>
+                {evalSum.embedder.neural_active ? `Neural RAG · ${evalSum.embedder.model.split("/").pop()} (${evalSum.embedder.dim}d)` : "RAG Hash Fallback"}
+              </Badge>
+              <Button size="sm" variant="outline" onClick={() => { void reloadEval(); void reloadTraces(); }}>
+                <RefreshCw size={12} /> Làm mới
+              </Button>
+            </div>
+          </CardHeader>
+          <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
+            <div className="rounded-md border border-line p-3">
+              <p className="text-title font-semibold tabular-nums">{evalSum.avg_eval_score}/100</p>
+              <p className="text-xs text-ink-muted">Điểm Eval TB ({evalSum.total_traces} traces)</p>
+            </div>
+            <div className="rounded-md border border-line p-3">
+              <p className="text-title font-semibold tabular-nums">{(evalSum.avg_total_ms / 1000).toFixed(1)}s</p>
+              <p className="text-xs text-ink-muted">Độ trễ TB (P50: {(evalSum.p50_total_ms / 1000).toFixed(1)}s · TTFT: {(evalSum.avg_ttft_ms / 1000).toFixed(1)}s)</p>
+            </div>
+            <div className="rounded-md border border-line p-3">
+              <p className="text-title font-semibold tabular-nums">{evalSum.clean_pass_rate_pct}%</p>
+              <p className="text-xs text-ink-muted">Tỷ lệ sạch ảo giác &amp; RBAC</p>
+            </div>
+            <div className="rounded-md border border-line p-3">
+              <p className="text-title font-semibold tabular-nums">{evalSum.rag_hit_rate_pct}% / {evalSum.web_hit_rate_pct}%</p>
+              <p className="text-xs text-ink-muted">Tỷ lệ gọi RAG / Internet · Chặn RBAC: {evalSum.rbac_blocks}</p>
+            </div>
+          </div>
+
+          {traceRes && traceRes.traces.length > 0 && (
+            <div className="overflow-x-auto border-t border-line">
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead className="bg-slate-50 text-ink-muted">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">Trace</th>
+                    <th className="px-4 py-2 font-medium">Vai trò · Intent</th>
+                    <th className="px-4 py-2 font-medium">Câu hỏi</th>
+                    <th className="px-4 py-2 font-medium">Spans (ms)</th>
+                    <th className="px-4 py-2 text-right font-medium">KB/Web</th>
+                    <th className="px-4 py-2 text-right font-medium">Eval</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {traceRes.traces.map((tr) => (
+                    <tr key={tr.id}>
+                      <td className="px-4 py-2 font-mono text-[11px] text-slate-500">{tr.trace_id}</td>
+                      <td className="px-4 py-2">
+                        <Badge tone="blue">{tr.user_role}</Badge>{" "}
+                        <span className="font-mono text-[11px] text-slate-700">{tr.intent}</span>
+                      </td>
+                      <td className="px-4 py-2 max-w-[260px] truncate" title={tr.prompt_preview}>{tr.prompt_preview}</td>
+                      <td className="px-4 py-2 font-mono text-[11px] text-slate-600">
+                        {tr.spans.total_ms ? `${(tr.spans.total_ms / 1000).toFixed(1)}s` : "-"}
+                        {tr.spans.rag_ms ? ` · rag:${tr.spans.rag_ms}` : ""}
+                        {tr.spans.web_ms ? ` · web:${tr.spans.web_ms}` : ""}
+                        {tr.spans.llm_ttft_ms ? ` · ttft:${tr.spans.llm_ttft_ms}` : ""}
+                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums">{tr.kb_count} / {tr.web_count}</td>
+                      <td className="px-4 py-2 text-right">
+                        <Badge tone={tr.eval_score >= 90 ? "green" : tr.eval_score >= 70 ? "amber" : "red"}>
+                          {tr.eval_score}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

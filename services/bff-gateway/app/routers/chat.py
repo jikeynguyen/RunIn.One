@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import re
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -14,6 +15,9 @@ from sqlalchemy import func, select, text
 
 from .. import storage
 from ..agent_catalog import AGENT_META, agent_meta
+from ..agent_runtime import (
+    RunTracer, classify_route, evaluate_response, extract_and_save_thread_memory, load_thread_memory,
+)
 from ..auth import Session, get_session
 from ..agent_orchestrator import load_org_memory
 from ..clients import agenticos as agenticos_client
@@ -21,11 +25,11 @@ from ..clients import nocobase as nocobase_client
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import (
-    AgentProfile, ApprovalRecord, ChatMessage, ChatThread, Customer,
+    AgentProfile, AgentRunTrace, ApprovalRecord, ChatMessage, ChatThread, Customer,
     ListeningConversation, Quote, ServiceRequest, TokenUsageLog, WorkProject, WorkTask,
 )
 from ..pii import mask_pii, unmask_pii
-from ..rag import extract_sections, hybrid_search, readable_documents
+from ..rag import extract_sections, get_embedder_info, hybrid_search, readable_documents
 from ..web_search import search_internet, should_auto_search_web
 from .governance import _matrix, build_deterministic_guardrail
 from .workspace import RESTRICTED, STAFF_CONFIDENTIAL_RE, RequestBody, create_request, normalize
@@ -1014,6 +1018,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         if m.role in ("user", "assistant")
     ]
     org_memory = await load_org_memory(db, sess.org.id)
+    thread_memory = await load_thread_memory(db, t.id) if history_msgs else ""
     thread_id, agent_name, agent_prompt, agent_key, agenticos_id = t.id, agent.name, agent.system_prompt, agent.agent_key, agent.agenticos_agent_id
     if len(team) == 1:
         persona_name = f"{team[0]['name']} ({team[0]['tag']})"
@@ -1025,6 +1030,21 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
     nm_msg = normalize(body.message)
     has_attachments = bool(body.attachments)
     is_smalltalk = (settings.ai_mode in ("local", "hybrid")) and _is_conversational_only(nm_msg) and not has_attachments
+    tracer = RunTracer()
+    t_route0 = time.perf_counter()
+    route_decision = classify_route(
+        body.message,
+        role=sess.role,
+        team=team,
+        is_smalltalk=is_smalltalk,
+        local_targets=_select_local_targets(nm_msg),
+        use_knowledge=body.use_knowledge,
+        use_enterprise_data=body.use_enterprise_data,
+        use_web_search=body.use_web_search,
+        has_attachments=has_attachments,
+        has_history=bool(history_msgs),
+    )
+    tracer.record_ms("route_ms", int((time.perf_counter() - t_route0) * 1000))
     att_block = ""
     if body.attachments:
         att_parts = []
@@ -1047,7 +1067,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         model = "tra-cuu-truc-tiep"
         agenticos_run_id = ""
         already_streamed = False
-        yield sse("start", {"thread_id": thread_id})
+        parsed_customers_for_mem: list[dict] = []
+        web_hits_count = 0
+        yield sse("start", {"thread_id": thread_id, "trace_id": tracer.trace_id, "intent": route_decision.intent})
         try:
             if body.attachments:
                 for att in body.attachments[:4]:
@@ -1055,7 +1077,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     steps.append(st)
                     yield sse("step", st)
             context = ""
-            if body.use_knowledge and not is_smalltalk:
+            if route_decision.run_kb:
+                t_rag0 = time.perf_counter()
                 step = {"label": "Tra cứu Kho tri thức", "state": "running"}
                 yield sse("step", step)
                 rag_limit = 3
@@ -1064,6 +1087,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     res = await hybrid_search(db2, sess, body.message, document_ids=body.document_ids, limit=rag_limit)
                 citations = res["citations"]
                 grounded = res["grounded_answer"]
+                tracer.record_ms("rag_ms", int((time.perf_counter() - t_rag0) * 1000))
                 steps.append({"label": "Tra cứu Kho tri thức", "detail": f"{len(citations)} đoạn từ {res['searched_doc_count']} tài liệu"})
                 yield sse("step", steps[-1])
                 yield sse("citations", {"citations": citations})
@@ -1169,18 +1193,12 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         tool_snippets: list[str] = []
                         parsed_customers: list[dict] = []
                         docs_catalog: list[dict] = []
-                        wants_catalog = any(k in nm for k in ("tai lieu gi", "nhung tai lieu", "danh sach tai lieu", "kho tri thuc co gi", "tra cuu duoc gi", "co tai lieu nao"))
-                        _draft_re = re.compile(
-                            r"\b(?:tao|lap|gui|lam)\s+(?:giup\s+(?:toi|minh|em|anh|chi)\s+)?(?:mot\s+)?(?:phieu|de nghi|don xin|bao gia nhap|bao gia)\b"
-                            r"|\b(?:phieu nhap|de nghi dieu xe|de nghi tam ung|de nghi mua|xin nghi phep|xin duyet)\b"
-                        )
-                        wants_draft = bool(_draft_re.search(nm)) and not ("mo phong" in nm and "phieu" not in nm and "tao bao gia" not in nm)
-                        wants_task = any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec"))
-                        local_targets = _select_local_targets(nm) if body.use_enterprise_data else []
+                        wants_catalog = route_decision.wants_catalog
+                        wants_draft = route_decision.wants_draft
+                        wants_task = route_decision.wants_task
+                        local_targets = route_decision.run_db_targets
                         is_multi_agent = len(team) >= 2
-                        wants_web = body.use_web_search and should_auto_search_web(
-                            body.message, citations, local_targets, wants_draft, wants_task, wants_catalog, has_history=bool(history_msgs)
-                        )
+                        wants_web = route_decision.run_web
 
                         plan_steps = []
                         if is_multi_agent:
@@ -1215,7 +1233,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                     f"[danh sách {len(docs_list)} tài liệu hiện có trong Kho tri thức]:\n" + "\n".join(titles)
                                 )
 
-                        if body.use_enterprise_data:
+                        if body.use_enterprise_data and local_targets:
+                            t_db0 = time.perf_counter()
                             for tgt in local_targets:
                                 yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
                                 res_txt, _ = await run_tool("query_enterprise_data", {"target": tgt}, sess, cookie, thread_id, raw_full=True)
@@ -1223,18 +1242,23 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                     inner_c = _extract_mcp_inner(res_txt)
                                     if inner_c and isinstance(inner_c.get("customers"), list):
                                         parsed_customers = inner_c["customers"]
+                                        parsed_customers_for_mem = parsed_customers
                                 step_obj = {"label": f"Tra cứu dữ liệu ({tgt})", "detail": "đã tải dữ liệu thật"}
                                 steps.append(step_obj)
                                 yield sse("step", step_obj)
                                 tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
+                            tracer.record_ms("db_ms", int((time.perf_counter() - t_db0) * 1000))
 
                         guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
 
                         web_context = ""
                         web_hits: list[dict] = []
                         if wants_web:
+                            t_web0 = time.perf_counter()
                             yield sse("step", {"label": "Tìm kiếm Internet", "state": "running"})
                             web_hits = await search_internet(body.message, max_results=3)
+                            web_hits_count = len(web_hits)
+                            tracer.record_ms("web_ms", int((time.perf_counter() - t_web0) * 1000))
                             if web_hits:
                                 web_lines = []
                                 start_n = len(citations) + 1
@@ -1361,6 +1385,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             yield sse("artifact", artifact)
 
                         user_local = ""
+                        if thread_memory:
+                            user_local += f"[Trí nhớ hội thoại đã ghi nhận]:\n{thread_memory}\n\n"
                         if context:
                             user_local += f"Tài liệu liên quan:\n{context}\n\n"
                         if web_context:
@@ -1373,8 +1399,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
 
                         yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
                         chunks = []
-                        local_temp = 0.15 if (guard_txt or tool_snippets) else 0.25
-                        local_max_tok = 520 if (is_multi_agent or (not tool_snippets and not context and len(nm.split()) > 12)) else 400
+                        local_temp = route_decision.temperature
+                        local_max_tok = route_decision.max_tokens
+                        t_llm0 = time.perf_counter()
+                        ttft_recorded = False
                         async for ev in stream_llm_local(
                             [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
                             max_tokens=local_max_tok,
@@ -1382,11 +1410,15 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             model_alias="runin-local",
                         ):
                             if ev[0] == "delta":
+                                if not ttft_recorded:
+                                    tracer.record_ms("llm_ttft_ms", int((time.perf_counter() - t_llm0) * 1000))
+                                    ttft_recorded = True
                                 txt_piece = unmask_pii(ev[1], mapping)
                                 chunks.append(txt_piece)
                                 yield sse("delta", {"text": txt_piece})
                             elif ev[0] == "usage":
                                 p_tok, c_tok = ev[1], ev[2]
+                        tracer.record_ms("llm_total_ms", int((time.perf_counter() - t_llm0) * 1000))
                         answer = "".join(chunks).strip()
                         if not answer:
                             answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
@@ -1500,6 +1532,11 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             answer = (grounded + "\n\n" if grounded else "") + "Dịch vụ AI tạm thời không phản hồi nên mình chỉ hiển thị căn cứ tìm được. (" + str(e)[:80] + ")"
             route, model = "direct", "tra-cuu-truc-tiep"
 
+        t_eval0 = time.perf_counter()
+        eval_res = evaluate_response(answer, role=sess.role, citations=citations, is_smalltalk=is_smalltalk)
+        answer = eval_res.sanitized_answer
+        tracer.record_ms("eval_ms", int((time.perf_counter() - t_eval0) * 1000))
+
         if not already_streamed:
             for i in range(0, len(answer), 48):
                 yield sse("delta", {"text": answer[i:i + 48]})
@@ -1512,13 +1549,46 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
             db3.add(m)
             db3.add(TokenUsageLog(organization_id=sess.org.id, user_id=sess.user.id, department=sess.user.department, agent_key=agent_key,
                                   model=model, route_type=route, prompt_tokens=p_tok, completion_tokens=c_tok, cost_usd_micros=cost))
+            await extract_and_save_thread_memory(
+                db3,
+                org_id=sess.org.id,
+                thread_id=thread_id,
+                role=sess.role,
+                user_msg=body.message,
+                assistant_msg=answer,
+                parsed_customers=parsed_customers_for_mem,
+                draft=draft,
+            )
+            await tracer.save(
+                db3,
+                org_id=sess.org.id,
+                user_id=sess.user.id,
+                user_role=sess.role,
+                thread_id=thread_id,
+                intent=route_decision.intent,
+                persona=persona_name,
+                prompt_preview=body.message,
+                agent_keys=[tm["agent_key"] for tm in team] if team else [agent_key],
+                kb_count=sum(1 for c in citations if not c.get("url")),
+                web_count=web_hits_count or sum(1 for c in citations if c.get("url")),
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                eval_score=eval_res.score,
+                eval_flags=eval_res.flags,
+                route_type=route,
+                status="ok" if eval_res.score >= 70 else "flagged",
+            )
             th = await db3.get(ChatThread, thread_id)
             th.updated_at = datetime.now(timezone.utc)
             await db3.commit()
             mid = m.id
-        yield sse("done", {"thread_id": thread_id, "message_id": mid, "model_used": model, "prompt_tokens": p_tok,
-                            "completion_tokens": c_tok, "cost_usd_micros": cost, "route_type": route,
-                            "agenticos_run_id": agenticos_run_id})
+        yield sse("done", {
+            "thread_id": thread_id, "message_id": mid, "model_used": model, "prompt_tokens": p_tok,
+            "completion_tokens": c_tok, "cost_usd_micros": cost, "route_type": route,
+            "agenticos_run_id": agenticos_run_id,
+            "trace_id": tracer.trace_id, "intent": route_decision.intent,
+            "eval_score": eval_res.score, "eval_flags": eval_res.flags, "spans": tracer.spans_ms,
+        })
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -1641,3 +1711,101 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
             "by_department": agg("department"), "by_agent": agg("agent_key"), "mcp": {"online": mcp_ok, "mode": "code-mode-readonly-sandbox"}, "mcp_adapters": adapters,
             "cores": cores_dict, "services_health": services_health,
             "scope": "own" if sess.role == "staff" else "org"}
+
+
+@router.get("/monitoring/traces")
+async def monitoring_traces(limit: int = 25, sess: Session = Depends(get_session), db=Depends(get_db)):
+    q = select(AgentRunTrace).where(AgentRunTrace.organization_id == sess.org.id)
+    if sess.role == "staff":
+        q = q.where(AgentRunTrace.user_id == sess.user.id)
+    rows = (await db.execute(q.order_by(AgentRunTrace.id.desc()).limit(max(1, min(100, limit))))).scalars().all()
+    return {
+        "traces": [
+            {
+                "id": r.id,
+                "trace_id": r.trace_id,
+                "user_role": r.user_role,
+                "thread_id": r.thread_id,
+                "intent": r.intent,
+                "persona": r.persona,
+                "prompt_preview": r.prompt_preview,
+                "agent_keys": r.agent_keys_json or [],
+                "spans": r.spans_json or {},
+                "kb_count": r.kb_count,
+                "web_count": r.web_count,
+                "tokens": r.prompt_tokens + r.completion_tokens,
+                "eval_score": r.eval_score,
+                "eval_flags": r.eval_flags_json or [],
+                "route_type": r.route_type,
+                "status": r.status,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.get("/monitoring/eval-summary")
+async def monitoring_eval_summary(sess: Session = Depends(get_session), db=Depends(get_db)):
+    q = select(AgentRunTrace).where(AgentRunTrace.organization_id == sess.org.id)
+    if sess.role == "staff":
+        q = q.where(AgentRunTrace.user_id == sess.user.id)
+    rows = (await db.execute(q.order_by(AgentRunTrace.id.desc()).limit(500))).scalars().all()
+    total = len(rows)
+    if total == 0:
+        return {
+            "total_traces": 0,
+            "avg_total_ms": 0,
+            "p50_total_ms": 0,
+            "p95_total_ms": 0,
+            "avg_ttft_ms": 0,
+            "avg_eval_score": 100.0,
+            "clean_pass_rate_pct": 100.0,
+            "rag_hit_rate_pct": 0.0,
+            "web_hit_rate_pct": 0.0,
+            "rbac_blocks": 0,
+            "embedder": get_embedder_info(),
+            "by_intent": [],
+        }
+
+    totals = sorted(int((r.spans_json or {}).get("total_ms") or 0) for r in rows)
+    ttfts = [int((r.spans_json or {}).get("llm_ttft_ms") or 0) for r in rows if (r.spans_json or {}).get("llm_ttft_ms")]
+    avg_total = round(sum(totals) / total)
+    p50 = totals[total // 2]
+    p95 = totals[min(total - 1, int(total * 0.95))]
+    avg_ttft = round(sum(ttfts) / len(ttfts)) if ttfts else 0
+    avg_score = round(sum(r.eval_score for r in rows) / total, 1)
+    clean_cnt = sum(1 for r in rows if r.eval_score >= 90 and not (r.eval_flags_json or []))
+    rag_cnt = sum(1 for r in rows if r.kb_count > 0)
+    web_cnt = sum(1 for r in rows if r.web_count > 0)
+    rbac_cnt = sum(1 for r in rows if r.intent in ("rbac_confidential", "rbac_debt"))
+
+    by_int: dict[str, dict] = {}
+    for r in rows:
+        o = by_int.setdefault(r.intent, {"intent": r.intent, "count": 0, "sum_ms": 0, "sum_score": 0})
+        o["count"] += 1
+        o["sum_ms"] += int((r.spans_json or {}).get("total_ms") or 0)
+        o["sum_score"] += r.eval_score
+    intent_rows = [
+        {
+            "intent": v["intent"],
+            "count": v["count"],
+            "avg_ms": round(v["sum_ms"] / v["count"]),
+            "avg_score": round(v["sum_score"] / v["count"], 1),
+        }
+        for v in sorted(by_int.values(), key=lambda x: -x["count"])
+    ]
+    return {
+        "total_traces": total,
+        "avg_total_ms": avg_total,
+        "p50_total_ms": p50,
+        "p95_total_ms": p95,
+        "avg_ttft_ms": avg_ttft,
+        "avg_eval_score": avg_score,
+        "clean_pass_rate_pct": round(clean_cnt * 100 / total, 1),
+        "rag_hit_rate_pct": round(rag_cnt * 100 / total, 1),
+        "web_hit_rate_pct": round(web_cnt * 100 / total, 1),
+        "rbac_blocks": rbac_cnt,
+        "embedder": get_embedder_info(),
+        "by_intent": intent_rows,
+    }
