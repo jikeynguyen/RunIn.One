@@ -56,29 +56,26 @@ async def load_org_memory(db: AsyncSession, org_id: int, limit: int = 5) -> str:
 
 
 async def build_live_org_snapshot(db: AsyncSession, sess: Session) -> str:
-    """Compact live database snapshot (RBAC-aware) for agent context."""
+    """Compact live database snapshot (RBAC-aware) with concrete customer figures."""
     org_id = sess.org.id
-    cust_cnt = (await db.execute(select(func.count()).select_from(Customer).where(Customer.organization_id == org_id))).scalar_one()
+    custs = (await db.execute(select(Customer).where(Customer.organization_id == org_id).order_by(Customer.id).limit(5))).scalars().all()
     open_cases = (await db.execute(select(func.count()).select_from(WorkCase).where(WorkCase.organization_id == org_id, WorkCase.stage != "done"))).scalar_one()
     pending_req = (await db.execute(select(func.count()).select_from(ServiceRequest).where(ServiceRequest.organization_id == org_id, ServiceRequest.status == "pending"))).scalar_one()
     open_tasks = (await db.execute(select(func.count()).select_from(WorkTask).where(WorkTask.organization_id == org_id, WorkTask.status != "done"))).scalar_one()
 
+    cust_summary = ", ".join(
+        f"{c.name} (báo giá mở {c.active_quotes_vnd:,.0f}đ".replace(",", ".")
+        + (f", quá hạn {c.debt_overdue_vnd:,.0f}đ".replace(",", ".") if (sess.role != "staff" and c.debt_overdue_vnd > 0) else "")
+        + ")"
+        for c in custs
+    )
     parts = [
-        f"Khách hàng: {cust_cnt}",
+        f"Khách hàng ({len(custs)}): {cust_summary}" if cust_summary else "Khách hàng: 0",
         f"WorkCase đang xử lý: {open_cases}",
         f"Phiếu chờ duyệt: {pending_req}",
         f"Công việc chưa xong: {open_tasks}",
     ]
-    if sess.role != "staff":
-        overdue_custs = (
-            await db.execute(
-                select(Customer).where(Customer.organization_id == org_id, Customer.debt_overdue_vnd > 0).limit(4)
-            )
-        ).scalars().all()
-        if overdue_custs:
-            debt_txt = ", ".join(f"{c.name} ({c.debt_overdue_vnd:,.0f}đ)".replace(",", ".") for c in overdue_custs)
-            parts.append(f"Công nợ quá hạn: {debt_txt}")
-    return ("Tổng quan dữ liệu thật hiện tại: " + " | ".join(parts))[:1200]
+    return ("DỮ LIỆU DOANH NGHIỆP THẬT HIỆN TẠI: " + " | ".join(parts))[:1500]
 
 
 def _extract_json_obj(raw: str) -> dict | None:
@@ -296,6 +293,14 @@ async def orchestrate_workflow(db: AsyncSession, sess: Session, wf) -> dict:
     ))
     await db.commit()
     await db.refresh(job)
+    trace = [
+        {"agent": "Agent Điều phối dữ liệu", "step": "Đọc ngữ cảnh doanh nghiệp & Kho tri thức", "detail": snapshot[:140]},
+        {"agent": agent_name, "step": f"Thực thi {len(wf.steps_json or [])} bước quy trình", "detail": (summary.splitlines()[0] if summary else wf.name)[:140]},
+    ]
+    if created_task_id:
+        trace.append({"agent": "Agent Giao việc", "step": f"Tạo công việc WorkTask #{created_task_id}", "detail": "Đã lưu vào bảng Công việc & ghi vết AuditLog"})
+    trace.append({"agent": "Agent Kiểm soát", "step": "Lưu nhật ký AiJobRun & FinOps", "detail": f"Hoàn tất lượt chạy #{wf.run_count}"})
+
     return {
         "ok": True,
         "run_count": wf.run_count,
@@ -304,6 +309,7 @@ async def orchestrate_workflow(db: AsyncSession, sess: Session, wf) -> dict:
         "summary": summary,
         "job_id": job.id,
         "created_task_id": created_task_id,
+        "trace": trace,
     }
 
 
@@ -368,6 +374,12 @@ async def orchestrate_routine(db: AsyncSession, sess: Session, rt) -> dict:
     await db.commit()
     await db.refresh(msg)
     await db.refresh(job)
+    trace = [
+        {"agent": "Agent Giám sát dữ liệu", "step": "Quét công nợ, hồ sơ WorkCase & phiếu tồn đọng", "detail": snapshot[:140]},
+        {"agent": agent_name, "step": f"Tổng hợp báo cáo: {rt.name}", "detail": (summary.splitlines()[0] if summary else rt.name)[:140]},
+        {"agent": "Agent Phân phối", "step": f"Gửi [Báo cáo tự động] vào Hộp thư (#{msg.id})", "detail": "Sẵn sàng xem trực tiếp tại /inbox"},
+    ]
+
     return {
         "ok": True,
         "last_status": rt.last_status,
@@ -376,6 +388,7 @@ async def orchestrate_routine(db: AsyncSession, sess: Session, rt) -> dict:
         "summary": summary,
         "job_id": job.id,
         "inbox_message_id": msg.id,
+        "trace": trace,
     }
 
 
@@ -453,7 +466,9 @@ async def orchestrate_channel_mention(db: AsyncSession, sess: Session, channel_i
     prompt = (
         f"Kênh nhóm: {channel_id}\n{snapshot}\n"
         f"Thành viên {sess.user.full_name} vừa nhắn: {body_text[:600]}\n\n"
-        "Trả lời ngắn gọn (2-4 câu) bằng tiếng Việt hỗ trợ ngay trong kênh nhóm."
+        "TRẢ LỜI NGAY BẰNG SỐ LIỆU THẬT TỪ DỮ LIỆU & TÀI LIỆU BÊN DƯỚI "
+        "(tuyệt đối KHÔNG nói 'tôi sẽ kiểm tra sau' hay 'đang kiểm tra'). "
+        "Nêu rõ số liệu khách hàng, điều kiện quy chế COS-BOD-03 và hành động đề xuất trong 3-4 câu ngắn gọn."
     )
     res = await call_local_agent(
         db, sess, agent_key=spec_key,

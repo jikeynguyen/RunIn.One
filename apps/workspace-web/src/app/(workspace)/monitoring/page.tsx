@@ -51,8 +51,8 @@ export default function MonitoringPage() {
   const u = data?.usage;
   const kpis = [
     { label: "Tổng yêu cầu", value: total },
-    { label: "Lượt gọi AI Local (0đ)", value: u?.local_calls ?? 0 },
-    { label: "Lượt gọi AI Cloud", value: u?.cloud_calls ?? 0 },
+    { label: "Lượt gọi AI (Local + Gateway)", value: (u?.local_calls ?? 0) + (u?.cloud_calls ?? 0) },
+    { label: "Tra cứu trực tiếp (0đ)", value: u?.direct_calls ?? 0 },
     { label: "Tổng token", value: (u?.prompt_tokens ?? 0) + (u?.completion_tokens ?? 0) },
   ];
 

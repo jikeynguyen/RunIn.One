@@ -11,19 +11,28 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
 
+interface TraceStep { agent: string; step: string; detail: string }
+interface WorkflowRunResult {
+  name: string;
+  agent_name: string;
+  run_count: number;
+  summary: string;
+  created_task_id?: number | null;
+  trace?: TraceStep[];
+}
+
 export default function WorkflowsPage() {
   const { data, loading, reload } = useFetch<{ workflows: WorkflowItem[] }>("/workflows");
   const [creating, setCreating] = useState(false);
   const [runningId, setRunningId] = useState<number | null>(null);
-  const [msg, setMsg] = useState("");
+  const [lastRun, setLastRun] = useState<WorkflowRunResult | null>(null);
 
   async function runNow(w: WorkflowItem) {
-    setMsg("");
+    setLastRun(null);
     setRunningId(w.id);
     try {
-      const res = await api<{ run_count: number; agent_name?: string; summary?: string }>(`/workflows/${w.id}/run`, { method: "POST" });
-      const head = `Đã chạy "${w.name}" bằng ${res.agent_name || "AI Agent"} (tổng ${res.run_count} lượt).`;
-      setMsg(res.summary ? `${head}\n${res.summary}` : head);
+      const res = await api<Omit<WorkflowRunResult, "name">>(`/workflows/${w.id}/run`, { method: "POST" });
+      setLastRun({ ...res, name: w.name });
       await reload();
     } finally {
       setRunningId(null);
@@ -62,7 +71,30 @@ export default function WorkflowsPage() {
         />
       </div>
 
-      {msg && <p className="mt-3 whitespace-pre-line rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</p>}
+      {lastRun && (
+        <Card className="mt-3 border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-emerald-900">⚡ Nhật ký thực thi AI Agent (Live Trace) · {lastRun.name}</span>
+            <Badge tone="green">{lastRun.agent_name} · Lượt #{lastRun.run_count}</Badge>
+          </div>
+          {lastRun.trace && lastRun.trace.length > 0 && (
+            <div className="space-y-1.5">
+              {lastRun.trace.map((t, i) => (
+                <div key={i} className="rounded border border-emerald-200/80 bg-white/90 px-2.5 py-1.5 text-slate-700">
+                  <span className="font-semibold text-emerald-800">{i + 1}. {t.agent}:</span> {t.step}
+                  {t.detail && <p className="text-[11px] text-ink-muted truncate">{t.detail}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="whitespace-pre-line text-slate-800">{lastRun.summary}</p>
+          {lastRun.created_task_id && (
+            <a href="/tasks" className="inline-block font-semibold text-emerald-800 underline">
+              Đã tạo WorkTask #{lastRun.created_task_id} · Mở Công việc →
+            </a>
+          )}
+        </Card>
+      )}
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải quy trình…</p>}
 
       <div className="mt-4 space-y-3">

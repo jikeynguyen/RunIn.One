@@ -288,6 +288,8 @@ function TeamChannelsView() {
   const [chId, setChId] = useState("ch-bach-mai");
   const [subTab, setSubTab] = useState<"messages" | "bulletin" | "security">("messages");
   const [msgText, setMsgText] = useState("");
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const [loadingBulletin, setLoadingBulletin] = useState(false);
   const [bulletin, setBulletin] = useState<{ commitments: string[]; decisions: string[]; issues: string[] } | null>(null);
   const [dlpInput, setDlpInput] = useState("Báo giá 680 triệu chiết khấu 12% gửi đối tác");
   const [dlpResult, setDlpResult] = useState<string>("");
@@ -299,15 +301,25 @@ function TeamChannelsView() {
   async function sendChannelMsg(e: React.FormEvent) {
     e.preventDefault();
     if (!msgText.trim() || !activeCh) return;
-    await api("/inbox/channels/message", { method: "POST", json: { channel_id: activeCh.id, body: msgText } });
-    setMsgText("");
-    await reload();
+    setSendingMsg(true);
+    try {
+      await api("/inbox/channels/message", { method: "POST", json: { channel_id: activeCh.id, body: msgText } });
+      setMsgText("");
+      await reload();
+    } finally {
+      setSendingMsg(false);
+    }
   }
 
   async function loadBulletin() {
     if (!activeCh) return;
-    const res = await api<{ commitments: string[]; decisions: string[]; issues: string[] }>(`/inbox/channels/${activeCh.id}/ai-bulletin`, { method: "POST" });
-    setBulletin(res);
+    setLoadingBulletin(true);
+    try {
+      const res = await api<{ commitments: string[]; decisions: string[]; issues: string[] }>(`/inbox/channels/${activeCh.id}/ai-bulletin`, { method: "POST" });
+      setBulletin(res);
+    } finally {
+      setLoadingBulletin(false);
+    }
   }
 
   async function runDlpTest() {
@@ -369,7 +381,7 @@ function TeamChannelsView() {
                 </div>
                 <form onSubmit={sendChannelMsg} className="flex gap-2">
                   <Input value={msgText} onChange={(e) => setMsgText(e.target.value)} placeholder="Nhắn vào nhóm hoặc nhập @ để gọi tác nhân…" />
-                  <Button type="submit"><Send size={13} /> Gửi</Button>
+                  <Button type="submit" disabled={sendingMsg}><Send size={13} /> {sendingMsg ? "AI Agent đang trả lời..." : "Gửi"}</Button>
                 </form>
               </div>
             )}
@@ -378,8 +390,9 @@ function TeamChannelsView() {
               <div className="space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">Báo cáo hoạt động nhóm (AI tự tách)</span>
-                  <Button size="sm" variant="soft" onClick={() => void loadBulletin()}><Sparkles size={13} /> Tổng hợp lại</Button>
+                  <Button size="sm" variant="soft" disabled={loadingBulletin} onClick={() => void loadBulletin()}><Sparkles size={13} /> {loadingBulletin ? "Đang tổng hợp..." : "Tổng hợp lại"}</Button>
                 </div>
+                {loadingBulletin && <p className="rounded-md border border-brand-100 bg-brand-50 px-3 py-2 text-brand">✨ AI Agent đang tổng hợp Quyết định / Cam kết / Vấn đề...</p>}
                 {bulletin && (
                   <div className="grid gap-2 sm:grid-cols-3">
                     <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-2.5">
