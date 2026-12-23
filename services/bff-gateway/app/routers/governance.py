@@ -396,7 +396,7 @@ async def get_department_overview(dept: str = "", sess: Session = Depends(get_se
         "requests": [{"id": r.id, "request_code": r.request_code, "app_key": r.app_key, "title": r.title, "status": r.status, "assigned_role": r.assigned_role} for r in reqs],
         "projects": [{"id": p.id, "code": p.code, "name": p.name, "department": p.department, "owner_name": p.owner_name, "status": p.status, "progress_pct": p.progress_pct, "deadline": p.deadline} for p in projects],
         "decisions": [_dec_dict(d) for d in decisions],
-        "knowledge_docs": [{"id": d.id, "title": d.title, "department": d.department, "version": d.version} for d in docs[:20]],
+        "knowledge_docs": [{"id": d.id, "title": d.title, "department": getattr(d, "scope", "org"), "version": d.version} for d in docs[:20]],
         "agents": [{"agent_key": a.agent_key, "name": a.name, "department": a.department, "description": a.description} for a in agents],
     }
 
@@ -443,7 +443,7 @@ async def get_organization_overview(sess: Session = Depends(get_session), db: As
         ],
         "authority_matrix": _matrix(sess.org.settings_json),
         "sop_docs_total": len(docs),
-        "sop_docs": [{"id": d.id, "title": d.title, "department": d.department, "version": d.version} for d in docs[:15]],
+        "sop_docs": [{"id": d.id, "title": d.title, "department": getattr(d, "scope", "org"), "version": d.version} for d in docs[:15]],
         "agents": [
             {"agent_key": a.agent_key, "name": a.name, "department": a.department, "description": a.description, "autonomy_current": a.autonomy_current, "enabled": a.enabled}
             for a in agents
