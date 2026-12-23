@@ -6,6 +6,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agent_orchestrator import (
+    orchestrate_inbox_summary, orchestrate_inbox_triage_task,
+    orchestrate_routine, orchestrate_workflow,
+)
 from ..auth import Session, get_session, require_roles
 from ..clients import agenticos as agenticos_client
 from ..clients import nocobase as nocobase_client
@@ -187,12 +191,19 @@ async def summarize_inbox(msg_id: int, sess: Session = Depends(get_session), db:
     m = (await db.execute(select(InboxMessage).where(InboxMessage.id == msg_id, InboxMessage.organization_id == sess.org.id))).scalar_one_or_none()
     if not m:
         raise HTTPException(404, "Không tìm thấy thư")
+    exc = evaluate_exception("quote", f"{m.subject}\n{m.body}", None, sess.org.settings_json)
+    exc_note = f"{exc['rule_ref']}: {'; '.join(exc['reasons'])}" if exc else ""
+    ai_sum = await orchestrate_inbox_summary(db, sess, m, exc_note)
+    if ai_sum and ai_sum.get("summary"):
+        return {
+            "summary": str(ai_sum["summary"]),
+            "suggested_action": str(ai_sum.get("suggested_action") or "Xử lý qua WorkCase để tách việc & kiểm soát 4 tầng."),
+        }
     lines = [ln.strip() for ln in (m.body or "").splitlines() if ln.strip()]
     preview = " · ".join(lines[:4])[:420] if lines else (m.body or "")[:300]
     summary = f"Người gửi {m.sender_name} ({m.sender_title or m.source}): {preview}"
     if m.linked_project:
         summary += f" [Dự án: {m.linked_project}]"
-    exc = evaluate_exception("quote", f"{m.subject}\n{m.body}", None, sess.org.settings_json)
     if exc:
         action = f"Cảnh báo {exc['rule_ref']}: {'; '.join(exc['reasons'])}. Nên bấm 'Tạo phiếu duyệt' để trình CEO."
     else:
@@ -225,9 +236,15 @@ async def inbox_create_task(msg_id: int, sess: Session = Depends(get_session), d
         raise HTTPException(404, "Không tìm thấy thư")
     norm_txt = normalize(f"{m.subject} {m.body}")
     prio = "high" if any(k in norm_txt for k in ("khan", "gap", "ngay", "qua han", "chot")) else "medium"
+    title = f"[{m.source.upper()}] {m.subject[:120]}"
+    triage = await orchestrate_inbox_triage_task(db, sess, m)
+    if triage and triage.get("title"):
+        title = f"[{m.source.upper()}] {str(triage['title']).strip()[:120]}"
+        if triage.get("priority") in ("high", "medium", "low"):
+            prio = triage["priority"]
     t = WorkTask(
         organization_id=sess.org.id,
-        title=f"[{m.source.upper()}] {m.subject[:120]}",
+        title=title,
         assignee_name=sess.user.full_name,
         due_label="Trong 48 giờ",
         priority=prio,
@@ -641,11 +658,7 @@ async def run_workflow(wf_id: int, sess: Session = Depends(get_session), db: Asy
     w = (await db.execute(select(AutomationWorkflow).where(AutomationWorkflow.id == wf_id, AutomationWorkflow.organization_id == sess.org.id))).scalar_one_or_none()
     if not w:
         raise HTTPException(404, "Không tìm thấy quy trình")
-    w.run_count += 1
-    w.last_run_at = datetime.now(timezone.utc)
-    _log(db, sess, "workflow.run", "workflow", str(w.id), {"name": w.name})
-    await db.commit()
-    return {"ok": True, "run_count": w.run_count, "last_run_at": _iso(w.last_run_at)}
+    return await orchestrate_workflow(db, sess, w)
 
 
 class RoutineCreate(BaseModel):
@@ -689,11 +702,7 @@ async def run_routine(rt_id: int, sess: Session = Depends(get_session), db: Asyn
     r = (await db.execute(select(AutomationRoutine).where(AutomationRoutine.id == rt_id, AutomationRoutine.organization_id == sess.org.id))).scalar_one_or_none()
     if not r:
         raise HTTPException(404, "Không tìm thấy lịch tự động")
-    r.last_run_at = datetime.now(timezone.utc)
-    r.last_status = "completed"
-    _log(db, sess, "routine.run", "routine", str(r.id), {"name": r.name})
-    await db.commit()
-    return {"ok": True, "last_status": r.last_status, "last_run_at": _iso(r.last_run_at)}
+    return await orchestrate_routine(db, sess, r)
 
 
 @router.get("/skills")

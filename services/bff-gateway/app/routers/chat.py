@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from ..auth import Session, get_session
+from ..agent_orchestrator import load_org_memory
 from ..clients import agenticos as agenticos_client
 from ..clients import nocobase as nocobase_client
 from ..config import settings
@@ -198,6 +199,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         await db.flush()
     db.add(ChatMessage(organization_id=sess.org.id, thread_id=t.id, role="user", content=body.message))
     await db.commit()
+    org_memory = await load_org_memory(db, sess.org.id)
     thread_id, agent_name, agent_prompt, agent_key, agenticos_id = t.id, agent.name, agent.system_prompt, agent.agent_key, agent.agenticos_agent_id
     cookie = f"runin_session={_cookie_value(sess)}"
 
@@ -251,7 +253,12 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 route = "local" if is_local else "cloud"
                 model = settings.llm_model_label
                 masked, mapping = mask_pii(body.message)
-                msgs = [{"role": "system", "content": SYSTEM.format(org=sess.org.name, agent=agent_name) + ("\n" + agent_prompt if agent_prompt else "")},
+                sys_content = SYSTEM.format(org=sess.org.name, agent=agent_name)
+                if agent_prompt:
+                    sys_content += "\n" + agent_prompt
+                if org_memory:
+                    sys_content += "\n\n" + org_memory
+                msgs = [{"role": "system", "content": sys_content},
                         {"role": "user", "content": (f"Tài liệu liên quan:\n{context}\n\n" if context else "") + f"Câu hỏi: {masked}"}]
                 tools_used = 0
                 search_calls = 0

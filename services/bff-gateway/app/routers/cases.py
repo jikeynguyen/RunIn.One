@@ -10,6 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agent_orchestrator import (
+    orchestrate_ai_job, orchestrate_channel_bulletin,
+    orchestrate_channel_mention, orchestrate_workcase,
+)
 from ..auth import Session, get_session
 from ..clients import google_live, telegram_mtproto
 from ..config import settings
@@ -79,38 +83,6 @@ def _parse_meeting_time(text: str) -> tuple[str, str]:
     else:
         ev_time = "14:00"
     return ev_date, ev_time
-
-
-async def _llm_analyze_case(org_name: str, subject: str, body: str, checks_summary: str) -> dict | None:
-    """Use configured Local/Cloud LLM via LiteLLM to analyze natural-language WorkCase & draft reply."""
-    prompt = (
-        f"Bạn là AI Agent điều phối công việc của {org_name}. Phân tích thư/yêu cầu sau và chỉ trả về JSON thuần (không markdown):\n"
-        '{"summary":"tóm tắt 1 câu","draft_reply":"thư phản hồi tiếng Việt lịch sự ngắn 3-4 dòng",'
-        '"actions":[{"action_type":"quote_approval|advance_approval|calendar|task","title":"tên đầu việc ngắn gọn","department":"tên phòng ban"}]}\n\n'
-        f"Tiêu đề: {subject[:220]}\nNội dung: {body[:1200]}\nKiểm tra 4 lớp: {checks_summary[:400]}"
-    )
-    try:
-        async with httpx.AsyncClient(timeout=35) as cl:
-            r = await cl.post(
-                settings.litellm_url + "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
-                json={
-                    "model": "runin-fast",
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.1,
-                    "max_tokens": 420,
-                },
-            )
-        if r.status_code != 200:
-            return None
-        raw = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        m = re.search(r"\{[\s\S]*\}", raw)
-        if not m:
-            return None
-        parsed = json.loads(m.group(0))
-        return parsed if isinstance(parsed, dict) else None
-    except Exception:
-        return None
 
 
 async def analyze_and_build_case(
@@ -343,7 +315,9 @@ async def analyze_and_build_case(
 
     if settings.ai_mode == "local" or settings.openai_api_key:
         checks_summary = "; ".join(f"{c['layer']}: {c['detail']}" for c in (case.checks_json or []))
-        llm_out = await _llm_analyze_case(sess.org.name, case.subject, case.body, checks_summary)
+        llm_out = await orchestrate_workcase(
+            db, sess, subject=case.subject, body=case.body, checks_summary=checks_summary
+        )
         if llm_out:
             non_reply_count = sum(1 for a in actions_created if a.action_type != "reply")
             llm_actions = llm_out.get("actions") if isinstance(llm_out.get("actions"), list) else []
@@ -388,7 +362,7 @@ async def analyze_and_build_case(
             db.add(CaseEvent(
                 organization_id=sess.org.id,
                 case_id=case.id,
-                actor_name=f"AI Agent ({settings.llm_model_label})",
+                actor_name=str(llm_out.get("coordinator_label") or f"Agent Điều phối ({settings.llm_model_label})"),
                 event_type="agent.analyzed",
                 summary=str(llm_out.get("summary") or "Đã phân tích ngữ nghĩa & soạn bản nháp phản hồi bằng Local AI Agent")[:240],
             ))
@@ -811,14 +785,10 @@ class JobCreate(BaseModel):
 
 @router.post("/ai-jobs")
 async def run_ai_job(body: JobCreate, sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
-    res = await hybrid_search(db, sess, body.prompt, limit=3)
-    cits = res.get("citations", [])
-    result_text = res.get("grounded_answer") or "Đã chạy tác vụ phân tích trên dữ liệu tổ chức."
-    if cits:
-        result_text += "\n\nCăn cứ trích dẫn: " + " · ".join(f"[{c['n']}] {c['document_title']}" for c in cits)
+    result_text = await orchestrate_ai_job(db, sess, body.job_type, body.prompt)
     j = AiJobRun(
         organization_id=sess.org.id, user_id=sess.user.id,
-        job_type=body.job_type, model_label=body.model_label,
+        job_type=body.job_type, model_label=settings.llm_model_label,
         prompt=body.prompt.strip(), status="done", result_text=result_text,
     )
     db.add(j)
@@ -886,9 +856,24 @@ async def post_channel_message(body: ChannelMsgBody, sess: Session = Depends(get
         subject=body.channel_id, body=body.body.strip(), is_unread=False, linked_project=body.channel_id,
     )
     db.add(m)
+    agent_reply_msg = None
+    if "@" in body.body:
+        rep = await orchestrate_channel_mention(db, sess, body.channel_id, body.body)
+        if rep:
+            rm = InboxMessage(
+                organization_id=sess.org.id, source="channel",
+                sender_name=rep["agent_name"], sender_title="Trợ lý AI Local",
+                subject=body.channel_id, body=rep["reply"], is_unread=False, linked_project=body.channel_id,
+            )
+            db.add(rm)
+            await db.flush()
+            agent_reply_msg = {"id": rm.id, "sender_name": rm.sender_name, "body": rm.body}
     await db.commit()
     await db.refresh(m)
-    return {"message": {"id": m.id, "sender_name": m.sender_name, "body": m.body, "is_unread": False, "created_at": _iso(m.created_at)}}
+    return {
+        "message": {"id": m.id, "sender_name": m.sender_name, "body": m.body, "is_unread": False, "created_at": _iso(m.created_at)},
+        "agent_reply": agent_reply_msg,
+    }
 
 
 @router.post("/inbox/channels/{channel_id}/ai-bulletin")
@@ -901,6 +886,9 @@ async def channel_ai_bulletin(channel_id: str, sess: Session = Depends(get_sessi
             ).order_by(InboxMessage.id.desc()).limit(30)
         )
     ).scalars().all()
+    ai_res = await orchestrate_channel_bulletin(db, sess, msgs)
+    if ai_res is not None:
+        return {"channel_id": channel_id, **ai_res}
     commitments, decisions, issues = [], [], []
     for m in msgs:
         nl = normalize(m.body)

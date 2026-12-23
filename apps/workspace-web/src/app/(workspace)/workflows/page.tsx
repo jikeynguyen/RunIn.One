@@ -14,13 +14,20 @@ import { Input, Label } from "@/components/ui/input";
 export default function WorkflowsPage() {
   const { data, loading, reload } = useFetch<{ workflows: WorkflowItem[] }>("/workflows");
   const [creating, setCreating] = useState(false);
+  const [runningId, setRunningId] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
 
   async function runNow(w: WorkflowItem) {
     setMsg("");
-    const res = await api<{ run_count: number }>(`/workflows/${w.id}/run`, { method: "POST" });
-    setMsg(`Đã chạy "${w.name}" (tổng ${res.run_count} lượt).`);
-    await reload();
+    setRunningId(w.id);
+    try {
+      const res = await api<{ run_count: number; agent_name?: string; summary?: string }>(`/workflows/${w.id}/run`, { method: "POST" });
+      const head = `Đã chạy "${w.name}" bằng ${res.agent_name || "AI Agent"} (tổng ${res.run_count} lượt).`;
+      setMsg(res.summary ? `${head}\n${res.summary}` : head);
+      await reload();
+    } finally {
+      setRunningId(null);
+    }
   }
 
   async function toggle(w: WorkflowItem) {
@@ -55,7 +62,7 @@ export default function WorkflowsPage() {
         />
       </div>
 
-      {msg && <p className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</p>}
+      {msg && <p className="mt-3 whitespace-pre-line rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</p>}
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải quy trình…</p>}
 
       <div className="mt-4 space-y-3">
@@ -75,7 +82,7 @@ export default function WorkflowsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="outline" onClick={() => void toggle(w)}>{w.enabled ? "Tắt" : "Bật"}</Button>
-                <Button size="sm" disabled={!w.enabled} onClick={() => void runNow(w)}><Play size={12} /> Chạy thử</Button>
+                <Button size="sm" disabled={!w.enabled || runningId === w.id} onClick={() => void runNow(w)}><Play size={12} /> {runningId === w.id ? "Đang chạy Agent..." : "Chạy thử"}</Button>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-2xs">

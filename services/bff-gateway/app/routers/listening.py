@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agent_orchestrator import call_local_agent
 from ..auth import Session, get_session
 from ..clients import nocobase as nocobase_client
 from ..clients import telegram_mtproto
@@ -76,26 +77,27 @@ async def build_grounded_draft(db: AsyncSession, sess: Session, text: str, cust:
         draft = "Dạ chào anh/chị, em đã tiếp nhận thông tin và đang chuyển bộ phận phụ trách kiểm tra dữ liệu trước khi phản hồi chính thức ạ."
 
     if settings.ai_mode == "local" or settings.openai_api_key:
-        rag_ctx = "\n".join(f"[{h['n']}] {h['document_title']} ({h['section_title']}): {h['excerpt'][:260]}" for h in hits)
+        rag_ctx = "\n".join(f"[{h['n']}] {h['document_title']} ({h['section_title']}): {h['excerpt'][:220]}" for h in hits)
         cust_ctx = f"Khách hàng: {cust.name} ({cust.customer_code})" if cust else "Khách hàng mới"
         prompt = (
-            f"Bạn là trợ lý CSKH của {sess.org.name}. Hãy soạn bản nháp trả lời ngắn gọn (2-4 câu) bằng tiếng Việt lịch sự.\n"
+            "Soạn bản nháp trả lời ngắn gọn (2-4 câu) bằng tiếng Việt lịch sự.\n"
             + (f"Giữ trích dẫn [1] nếu dùng thông tin từ tài liệu:\n{rag_ctx}\n" if rag_ctx else "")
             + f"{cust_ctx}\nTin nhắn khách hàng: {text[:500]}"
         )
-        try:
-            async with httpx.AsyncClient(timeout=25) as cl:
-                r = await cl.post(
-                    settings.litellm_url + "/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
-                    json={"model": "runin-fast", "messages": [{"role": "user", "content": prompt}], "temperature": 0.2, "max_tokens": 220},
-                )
-            if r.status_code == 200:
-                ai_txt = (((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
-                if len(ai_txt) >= 20:
-                    draft = ai_txt[:1200]
-        except Exception:
-            pass
+        res = await call_local_agent(
+            db, sess,
+            agent_key="sales_zalo",
+            system_role="Trợ lý CSKH chuyên nghiệp, trả lời đúng quy chế và dẫn nguồn.",
+            user_prompt=prompt,
+            max_tokens=220,
+            temperature=0.2,
+            timeout=30,
+            include_memory=True,
+            include_rag=False,
+        )
+        ai_txt = (res.get("content") or "").strip() if res.get("ok") else ""
+        if len(ai_txt) >= 20:
+            draft = ai_txt[:1200]
 
     exc = evaluate_exception("quote", text, None, sess.org.settings_json)
     if exc:

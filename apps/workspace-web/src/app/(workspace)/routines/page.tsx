@@ -13,13 +13,20 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 export default function RoutinesPage() {
   const { data, loading, reload } = useFetch<{ routines: RoutineItem[] }>("/routines");
   const [creating, setCreating] = useState(false);
+  const [runningId, setRunningId] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
 
   async function runNow(r: RoutineItem) {
     setMsg("");
-    await api(`/routines/${r.id}/run`, { method: "POST" });
-    setMsg(`Đã kích hoạt lịch "${r.name}".`);
-    await reload();
+    setRunningId(r.id);
+    try {
+      const res = await api<{ agent_name?: string; summary?: string }>(`/routines/${r.id}/run`, { method: "POST" });
+      const head = `Đã kích hoạt lịch "${r.name}" bằng ${res.agent_name || "AI Agent"} (đã gửi báo cáo vào Hộp thư).`;
+      setMsg(res.summary ? `${head}\n${res.summary}` : head);
+      await reload();
+    } finally {
+      setRunningId(null);
+    }
   }
 
   async function toggle(r: RoutineItem) {
@@ -37,7 +44,7 @@ export default function RoutinesPage() {
         <Button onClick={() => setCreating(true)}><Plus size={15} /> Thêm lịch tự động</Button>
       </div>
 
-      {msg && <p className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</p>}
+      {msg && <p className="mt-3 whitespace-pre-line rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</p>}
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải lịch tự động…</p>}
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -56,7 +63,7 @@ export default function RoutinesPage() {
             <p className="text-xs text-slate-600">{r.prompt}</p>
             <div className="flex items-center justify-end gap-2 pt-1">
               <Button size="sm" variant="outline" onClick={() => void toggle(r)}>{r.enabled ? "Tạm dừng" : "Bật"}</Button>
-              <Button size="sm" disabled={!r.enabled} onClick={() => void runNow(r)}><Play size={12} /> Chạy ngay</Button>
+              <Button size="sm" disabled={!r.enabled || runningId === r.id} onClick={() => void runNow(r)}><Play size={12} /> {runningId === r.id ? "Đang chạy Agent..." : "Chạy ngay"}</Button>
             </div>
           </Card>
         ))}
