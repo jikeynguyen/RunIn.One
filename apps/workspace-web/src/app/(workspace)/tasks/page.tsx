@@ -5,6 +5,7 @@ import { CheckCircle2, Circle, Clock, Plus, Target } from "lucide-react";
 import { api, type TaskItem } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useFetch } from "@/lib/use-fetch";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -43,6 +44,19 @@ export default function TasksPage() {
           <p className="page-sub">Theo dõi đầu việc cá nhân, hạn xử lý và các mục tiêu được giao theo phòng ban.</p>
         </div>
         <Button onClick={() => setCreating(true)}><Plus size={15} /> Thêm việc mới</Button>
+      </div>
+      <div className="mt-3">
+        <SubNavBar
+          defaultTab="plans"
+          tabs={[
+            { id: "plans", label: "Kế hoạch" },
+            { id: "templates", label: "Mẫu & việc định kỳ" },
+            { id: "automation", label: "Nhắc việc tự động" },
+            { id: "activity", label: "Nhật ký công việc" },
+            { id: "report", label: "Báo cáo công việc" },
+            { id: "insights", label: "Phân tích báo cáo" },
+          ]}
+        />
       </div>
 
       <div className="mt-4">

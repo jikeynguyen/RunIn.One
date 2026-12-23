@@ -74,17 +74,48 @@ async def health(db: AsyncSession = Depends(get_db)):
 
 
 # ---------------------------------------------------------------- bootstrap
+# Each section: (title, icon, roles_or_None, items, subgroups)
+# Item: (key, label, href, icon, roles_or_None)
 MENU = [
-    ("Điều hướng", [
+    ("Điều hướng", "Sun", None, [
         ("today", "Hôm nay", "/today", "Sun", None),
-        ("inbox", "Hộp thư", "/inbox", "Inbox", None),
-        ("tasks", "Công việc", "/tasks", "SquareCheckBig", None),
-        ("projects", "Dự án", "/projects", "Folders", None),
-        ("calendar", "Lịch và họp", "/calendar", "CalendarDays", None),
-        ("approvals", "Phê duyệt", "/approvals", "CheckCheck", None),
-        ("docs", "Tài liệu và ghi chú", "/docs", "Files", None),
-    ]),
-    ("Phòng ban", [
+    ], []),
+    ("Hộp thư", "Inbox", None, [
+        ("inbox_dm", "Tin nhắn riêng", "/inbox?view=dm", "MessageSquarePlus", None),
+        ("inbox_channels", "Kênh nhóm", "/inbox?view=channels", "MessagesSquare", None),
+        ("listening", "Listening đa kênh", "/listening", "Radio", None),
+    ], []),
+    ("Công việc", "SquareCheckBig", None, [
+        ("tasks_plans", "Kế hoạch", "/tasks?tab=plans", "SquareCheckBig", None),
+        ("tasks_templates", "Mẫu và việc định kỳ", "/tasks?tab=templates", "CalendarClock", None),
+        ("tasks_automation", "Nhắc việc tự động", "/tasks?tab=automation", "Clock3", None),
+        ("tasks_activity", "Nhật ký công việc", "/tasks?tab=activity", "Activity", None),
+        ("tasks_report", "Báo cáo công việc", "/tasks?tab=report", "ReceiptText", None),
+        ("tasks_insights", "Phân tích báo cáo", "/tasks?tab=insights", "ChartNoAxesCombined", None),
+    ], []),
+    ("Dự án", "Folders", None, [
+        ("proj_timeline", "Tiến độ dự án", "/projects?tab=timeline", "ChartGantt", None),
+        ("proj_team", "Tải việc của nhóm", "/projects?tab=team", "Users", None),
+        ("proj_authority", "Phân công và ủy quyền", "/projects?tab=authority", "UserCog", None),
+        ("proj_documents", "Tài liệu dự án", "/projects?tab=documents", "Files", None),
+    ], []),
+    ("Lịch và họp", "CalendarDays", None, [
+        ("cal_planner", "Sắp lịch thông minh", "/calendar?tab=planner", "CalendarCheck", None),
+        ("cal_meetings", "Lịch họp", "/calendar?tab=meetings", "CalendarDays", None),
+        ("cal_minutes", "Trợ lý cuộc họp", "/calendar?tab=minutes", "Bot", None),
+    ], []),
+    ("Phê duyệt", "CheckCheck", None, [
+        ("approvals", "Hồ sơ trình duyệt", "/approvals?tab=list", "CheckCheck", None),
+        ("approvals_batch", "Duyệt hàng loạt", "/approvals?tab=batch", "Signature", None),
+        ("approvals_sla", "Thời gian xử lý", "/approvals?tab=sla", "Clock3", None),
+    ], []),
+    ("Tài liệu và ghi chú", "Files", None, [
+        ("docs_create", "Soạn thảo", "/docs?tab=create", "FilePenLine", None),
+        ("docs_studio", "Xử lý tài liệu", "/docs?tab=studio", "FileSearch", None),
+        ("docs_knowledge", "Tra cứu tài liệu", "/knowledge", "Library", None),
+        ("docs_personal", "Sổ tay cá nhân", "/docs?tab=personal", "BookOpen", None),
+    ], []),
+    ("Phòng ban", "Users", None, [
         ("dept_overview", "Tổng quan phòng ban", "/department?tab=overview", "Building2", None),
         ("dept_requests", "Yêu cầu đến", "/department?tab=requests", "Inbox", None),
         ("dept_workload", "Kế hoạch và tải việc", "/department?tab=workload", "SquareCheckBig", None),
@@ -95,8 +126,8 @@ MENU = [
         ("dept_budget", "Ngân sách và chi phí", "/department?tab=budget", "Wallet", None),
         ("dept_reports", "Báo cáo phòng ban", "/department?tab=reports", "ReceiptText", None),
         ("dept_assistant", "Trợ lý phòng ban", "/chat?agent=ops_sop", "Bot", None),
-    ]),
-    ("Ban lãnh đạo", [
+    ], []),
+    ("Ban lãnh đạo", "Building2", ("lead", "ceo", "admin"), [
         ("exec_overview", "Tổng quan điều hành", "/executive?tab=overview", "LayoutGrid", ("lead", "ceo", "admin")),
         ("exec_decisions", "Trung tâm quyết định", "/executive?tab=decisions", "Workflow", ("lead", "ceo", "admin")),
         ("exec_directives", "Chỉ đạo và theo dõi", "/executive?tab=directives", "SquareCheckBig", ("lead", "ceo", "admin")),
@@ -107,39 +138,123 @@ MENU = [
         ("exec_meetings", "Họp và quản trị", "/executive?tab=meetings", "Building2", ("lead", "ceo", "admin")),
         ("exec_reports", "Báo cáo điều hành", "/executive?tab=reports", "Activity", ("lead", "ceo", "admin")),
         ("exec_assistant", "Trợ lý lãnh đạo", "/chat?agent=exec_brief", "MessagesSquare", ("lead", "ceo", "admin")),
-    ]),
-    ("Quản trị tổ chức", [
+    ], []),
+    ("Quản trị tổ chức", "Building2", None, [
         ("org_structure", "Cơ cấu tổ chức", "/organization?tab=structure", "Building2", None),
         ("org_directory", "Danh bạ nhân sự", "/organization?tab=directory", "Users", None),
-        ("users", "Nhân sự & Vai trò", "/settings/users", "UserCog", ("admin",)),
-        ("security", "Ma trận thẩm quyền & Bảo mật", "/security", "ShieldAlert", ("ceo", "admin")),
-        ("watch", "Theo dõi văn bản", "/watch", "Newspaper", None),
-        ("learning", "Học tập & đào tạo", "/learning", "GraduationCap", None),
+        ("org_roles", "Vị trí và vai trò", "/settings/users", "UserCog", ("admin",)),
+        ("org_permissions", "Quyền trong tổ chức", "/organization?tab=permissions", "ShieldCheck", None),
+        ("security", "Ma trận thẩm quyền", "/security", "ShieldAlert", ("ceo", "admin")),
+        ("org_lifecycle", "Vòng đời nhân sự", "/learning", "GraduationCap", None),
+        ("org_policies", "Quy chế nội bộ", "/watch", "Newspaper", None),
+        ("org_resources", "Nguồn lực", "/organization?tab=resources", "Package", None),
+        ("org_subsidiaries", "Công ty thành viên", "/organization?tab=subsidiaries", "Building2", None),
         ("org_ai", "Đội ngũ AI", "/organization?tab=ai_team", "Bot", None),
-    ]),
-    ("AI và quy trình", [
-        ("listening", "Listening đa kênh", "/listening", "Radio", None),
+    ], []),
+    ("AI và quy trình", "Bot", None, [
         ("agents", "Thư viện tác nhân", "/agents", "Bot", None),
-        ("workflows", "Quy trình (Flow)", "/workflows", "Workflow", None),
-        ("routines", "Lịch tự động", "/routines", "CalendarClock", None),
         ("skills", "Kỹ năng AI", "/skills", "Blocks", None),
-        ("library", "Thư viện mẫu", "/library", "Sparkles", None),
+        ("ai_memory", "Bộ nhớ AI", "/ai-hub?tab=memory", "BookOpen", None),
+        ("ai_jobs", "Tác vụ AI", "/ai-hub?tab=jobs", "Sparkles", None),
+        ("routines", "Lịch chạy AI", "/routines", "CalendarClock", None),
+    ], [
+        ("RunIn Agents", [
+            ("ag_test", "Giao việc thử", "/ai-hub?suite=agents&tab=test", "Bot", None),
+            ("ag_params", "Tham số tác vụ", "/ai-hub?suite=agents&tab=params", "SlidersHorizontal", None),
+            ("ag_prompt", "Thiết kế chỉ dẫn", "/ai-hub?suite=agents&tab=prompt", "FilePenLine", None),
+            ("ag_context", "Ngữ cảnh", "/ai-hub?suite=agents&tab=context", "Library", None),
+            ("ag_tools", "Công cụ", "/ai-hub?suite=agents&tab=tools", "Blocks", None),
+            ("ag_output", "Kiểm tra đầu ra", "/ai-hub?suite=agents&tab=output", "CheckCheck", None),
+            ("ag_sandbox", "Môi trường thử", "/ai-hub?suite=agents&tab=sandbox", "MonitorCog", None),
+            ("ag_evals", "Bộ kiểm thử", "/ai-hub?suite=agents&tab=evals", "ShieldCheck", None),
+            ("ag_canary", "Phát hành thử", "/ai-hub?suite=agents&tab=canary", "Sparkles", None),
+            ("ag_diag", "Chẩn đoán", "/ai-hub?suite=agents&tab=diag", "Activity", None),
+            ("ag_improve", "Cải tiến", "/ai-hub?suite=agents&tab=improve", "RefreshCw", None),
+        ]),
+        ("RunIn Flow", [
+            ("wf_design", "Thiết kế quy trình", "/workflows?tab=design", "Workflow", None),
+            ("wf_ai", "Tạo quy trình với AI", "/workflows?tab=ai", "Sparkles", None),
+            ("wf_forms", "Biểu mẫu", "/workflows?tab=forms", "Files", None),
+            ("wf_rules", "Quy tắc nghiệp vụ", "/workflows?tab=rules", "ShieldCheck", None),
+            ("wf_approvals", "Luồng phê duyệt", "/workflows?tab=approvals", "CheckCheck", None),
+            ("wf_auto", "Tự động hóa", "/workflows?tab=automation", "CalendarClock", None),
+            ("wf_orch", "Điều phối tác nhân", "/workflows?tab=orchestrate", "Bot", None),
+            ("wf_mon", "Giám sát quy trình", "/workflows?tab=monitor", "Activity", None),
+            ("wf_perf", "Phân tích hiệu suất", "/workflows?tab=analytics", "ChartNoAxesCombined", None),
+            ("wf_lib", "Thư viện quy trình", "/workflows?tab=library", "Library", None),
+        ]),
     ]),
-    ("Dữ liệu và kết nối", [
-        ("my_connections", "Kết nối cá nhân", "/settings/connections", "Plug", None),
-        ("connections", "Trung tâm kết nối & MCP", "/connections", "Plug", ("lead", "ceo", "admin")),
-        ("customers", "Khách hàng 360°", "/customers", "Users", None),
+    ("Dữ liệu và kết nối", "Database", None, [
         ("tables", "Bảng dữ liệu", "/tables", "Database", None),
-        ("knowledge", "Kho tri thức", "/knowledge", "Library", None),
+        ("my_connections", "Kết nối cá nhân", "/settings/connections", "Plug", None),
+        ("customers", "Khách hàng 360°", "/customers", "Users", None),
+    ], [
+        ("RunIn Knowledge", [
+            ("kg_sources", "Danh mục nguồn", "/knowledge?tab=sources", "Library", None),
+            ("kg_ingest", "Tiếp nhận tài liệu", "/knowledge?tab=ingest", "FileDown", None),
+            ("kg_glossary", "Thuật ngữ", "/knowledge?tab=glossary", "BookOpen", None),
+            ("kg_publish", "Phát hành", "/knowledge?tab=publish", "CheckCheck", None),
+            ("kg_evidence", "Thư viện căn cứ", "/knowledge?tab=evidence", "FileSearch", None),
+            ("kg_index", "Lập chỉ mục", "/knowledge?tab=index", "Database", None),
+            ("kg_qa", "Tra cứu có căn cứ", "/knowledge?tab=qa", "Search", None),
+            ("kg_acl", "Quyền tra cứu tri thức", "/knowledge?tab=acl", "ShieldCheck", None),
+            ("kg_impact", "Ảnh hưởng thay đổi", "/knowledge?tab=impact", "Activity", None),
+            ("kg_quality", "Đánh giá chất lượng", "/knowledge?tab=quality", "Sparkles", None),
+        ]),
+        ("RunIn Connect", [
+            ("cn_hub", "Trung tâm kết nối", "/connections?tab=hub", "Plug", ("lead", "ceo", "admin")),
+            ("cn_apps", "Ứng dụng nghiệp vụ", "/connections?tab=apps", "LayoutGrid", ("lead", "ceo", "admin")),
+            ("cn_channels", "Kênh liên lạc", "/connections?tab=channels", "MessagesSquare", ("lead", "ceo", "admin")),
+            ("cn_storage", "Kho lưu trữ", "/connections?tab=storage", "Folders", ("lead", "ceo", "admin")),
+            ("cn_db", "Cơ sở dữ liệu", "/connections?tab=databases", "Database", ("lead", "ceo", "admin")),
+            ("cn_mcp", "API và công cụ MCP", "/connections?tab=mcp", "Blocks", ("lead", "ceo", "admin")),
+            ("cn_sync", "Đồng bộ dữ liệu", "/connections?tab=sync", "RefreshCw", ("lead", "ceo", "admin")),
+            ("cn_norm", "Chuẩn hóa dữ liệu", "/connections?tab=normalize", "SlidersHorizontal", ("lead", "ceo", "admin")),
+            ("cn_sec", "Bảo mật dữ liệu", "/connections?tab=security", "ShieldAlert", ("lead", "ceo", "admin")),
+            ("cn_mon", "Giám sát kết nối", "/connections?tab=monitor", "Activity", ("lead", "ceo", "admin")),
+        ]),
     ]),
-    ("Ứng dụng & Giám sát", [
+    ("Ứng dụng", "LayoutGrid", None, [
         ("apps", "Ứng dụng nghiệp vụ", "/apps", "LayoutGrid", None),
+        ("library", "Thư viện giải pháp", "/library", "Sparkles", None),
+    ], [
+        ("RunIn Studio", [
+            ("st_create", "Tạo ứng dụng", "/studio?tab=create", "Plus", None),
+            ("st_proj", "Dự án ứng dụng", "/studio?tab=projects", "Folders", None),
+            ("st_aiui", "Đề xuất giao diện AI", "/studio?tab=ai_ui", "Sparkles", None),
+            ("st_models", "Mô hình dữ liệu", "/studio?tab=models", "Database", None),
+            ("st_screens", "Trình dựng màn hình", "/studio?tab=screens", "LayoutGrid", None),
+            ("st_nav", "Điều hướng", "/studio?tab=nav", "SlidersHorizontal", None),
+            ("st_flow", "Kết nối quy trình", "/studio?tab=flow", "Workflow", None),
+            ("st_mobile", "Di động và ngoại tuyến", "/studio?tab=mobile", "MonitorCog", None),
+            ("st_acl", "Quyền ứng dụng", "/studio?tab=acl", "ShieldCheck", None),
+            ("st_test", "Kiểm thử ứng dụng", "/studio?tab=test", "CheckCheck", None),
+            ("st_rel", "Quản lý phát hành", "/studio?tab=release", "Package", None),
+        ]),
+        ("RunIn Marketplace", [
+            ("mk_cat", "Kho giải pháp", "/marketplace?tab=catalog", "Sparkles", None),
+            ("mk_bundle", "Thành phần gói", "/marketplace?tab=bundle", "Package", None),
+            ("mk_ver", "Kiểm định phát hành", "/marketplace?tab=verify", "ShieldCheck", None),
+            ("mk_req", "Yêu cầu cấp gói", "/marketplace?tab=request", "Inbox", None),
+            ("mk_inst", "Cài đặt gói", "/marketplace?tab=install", "FileDown", None),
+            ("mk_ops", "Vận hành bản cài", "/marketplace?tab=ops", "Activity", None),
+            ("mk_pub", "Nhà phát hành", "/marketplace?tab=publishers", "Building2", None),
+            ("mk_lic", "Quyền sử dụng", "/marketplace?tab=licenses", "UserCog", None),
+            ("mk_bill", "Đơn mua và đối soát", "/marketplace?tab=billing", "ReceiptText", None),
+            ("mk_sup", "Hỗ trợ và thu hồi", "/marketplace?tab=support", "ShieldAlert", None),
+        ]),
+    ]),
+    ("Giám sát AI", "Activity", ("lead", "ceo", "admin"), [
         ("monitoring", "Giám sát AI", "/monitoring", "Activity", ("lead", "ceo", "admin")),
         ("audit", "Nhật ký kiểm toán", "/audit", "ShieldCheck", ("lead", "ceo", "admin")),
-    ]),
+    ], []),
 ]
 DEFAULT_PINS = {"staff": [], "lead": [], "ceo": [], "admin": []}
-DEFAULT_CLOSED_GROUPS = ["Phòng ban", "Quản trị tổ chức", "AI và quy trình", "Ứng dụng & Giám sát"]
+DEFAULT_CLOSED_GROUPS = [
+    "Hộp thư", "Công việc", "Dự án", "Lịch và họp", "Phê duyệt", "Tài liệu và ghi chú",
+    "Phòng ban", "Quản trị tổ chức", "AI và quy trình", "Ứng dụng",
+    "RunIn Agents", "RunIn Flow", "RunIn Knowledge", "RunIn Connect", "RunIn Studio", "RunIn Marketplace",
+]
 
 
 @router.get("/bootstrap")
@@ -160,13 +275,28 @@ async def bootstrap(sess: Session = Depends(get_session), db: AsyncSession = Dep
         LearningProgress.organization_id == sess.org.id, LearningProgress.user_id == sess.user.id, LearningProgress.status == "passed"))).scalar_one()
     learn_pending = max(0, total_learn - done_learn)
 
-    badges = {"approvals": pending, "listening": listen_waiting, "inbox": inbox_unread, "watch": watch_new, "learning": learn_pending}
+    badges = {"approvals": pending, "listening": listen_waiting, "inbox_dm": inbox_unread, "org_policies": watch_new, "org_lifecycle": learn_pending}
+    section_badges = {"Hộp thư": inbox_unread, "Phê duyệt": pending}
     groups = []
-    for title, items in MENU:
+    for title, sec_icon, sec_roles, items, subgroups in MENU:
+        if sec_roles is not None and sess.role not in sec_roles:
+            continue
         vis = [{"key": k, "label": l, "href": h, "icon": i, "badge": badges[k] if badges.get(k) else None}
                for k, l, h, i, roles in items if roles is None or sess.role in roles]
-        if vis:
-            groups.append({"title": title, "items": vis})
+        vis_subs = []
+        for sg_title, sg_items in subgroups:
+            sg_vis = [{"key": k, "label": l, "href": h, "icon": i, "badge": badges[k] if badges.get(k) else None}
+                      for k, l, h, i, roles in sg_items if roles is None or sess.role in roles]
+            if sg_vis:
+                vis_subs.append({"title": sg_title, "items": sg_vis})
+        if vis or vis_subs:
+            groups.append({
+                "title": title,
+                "icon": sec_icon,
+                "badge": section_badges.get(title) or None,
+                "items": vis,
+                "subgroups": vis_subs,
+            })
 
     pref = (await db.execute(select(UserNavPreference).where(
         UserNavPreference.organization_id == sess.org.id, UserNavPreference.user_id == sess.user.id))).scalar_one_or_none()

@@ -35,10 +35,11 @@ export interface MenuItem { key: string; label: string; href: string; icon: stri
 export interface NavPreferences { pins: string[]; hidden: string[]; closed_groups: string[]; pinned_agents: string[] }
 export interface PinnedProject { id: number; code: string; name: string }
 export interface AgentBrief { agent_key: string; name: string; department: string }
+export interface MenuGroup { title: string; icon?: string; badge?: number | null; items: MenuItem[]; subgroups?: { title: string; items: MenuItem[] }[] }
 export interface Bootstrap {
   organization: { id: number; name: string; org_type: string; domain: string };
   role: Role;
-  menu: { title: string; items: MenuItem[] }[];
+  menu: MenuGroup[];
   nav_preferences?: NavPreferences;
   pinned_projects?: PinnedProject[];
   agents_brief?: AgentBrief[];

@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useFetch } from "@/lib/use-fetch";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -171,6 +172,23 @@ export default function ConnectionsPage() {
 
   return (
     <div className="page">
+      <div className="mb-3">
+        <SubNavBar
+          defaultTab="hub"
+          tabs={[
+            { id: "hub", label: "Trung tâm kết nối" },
+            { id: "apps", label: "Ứng dụng nghiệp vụ" },
+            { id: "channels", label: "Kênh liên lạc" },
+            { id: "storage", label: "Kho lưu trữ" },
+            { id: "databases", label: "Cơ sở dữ liệu" },
+            { id: "mcp", label: "API & MCP" },
+            { id: "sync", label: "Đồng bộ dữ liệu" },
+            { id: "normalize", label: "Chuẩn hóa dữ liệu" },
+            { id: "security", label: "Bảo mật dữ liệu" },
+            { id: "monitor", label: "Giám sát kết nối" },
+          ]}
+        />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">Kết nối, Tích hợp &amp; MCP Server</h1>

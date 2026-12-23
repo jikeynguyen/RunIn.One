@@ -20,6 +20,7 @@ from ..models import (
     Organization, User, UserConnectedAccount, UserLinkToken,
 )
 from ..rag import hybrid_search
+from .cases import _extract_email, analyze_and_build_case
 from .listening import ingest_channel_message
 
 router = APIRouter()
@@ -258,7 +259,7 @@ async def start_google_link(sess: Session = Depends(get_session), db: AsyncSessi
     redir = f"{settings.public_base_url.rstrip('/')}/api/v1/oauth/google/callback"
     qs = urlencode({
         "client_id": g["client_id"], "redirect_uri": redir, "response_type": "code",
-        "scope": "openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly",
+        "scope": "openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events",
         "access_type": "offline", "prompt": "consent", "state": state,
     })
     return {"auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{qs}"}
@@ -356,6 +357,15 @@ async def sync_google_data(sess: Session = Depends(get_session), db: AsyncSessio
             sender_phone="",
             text=f"[{em['subject']}]\n\n{body_full}"[:2000],
             external_message_id=f"gmail:{em['id']}",
+        )
+        await analyze_and_build_case(
+            db, sess,
+            source_channel="gmail",
+            external_thread_id=em.get("thread_id") or f"gmail:{em['id']}",
+            sender_name=em["from"][:150],
+            sender_email=_extract_email(em["from"]),
+            subject=em["subject"][:280],
+            body=body_full,
         )
         if not ing.get("deduplicated"):
             synced_listening += 1
@@ -620,6 +630,14 @@ async def sync_tg_personal_inbox(sess: Session = Depends(get_session), db: Async
             sender_phone="",
             text=(m.get("text") or subj)[:2000],
             external_message_id=f"tg:{m['chat_id']}:{m['id']}",
+        )
+        await analyze_and_build_case(
+            db, sess,
+            source_channel="telegram_personal",
+            external_thread_id=f"tg:{m['chat_id']}",
+            sender_name=sender,
+            subject=subj,
+            body=(m.get("text") or subj)[:2000],
         )
         synced += 1
         if synced >= 10:

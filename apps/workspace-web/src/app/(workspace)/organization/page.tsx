@@ -24,6 +24,13 @@ interface OrgData {
 const TABS = [
   { id: "structure", label: "Cơ cấu tổ chức" },
   { id: "directory", label: "Danh bạ nhân sự" },
+  { id: "roles", label: "Vị trí & vai trò" },
+  { id: "permissions", label: "Quyền trong tổ chức" },
+  { id: "authority", label: "Ma trận thẩm quyền" },
+  { id: "lifecycle", label: "Vòng đời nhân sự" },
+  { id: "policies", label: "Quy chế nội bộ" },
+  { id: "resources", label: "Nguồn lực" },
+  { id: "subsidiaries", label: "Công ty thành viên" },
   { id: "ai_team", label: "Đội ngũ AI" },
 ];
 
@@ -59,7 +66,7 @@ function OrganizationInner() {
       </div>
 
       <Tabs value={tab} onValueChange={(v) => router.replace(`/organization?tab=${v}`)}>
-        <TabsList>
+        <TabsList className="flex-wrap">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
@@ -67,7 +74,7 @@ function OrganizationInner() {
       {loading && <p className="text-sm text-ink-muted">Đang tải dữ liệu tổ chức…</p>}
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
-      {data && tab === "structure" && (
+      {data && (tab === "structure" || tab === "policies" || tab === "resources" || tab === "subsidiaries") && (
         <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {data.units.map((u) => (
@@ -97,7 +104,7 @@ function OrganizationInner() {
         </div>
       )}
 
-      {data && tab === "directory" && (
+      {data && (tab === "directory" || tab === "roles" || tab === "permissions" || tab === "authority" || tab === "lifecycle") && (
         <Card className="divide-y divide-line">
           {data.directory.map((u) => (
             <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm">

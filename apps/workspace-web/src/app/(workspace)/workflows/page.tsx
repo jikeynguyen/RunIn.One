@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowRight, Play, Plus, Workflow } from "lucide-react";
 import { api, type WorkflowItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,6 +36,23 @@ export default function WorkflowsPage() {
           <p className="page-sub">Chuỗi bước phối hợp giữa Agent, MCP tra dữ liệu và điểm dừng chờ người duyệt.</p>
         </div>
         <Button onClick={() => setCreating(true)}><Plus size={15} /> Tạo quy trình</Button>
+      </div>
+      <div className="mt-3">
+        <SubNavBar
+          defaultTab="design"
+          tabs={[
+            { id: "design", label: "Thiết kế quy trình" },
+            { id: "ai", label: "Tạo quy trình với AI" },
+            { id: "forms", label: "Biểu mẫu" },
+            { id: "rules", label: "Quy tắc nghiệp vụ" },
+            { id: "approvals", label: "Luồng phê duyệt" },
+            { id: "automation", label: "Tự động hóa" },
+            { id: "orchestrate", label: "Điều phối tác nhân" },
+            { id: "monitor", label: "Giám sát quy trình" },
+            { id: "analytics", label: "Phân tích hiệu suất" },
+            { id: "library", label: "Thư viện quy trình" },
+          ]}
+        />
       </div>
 
       {msg && <p className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</p>}

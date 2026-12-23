@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarDays, MapPin, Plus, Trash2, Users } from "lucide-react";
 import { api, type CalendarEventItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,6 +32,16 @@ export default function CalendarPage() {
           <Link href="/settings/connections" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">Liên kết Lịch Google →</Link>
           <Button onClick={() => setCreating(true)}><Plus size={15} /> Đặt lịch họp</Button>
         </div>
+      </div>
+      <div className="mt-3">
+        <SubNavBar
+          defaultTab="meetings"
+          tabs={[
+            { id: "planner", label: "Sắp lịch thông minh" },
+            { id: "meetings", label: "Lịch họp" },
+            { id: "minutes", label: "Trợ lý cuộc họp" },
+          ]}
+        />
       </div>
 
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải lịch họp…</p>}

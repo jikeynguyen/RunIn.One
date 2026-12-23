@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { useSession } from "@/lib/session";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,23 @@ function KnowledgeInner() {
 
   return (
     <div className="page">
+      <div className="mb-3">
+        <SubNavBar
+          defaultTab="sources"
+          tabs={[
+            { id: "sources", label: "Danh mục nguồn" },
+            { id: "ingest", label: "Tiếp nhận tài liệu" },
+            { id: "glossary", label: "Thuật ngữ" },
+            { id: "publish", label: "Phát hành" },
+            { id: "evidence", label: "Thư viện căn cứ" },
+            { id: "index", label: "Lập chỉ mục" },
+            { id: "qa", label: "Tra cứu có căn cứ" },
+            { id: "acl", label: "Quyền tra cứu" },
+            { id: "impact", label: "Ảnh hưởng thay đổi" },
+            { id: "quality", label: "Đánh giá chất lượng" },
+          ]}
+        />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">Kho tri thức &amp; Tài liệu</h1>

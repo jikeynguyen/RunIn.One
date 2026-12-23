@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, FileDown, GitCompare, Loader2, Lock, MessageSquareWarning, RotateCcw, X } from "lucide-react";
 import { api, type ApprovalItem, type DeliveryBatch, type QuoteLineItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Card } from "@/components/ui/card";
 import { Badge, statusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -80,6 +81,16 @@ export default function ApprovalsPage() {
 
   return (
     <div className="page">
+      <div className="mb-3">
+        <SubNavBar
+          defaultTab="list"
+          tabs={[
+            { id: "list", label: "Hồ sơ trình duyệt" },
+            { id: "batch", label: "Duyệt hàng loạt" },
+            { id: "sla", label: "Thời gian xử lý (SLA)" },
+          ]}
+        />
+      </div>
       <h1 className="page-title">Phê duyệt</h1>
       <p className="page-sub">{data?.can_decide ? "Xem bản nháp, quyết định và lưu lại lý do. Bản đã duyệt được khóa phiên bản; chỉnh sửa sẽ tạo phiên bản mới." : "Theo dõi trạng thái các hồ sơ bạn đã trình."}</p>
       <Tabs value={tab} onValueChange={setTab} className="mt-4">

@@ -1,9 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Bot, CheckSquare, FilePlus2, Inbox, Mail, Pin, PinOff, Plus, Radio, Sparkles } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Bot, CheckSquare, FilePlus2, Inbox, Mail, MessagesSquare, Pin, PinOff,
+  Plus, Radio, Send, ShieldAlert, Sparkles,
+} from "lucide-react";
 import { api, type InboxItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
 import { Badge } from "@/components/ui/badge";
@@ -13,9 +16,65 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const SRC_LABEL: Record<string, string> = { mail: "Email", internal: "Nội bộ", zalo: "Zalo", telegram: "Telegram" };
+const SRC_LABEL: Record<string, string> = { mail: "Email", internal: "Nội bộ", zalo: "Zalo", telegram: "Telegram", channel: "Kênh nhóm" };
+
+interface ChannelDef { id: string; group: string; name: string; members: number; agents: number }
+interface ChannelMsg { id: number; sender_name: string; body: string; is_unread: boolean; created_at: string | null }
+interface ChannelsRes { channels: ChannelDef[]; messages_by_channel: Record<string, ChannelMsg[]> }
 
 export default function InboxPage() {
+  return (
+    <Suspense fallback={<div className="page text-sm text-ink-muted">Đang tải Hộp thư…</div>}>
+      <InboxInner />
+    </Suspense>
+  );
+}
+
+function InboxInner() {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const view = sp.get("view") === "channels" ? "channels" : "dm";
+
+  return (
+    <div className="page space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="page-title">Hộp thư · {view === "channels" ? "Kênh nhóm" : "Tin nhắn riêng & Email"}</h1>
+          <p className="page-sub">
+            {view === "channels"
+              ? "Trao đổi theo dự án & phòng ban, Bản tin AI tự phân loại Cam kết / Quyết định / Vấn đề và kiểm tra bảo vệ dữ liệu (DLP)."
+              : "Tập trung Email, Telegram và trao đổi riêng — 1 chạm chuyển sang WorkCase, Listening, Công việc hoặc Phê duyệt."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-line bg-slate-50 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => router.replace("/inbox?view=dm")}
+              className={"rounded px-3 py-1.5 font-medium " + (view === "dm" ? "bg-white text-brand shadow-2xs" : "text-slate-600")}
+            >
+              Tin nhắn riêng
+            </button>
+            <button
+              type="button"
+              onClick={() => router.replace("/inbox?view=channels")}
+              className={"rounded px-3 py-1.5 font-medium " + (view === "channels" ? "bg-white text-brand shadow-2xs" : "text-slate-600")}
+            >
+              Kênh nhóm
+            </button>
+          </div>
+          <Link href="/settings/connections" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">
+            Kết nối Gmail / Telegram →
+          </Link>
+        </div>
+      </div>
+
+      {view === "channels" ? <TeamChannelsView /> : <DirectInboxView />}
+    </div>
+  );
+}
+
+function DirectInboxView() {
   const router = useRouter();
   const { data, loading, reload } = useFetch<{ messages: InboxItem[] }>("/inbox");
   const [tab, setTab] = useState("all");
@@ -25,7 +84,7 @@ export default function InboxPage() {
   const [busyAction, setBusyAction] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  const all = data?.messages ?? [];
+  const all = (data?.messages ?? []).filter((m) => m.source !== "channel");
   const rows = all.filter((m) => (tab === "all" ? true : tab === "unread" ? m.is_unread : m.source === tab));
   const active = rows.find((m) => m.id === selectedId) ?? rows[0] ?? null;
 
@@ -47,6 +106,25 @@ export default function InboxPage() {
   async function summarize(m: InboxItem) {
     const res = await api<{ summary: string; suggested_action: string }>(`/inbox/${m.id}/summarize`, { method: "POST" });
     setSummary(`${res.summary}\nĐề xuất: ${res.suggested_action}`);
+  }
+
+  async function pushToWorkCase(m: InboxItem) {
+    setBusyAction(true);
+    try {
+      const res = await api<{ case: { case_code: string } }>("/cases", {
+        method: "POST",
+        json: {
+          source_channel: m.source === "mail" ? "gmail" : m.source,
+          external_thread_id: `inbox:${m.id}`,
+          sender_name: m.sender_name,
+          subject: m.subject,
+          body: m.body,
+        },
+      });
+      setActionBanner({ text: `Đã lập Hồ sơ ${res.case.case_code} & kiểm tra 4 lớp tự động.`, href: "/today", linkLabel: "Mở WorkCase trên Hôm nay →" });
+    } finally {
+      setBusyAction(false);
+    }
   }
 
   async function pushToListening(m: InboxItem) {
@@ -85,19 +163,8 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="page">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="page-title">Hộp thư</h1>
-          <p className="page-sub">Tập trung Email, Telegram và trao đổi nội bộ — xử lý 1 chạm sang Listening, Công việc, Phê duyệt hoặc Hỏi AI.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href="/settings/connections" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">Kết nối Gmail / Telegram →</Link>
-          <Button onClick={() => setCreating(true)}><Plus size={15} /> Soạn tin nội bộ</Button>
-        </div>
-      </div>
-
-      <div className="mt-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="all">Tất cả ({all.length})</TabsTrigger>
@@ -107,11 +174,12 @@ export default function InboxPage() {
             <TabsTrigger value="internal">Nội bộ</TabsTrigger>
           </TabsList>
         </Tabs>
+        <Button onClick={() => setCreating(true)}><Plus size={15} /> Soạn tin nội bộ</Button>
       </div>
 
-      {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải hộp thư…</p>}
+      {loading && <p className="text-sm text-ink-muted">Đang tải hộp thư…</p>}
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-12">
+      <div className="grid gap-4 lg:grid-cols-12">
         <Card className="divide-y divide-line overflow-hidden lg:col-span-5">
           {rows.length === 0 && <p className="p-4 text-sm text-ink-muted">Không có thư nào trong mục này.</p>}
           {rows.map((m) => (
@@ -156,14 +224,17 @@ export default function InboxPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-slate-50/80 p-2.5">
+                <Button size="sm" disabled={busyAction} onClick={() => void pushToWorkCase(active)}>
+                  <Sparkles size={13} /> Xử lý qua WorkCase
+                </Button>
                 <Button size="sm" variant="soft" disabled={busyAction} onClick={() => askAiAboutMsg(active)}>
-                  <Bot size={13} /> Hỏi AI xử lý
+                  <Bot size={13} /> Hỏi AI
                 </Button>
                 <Button size="sm" variant="outline" disabled={busyAction} onClick={() => void pushToListening(active)}>
-                  <Radio size={13} /> Đẩy sang Listening
+                  <Radio size={13} /> Đẩy Listening
                 </Button>
                 <Button size="sm" variant="outline" disabled={busyAction} onClick={() => void createTaskFromMsg(active)}>
-                  <CheckSquare size={13} /> Tạo công việc
+                  <CheckSquare size={13} /> Tạo việc
                 </Button>
                 <Button size="sm" variant="outline" disabled={busyAction} onClick={() => void createRequestFromMsg(active)}>
                   <FilePlus2 size={13} /> Tạo phiếu duyệt
@@ -192,6 +263,141 @@ export default function InboxPage() {
       </div>
 
       {creating && <ComposeDialog onClose={() => setCreating(false)} onDone={async () => { setCreating(false); await reload(); }} />}
+    </div>
+  );
+}
+
+function TeamChannelsView() {
+  const { data, loading, reload } = useFetch<ChannelsRes>("/inbox/channels");
+  const [chId, setChId] = useState("ch-bach-mai");
+  const [subTab, setSubTab] = useState<"messages" | "bulletin" | "security">("messages");
+  const [msgText, setMsgText] = useState("");
+  const [bulletin, setBulletin] = useState<{ commitments: string[]; decisions: string[]; issues: string[] } | null>(null);
+  const [dlpInput, setDlpInput] = useState("Báo giá 680 triệu chiết khấu 12% gửi đối tác");
+  const [dlpResult, setDlpResult] = useState<string>("");
+
+  const channels = data?.channels ?? [];
+  const activeCh = channels.find((c) => c.id === chId) ?? channels[0];
+  const msgs = (data?.messages_by_channel ?? {})[activeCh?.id ?? chId] ?? [];
+
+  async function sendChannelMsg(e: React.FormEvent) {
+    e.preventDefault();
+    if (!msgText.trim() || !activeCh) return;
+    await api("/inbox/channels/message", { method: "POST", json: { channel_id: activeCh.id, body: msgText } });
+    setMsgText("");
+    await reload();
+  }
+
+  async function loadBulletin() {
+    if (!activeCh) return;
+    const res = await api<{ commitments: string[]; decisions: string[]; issues: string[] }>(`/inbox/channels/${activeCh.id}/ai-bulletin`, { method: "POST" });
+    setBulletin(res);
+  }
+
+  async function runDlpTest() {
+    const res = await api<{ verdict: string }>("/inbox/channels/dlp-check", { method: "POST", json: { text: dlpInput } });
+    setDlpResult(res.verdict);
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-12">
+      <Card className="divide-y divide-line lg:col-span-4">
+        <div className="px-3.5 py-2.5 text-xs font-semibold text-ink-muted">Kênh trao đổi ({channels.length})</div>
+        {loading && <p className="p-3 text-xs text-ink-muted">Đang tải kênh…</p>}
+        {channels.map((ch) => (
+          <button
+            key={ch.id}
+            type="button"
+            onClick={() => { setChId(ch.id); setBulletin(null); }}
+            className={"flex w-full items-center justify-between px-3.5 py-2.5 text-left hover:bg-slate-50 " + (activeCh?.id === ch.id ? "bg-brand-50/70" : "")}
+          >
+            <div>
+              <p className="text-sm font-medium text-ink">{ch.name}</p>
+              <p className="text-[11px] text-ink-muted">{ch.group} · {ch.members} thành viên · {ch.agents} tác nhân</p>
+            </div>
+            <MessagesSquare size={14} className="text-slate-400" />
+          </button>
+        ))}
+      </Card>
+
+      <Card className="p-4 space-y-3 lg:col-span-8">
+        {activeCh && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+              <div>
+                <h2 className="text-base font-semibold">{activeCh.name}</h2>
+                <p className="text-xs text-ink-muted">{activeCh.group} · {activeCh.members} thành viên · {activeCh.agents} tác nhân AI</p>
+              </div>
+              <Tabs value={subTab} onValueChange={(v) => {
+                const next = v as "messages" | "bulletin" | "security";
+                setSubTab(next);
+                if (next === "bulletin") void loadBulletin();
+              }}>
+                <TabsList>
+                  <TabsTrigger value="messages">Tin nhắn</TabsTrigger>
+                  <TabsTrigger value="bulletin">Bản tin AI</TabsTrigger>
+                  <TabsTrigger value="security">Bảo vệ</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+
+            {subTab === "messages" && (
+              <div className="space-y-3">
+                <div className="max-h-72 space-y-2 overflow-y-auto rounded-md border border-line bg-slate-50/50 p-3">
+                  {msgs.map((m) => (
+                    <div key={m.id} className="rounded-md border border-line bg-white p-2.5 text-xs">
+                      <p className="font-semibold text-ink">{m.sender_name}</p>
+                      <p className="mt-0.5 text-slate-700">{m.body}</p>
+                    </div>
+                  ))}
+                </div>
+                <form onSubmit={sendChannelMsg} className="flex gap-2">
+                  <Input value={msgText} onChange={(e) => setMsgText(e.target.value)} placeholder="Nhắn vào nhóm hoặc nhập @ để gọi tác nhân…" />
+                  <Button type="submit"><Send size={13} /> Gửi</Button>
+                </form>
+              </div>
+            )}
+
+            {subTab === "bulletin" && (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">Báo cáo hoạt động nhóm (AI tự tách)</span>
+                  <Button size="sm" variant="soft" onClick={() => void loadBulletin()}><Sparkles size={13} /> Tổng hợp lại</Button>
+                </div>
+                {bulletin && (
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-2.5">
+                      <p className="font-semibold text-emerald-800">Quyết định ({bulletin.decisions.length})</p>
+                      <ul className="mt-1 space-y-1">{bulletin.decisions.map((x, i) => <li key={i}>• {x}</li>)}</ul>
+                    </div>
+                    <div className="rounded-md border border-blue-200 bg-blue-50/60 p-2.5">
+                      <p className="font-semibold text-blue-800">Cam kết ({bulletin.commitments.length})</p>
+                      <ul className="mt-1 space-y-1">{bulletin.commitments.map((x, i) => <li key={i}>• {x}</li>)}</ul>
+                    </div>
+                    <div className="rounded-md border border-red-200 bg-red-50/60 p-2.5">
+                      <p className="font-semibold text-red-800">Vấn đề ({bulletin.issues.length})</p>
+                      <ul className="mt-1 space-y-1">{bulletin.issues.map((x, i) => <li key={i}>• {x}</li>)}</ul>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {subTab === "security" && (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                  <ShieldAlert size={15} /> Chế độ DLP đang bật: tự động chặn từ khóa nhạy cảm, mật khẩu, bỏ qua phê duyệt và cảnh báo số liệu tài chính ra ngoài.
+                </div>
+                <div className="flex gap-2">
+                  <Input value={dlpInput} onChange={(e) => setDlpInput(e.target.value)} placeholder="Nhập nội dung cần kiểm tra DLP…" />
+                  <Button variant="outline" onClick={() => void runDlpTest()}>Kiểm tra dữ liệu</Button>
+                </div>
+                {dlpResult && <p className="rounded-md border border-line bg-slate-50 p-2.5 font-medium">{dlpResult}</p>}
+              </div>
+            )}
+          </>
+        )}
+      </Card>
     </div>
   );
 }

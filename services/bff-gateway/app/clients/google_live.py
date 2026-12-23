@@ -1,7 +1,8 @@
-"""Live Google Gmail & Calendar readers with automatic OAuth token refresh."""
+"""Live Google Gmail & Calendar readers/writers with automatic OAuth token refresh."""
 
 import base64
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 import html
 import re
 
@@ -225,3 +226,101 @@ async def fetch_google_calendar(
                 "html_link": ev.get("htmlLink", ""),
             })
     return {"connected": True, "account": acc.account_label, "events": events}
+
+
+async def _authed_post(
+    db: AsyncSession,
+    acc: UserConnectedAccount,
+    token: str,
+    oauth_cfg: dict,
+    cl: httpx.AsyncClient,
+    url: str,
+    json_body: dict,
+) -> tuple[httpx.Response, str]:
+    resp = await cl.post(url, json=json_body, headers={"Authorization": f"Bearer {token}"})
+    if resp.status_code == 401:
+        refreshed = await refresh_google_token(db, acc, oauth_cfg, cl)
+        if refreshed:
+            token = refreshed
+            resp = await cl.post(url, json=json_body, headers={"Authorization": f"Bearer {token}"})
+    return resp, token
+
+
+async def send_gmail_reply(
+    db: AsyncSession,
+    sess: Session,
+    oauth_cfg: dict,
+    *,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    thread_id: str = "",
+) -> dict:
+    """Send a real reply via Gmail API when connected with gmail.send scope."""
+    acc, token = await get_valid_google_token(db, sess)
+    if not acc or not token:
+        return {"sent": False, "reason": "Chưa liên kết Google"}
+    clean_to = (to_email or "").strip()
+    if "<" in clean_to and ">" in clean_to:
+        clean_to = clean_to.split("<", 1)[1].split(">", 1)[0].strip()
+    if "@" not in clean_to:
+        return {"sent": False, "reason": "Không có địa chỉ email người nhận"}
+
+    msg = EmailMessage()
+    msg["To"] = clean_to
+    msg["Subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}"
+    msg.set_content(body_text or "")
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+    payload: dict[str, str] = {"raw": raw}
+    if thread_id and not thread_id.startswith("inbox:") and not thread_id.startswith("gmail:"):
+        payload["threadId"] = thread_id
+
+    async with httpx.AsyncClient(timeout=15) as cl:
+        resp, _ = await _authed_post(
+            db, acc, token, oauth_cfg, cl,
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            payload,
+        )
+        if resp.status_code in (200, 201):
+            return {"sent": True, "message_id": resp.json().get("id", ""), "to": clean_to}
+        return {"sent": False, "reason": f"Gmail trả mã {resp.status_code} (cần cấp quyền gửi thư nếu chưa bật)"}
+
+
+async def create_google_calendar_event(
+    db: AsyncSession,
+    sess: Session,
+    oauth_cfg: dict,
+    *,
+    summary: str,
+    event_date: str,
+    start_time: str = "14:00",
+    duration_min: int = 45,
+    location: str = "",
+    description: str = "",
+) -> dict:
+    """Create a real event on the user's primary Google Calendar."""
+    acc, token = await get_valid_google_token(db, sess)
+    if not acc or not token:
+        return {"created": False, "reason": "Chưa liên kết Google"}
+    try:
+        dt_start = datetime.strptime(f"{event_date} {start_time}", "%Y-%m-%d %H:%M")
+    except Exception:
+        dt_start = datetime.now(timezone.utc) + timedelta(days=1)
+        dt_start = dt_start.replace(hour=14, minute=0, second=0, microsecond=0)
+    dt_end = dt_start + timedelta(minutes=duration_min)
+    body = {
+        "summary": summary[:220],
+        "location": location[:150],
+        "description": description[:1000],
+        "start": {"dateTime": dt_start.strftime("%Y-%m-%dT%H:%M:00+07:00"), "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": dt_end.strftime("%Y-%m-%dT%H:%M:00+07:00"), "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    async with httpx.AsyncClient(timeout=15) as cl:
+        resp, _ = await _authed_post(
+            db, acc, token, oauth_cfg, cl,
+            "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+            body,
+        )
+        if resp.status_code in (200, 201):
+            return {"created": True, "event_id": resp.json().get("id", ""), "html_link": resp.json().get("htmlLink", "")}
+        return {"created": False, "reason": f"Google Calendar trả mã {resp.status_code}"}

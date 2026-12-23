@@ -516,3 +516,86 @@ class BoardDecision(Base):
     status: Mapped[str] = mapped_column(String(24), default="open")
     decided_by_name: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WorkCase(Base):
+    __tablename__ = "work_cases"
+    __table_args__ = (UniqueConstraint("organization_id", "case_code", name="uq_work_case_org_code"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    case_code: Mapped[str] = mapped_column(String(32), index=True)
+    source_channel: Mapped[str] = mapped_column(String(32), default="internal")
+    external_thread_id: Mapped[str] = mapped_column(String(160), default="", index=True)
+    sender_name: Mapped[str] = mapped_column(String(160), default="")
+    sender_email: Mapped[str] = mapped_column(String(200), default="")
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True)
+    stage: Mapped[str] = mapped_column(String(24), default="approve")  # view|check|approve|execute|done
+    risk_level: Mapped[str] = mapped_column(String(16), default="green")  # green|amber|red
+    checks_json: Mapped[list] = mapped_column(JSONB, default=list)
+    draft_reply: Mapped[str] = mapped_column(Text, default="")
+    citations_json: Mapped[list] = mapped_column(JSONB, default=list)
+    sla_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CaseAction(Base):
+    __tablename__ = "case_actions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("work_cases.id"), index=True)
+    action_type: Mapped[str] = mapped_column(String(32), default="task")  # quote_approval|advance_approval|purchase_approval|task|calendar|reply
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    department: Mapped[str] = mapped_column(String(80), default="")
+    assignee_name: Mapped[str] = mapped_column(String(120), default="")
+    required_role: Mapped[str] = mapped_column(String(16), default="lead")  # staff|lead|ceo
+    traffic_light: Mapped[str] = mapped_column(String(16), default="green")  # green|amber|red
+    rule_ref: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending")  # pending|approved|escalated|executed|done|rejected
+    linked_task_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    linked_request_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    linked_event_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    linked_decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payload_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CaseEvent(Base):
+    __tablename__ = "case_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("work_cases.id"), index=True)
+    actor_name: Mapped[str] = mapped_column(String(160), default="Hệ thống AI")
+    event_type: Mapped[str] = mapped_column(String(48), default="note")
+    summary: Mapped[str] = mapped_column(String(360), default="")
+    metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiMemoryItem(Base):
+    __tablename__ = "ai_memory_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    project_code: Mapped[str] = mapped_column(String(32), default="")
+    title: Mapped[str] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text, default="")
+    scope: Mapped[str] = mapped_column(String(16), default="personal")  # personal|project|org
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiJobRun(Base):
+    __tablename__ = "ai_job_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    job_type: Mapped[str] = mapped_column(String(48), default="analyze")
+    model_label: Mapped[str] = mapped_column(String(64), default="RunIn Core")
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="done")
+    result_text: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

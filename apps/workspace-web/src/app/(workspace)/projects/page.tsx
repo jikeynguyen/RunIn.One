@@ -5,6 +5,7 @@ import { Folders, Pin, PinOff, Plus } from "lucide-react";
 import { api, type ProjectItem } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useFetch } from "@/lib/use-fetch";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,6 +30,17 @@ export default function ProjectsPage() {
           <p className="page-sub">Theo dõi tiến độ dự án trọng điểm. Ghim dự án để truy cập nhanh ngay trên thanh bên.</p>
         </div>
         <Button onClick={() => setCreating(true)}><Plus size={15} /> Tạo dự án</Button>
+      </div>
+      <div className="mt-3">
+        <SubNavBar
+          defaultTab="timeline"
+          tabs={[
+            { id: "timeline", label: "Tiến độ dự án" },
+            { id: "team", label: "Tải việc của nhóm" },
+            { id: "authority", label: "Phân công và ủy quyền" },
+            { id: "documents", label: "Tài liệu dự án" },
+          ]}
+        />
       </div>
 
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải dự án…</p>}

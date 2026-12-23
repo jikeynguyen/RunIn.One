@@ -14,6 +14,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { NumberTicker } from "@/components/magic/number-ticker";
 import { AnimatedList } from "@/components/magic/animated-list";
+import { WorkCasePanel } from "@/components/cases/work-case-panel";
 import { STATUS_LABEL, fmtDate } from "@/lib/utils";
 
 function Empty({ text }: { text: string }) {
@@ -105,6 +106,10 @@ export default function TodayPage() {
             </CardBody>
           </Card>
         ))}
+      </div>
+
+      <div className="mt-5">
+        <WorkCasePanel />
       </div>
 
       {isMgr && bp.data && (

@@ -5,6 +5,7 @@ import { FileText, Files } from "lucide-react";
 import { useFetch } from "@/lib/use-fetch";
 import { LEVEL_LABEL } from "@/lib/api";
 import { vnd } from "@/lib/utils";
+import { SubNavBar } from "@/components/layout/sub-nav-bar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -25,6 +26,16 @@ export default function DocsPage() {
           <p className="page-sub">Tổng hợp văn bản trong Kho tri thức, phiếu nghiệp vụ và báo giá đã xuất của đơn vị.</p>
         </div>
         <Link href="/knowledge" className="inline-flex h-9 items-center rounded-md border border-line bg-white px-3 text-xs font-medium hover:bg-slate-50">Mở Kho tri thức →</Link>
+      </div>
+      <div className="mt-3">
+        <SubNavBar
+          defaultTab="create"
+          tabs={[
+            { id: "create", label: "Soạn thảo" },
+            { id: "studio", label: "Xử lý tài liệu" },
+            { id: "personal", label: "Sổ tay cá nhân" },
+          ]}
+        />
       </div>
 
       {loading && <p className="mt-6 text-sm text-ink-muted">Đang tải tài liệu…</p>}

@@ -93,11 +93,13 @@ function NavListInner({
   const path = usePathname();
   const searchParams = useSearchParams();
   const currentTab = searchParams.get("tab") || "";
+  const currentView = searchParams.get("view") || "";
+  const currentSuite = searchParams.get("suite") || "";
   const currentAgent = searchParams.get("agent") || "";
   const hiddenSet = new Set(prefs.hidden);
   const pinSet = new Set(prefs.pins);
   const closedSet = new Set(prefs.closed_groups);
-  const allItems = boot.menu.flatMap((g) => g.items);
+  const allItems = boot.menu.flatMap((g) => [...g.items, ...(g.subgroups ?? []).flatMap((s) => s.items)]);
   const byKey = new Map(allItems.map((i) => [i.key, i]));
   const pinnedItems = prefs.pins.map((k) => byKey.get(k)).filter((x): x is MenuItem => Boolean(x && !hiddenSet.has(x.key)));
   const pinnedAgents = (boot.agents_brief ?? []).filter((a) => (prefs.pinned_agents || []).includes(a.agent_key));
@@ -108,28 +110,40 @@ function NavListInner({
     if (qs) {
       const sp = new URLSearchParams(qs);
       const t = sp.get("tab");
+      const v = sp.get("view");
+      const su = sp.get("suite");
       const ag = sp.get("agent");
-      if (t) return path === base && (currentTab === t || (!currentTab && t === "overview"));
+      if (v) return path === base && (currentView === v || (!currentView && v === "dm"));
+      if (su && t) return path === base && currentSuite === su && currentTab === t;
+      if (t) return path === base && (currentTab === t || (!currentTab && (t === "overview" || t === "list" || t === "plans")));
       if (ag) return path === base && currentAgent === ag;
     }
     return path === base || path.startsWith(base + "/");
   }
 
-  function renderGroup(title: string, items: MenuItem[], collapsible: boolean) {
-    if (items.length === 0) return null;
+  function renderGroup(
+    title: string,
+    items: MenuItem[],
+    collapsible: boolean,
+    opts?: { icon?: string; badge?: number | null; subgroups?: { title: string; items: MenuItem[] }[] },
+  ) {
+    const hasSub = Boolean(opts?.subgroups?.length);
+    if (items.length === 0 && !hasSub) return null;
     const isClosed = collapsible && closedSet.has(title);
     return (
-      <div key={title} className="mb-2">
+      <div key={title} className="mb-1">
         {!collapsed ? (
           collapsible ? (
             <button
               type="button"
               onClick={() => onToggleGroup(title)}
               aria-expanded={!isClosed}
-              className="flex h-8 w-full items-center justify-between rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
-              <span className="truncate">{title}</span>
-              <ChevronDown size={14} className={cn("shrink-0 text-slate-400 transition-transform", isClosed && "-rotate-90")} />
+              {opts?.icon && <AppIcon name={opts.icon} size={14} className="shrink-0 text-slate-500" />}
+              <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+              {opts?.badge ? <Badge tone="blue">{opts.badge}</Badge> : null}
+              <ChevronDown size={13} className={cn("shrink-0 text-slate-400 transition-transform", isClosed && "-rotate-90")} />
             </button>
           ) : null
         ) : (
@@ -140,6 +154,29 @@ function NavListInner({
             {items.map((it) => (
               <NavLink key={it.key} it={it} collapsed={collapsed} nested={collapsible} active={isActive(it.href)} onNavigate={onNavigate} />
             ))}
+            {!collapsed && opts?.subgroups?.map((sg) => {
+              const sgClosed = closedSet.has(sg.title);
+              return (
+                <div key={sg.title} className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleGroup(sg.title)}
+                    aria-expanded={!sgClosed}
+                    className="flex h-7 w-full items-center justify-between rounded-md px-2 text-[11px] font-semibold text-brand-700 hover:bg-brand-50/60"
+                  >
+                    <span className="truncate">{sg.title}</span>
+                    <ChevronDown size={12} className={cn("shrink-0 transition-transform", sgClosed && "-rotate-90")} />
+                  </button>
+                  {!sgClosed && (
+                    <div className="ml-2 border-l border-brand-100 pl-1.5 space-y-0.5">
+                      {sg.items.map((it) => (
+                        <NavLink key={it.key} it={it} collapsed={false} nested active={isActive(it.href)} onNavigate={onNavigate} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -178,7 +215,12 @@ function NavListInner({
           )}
         </div>
       )}
-      {boot.menu.slice(1).map((g) => renderGroup(g.title, g.items.filter((i) => !hiddenSet.has(i.key) && !pinSet.has(i.key)), true))}
+      {boot.menu.slice(1).map((g) => renderGroup(
+        g.title,
+        g.items.filter((i) => !hiddenSet.has(i.key) && !pinSet.has(i.key)),
+        true,
+        { icon: g.icon, badge: g.badge, subgroups: g.subgroups },
+      ))}
       {!collapsed && pinnedAgents.length > 0 && (
         <div className="mb-2">
           <button
@@ -233,7 +275,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [prefsOverride, setPrefsOverride] = useState<NavPreferences | null>(null);
   const path = usePathname();
-  const flat = useMemo(() => boot.menu.flatMap((g) => g.items), [boot.menu]);
+  const flat = useMemo(
+    () => boot.menu.flatMap((g) => [...g.items, ...(g.subgroups ?? []).flatMap((s) => s.items)]),
+    [boot.menu],
+  );
   const prefs = prefsOverride ?? boot.nav_preferences ?? EMPTY_PREFS;
   const currentItem = flat.find((i) => path === i.href.split("?")[0] || path.startsWith(i.href.split("?")[0] + "/"));
   const pageTitle = currentItem?.label ?? "Không gian làm việc";
@@ -446,7 +491,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <div key={g.title}>
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.title}</p>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  {g.items.map((it) => (
+                  {[...g.items, ...(g.subgroups ?? []).flatMap((s) => s.items)].map((it) => (
                     <Link
                       key={it.key}
                       href={it.href}

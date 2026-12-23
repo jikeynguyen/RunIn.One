@@ -13,9 +13,9 @@ from ..config import settings
 from ..db import get_db
 from ..models import (
     AgentProfile, AgentSkill, ApprovalRecord, AuditLog, AutomationRoutine,
-    AutomationWorkflow, CalendarEvent, Customer, Document, InboxMessage,
+    AutomationWorkflow, CalendarEvent, CaseAction, CaseEvent, Customer, Document, InboxMessage,
     LearningModule, LearningProgress, ListeningConversation, Quote, ServiceRequest,
-    UserNavPreference, WatchNotice, WorkProject, WorkTask,
+    UserNavPreference, WatchNotice, WorkCase, WorkProject, WorkTask,
 )
 from ..rag import readable_documents
 from ..seed_suite import DEFAULT_AUTHORITY_MATRIX, DEFAULT_CONNECTIONS, DEFAULT_POLICY
@@ -344,6 +344,24 @@ async def patch_task(task_id: int, body: TaskPatch, sess: Session = Depends(get_
         t.priority = body.priority
     if body.due_label is not None:
         t.due_label = body.due_label[:64]
+    if t.status == "done":
+        linked_acts = (await db.execute(select(CaseAction).where(CaseAction.linked_task_id == t.id))).scalars().all()
+        for act in linked_acts:
+            if act.status != "done":
+                act.status = "done"
+                db.add(CaseEvent(
+                    organization_id=sess.org.id, case_id=act.case_id, actor_name=sess.user.full_name,
+                    event_type="action.task_done", summary=f"Hoàn thành việc con: {t.title[:100]}",
+                ))
+                all_acts = (await db.execute(select(CaseAction).where(CaseAction.case_id == act.case_id))).scalars().all()
+                if all(a.status in ("done", "rejected") for a in all_acts):
+                    wc = await db.get(WorkCase, act.case_id)
+                    if wc and wc.stage != "done":
+                        wc.stage = "done"
+                        db.add(CaseEvent(
+                            organization_id=sess.org.id, case_id=wc.id, actor_name="Hệ thống",
+                            event_type="case.closed", summary="Đóng vòng hồ sơ hoàn tất 100%",
+                        ))
     await db.commit()
     return {"ok": True, "status": t.status}
 

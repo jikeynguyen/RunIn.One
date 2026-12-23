@@ -114,11 +114,14 @@ async def run_tool(name: str, args: dict, sess: Session, cookie: str, thread_id:
     return json.dumps({"ok": False, "error": "Công cụ không tồn tại"}), None
 
 
-async def call_llm(messages: list[dict]) -> dict:
+async def call_llm(messages: list[dict], allow_tools: bool = True) -> dict:
+    payload: dict = {"model": MODEL_ALIAS, "messages": messages, "max_tokens": MAX_TOKENS, "temperature": 0.2}
+    if allow_tools:
+        payload["tools"] = TOOLS
     async with httpx.AsyncClient(timeout=45) as cl:
         r = await cl.post(settings.litellm_url + "/v1/chat/completions",
                           headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
-                          json={"model": MODEL_ALIAS, "messages": messages, "tools": TOOLS, "max_tokens": MAX_TOKENS, "temperature": 0.2})
+                          json=payload)
     if r.status_code != 200:
         raise RuntimeError(f"AI trả lỗi {r.status_code}")
     return r.json()
@@ -194,17 +197,19 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 msgs = [{"role": "system", "content": SYSTEM.format(org=sess.org.name, agent=agent_name) + ("\n" + agent_prompt if agent_prompt else "")},
                         {"role": "user", "content": (f"Tài liệu liên quan:\n{context}\n\n" if context else "") + f"Câu hỏi: {masked}"}]
                 tools_used = 0
-                for _ in range(MAX_STEPS):
+                search_calls = 0
+                for step_idx in range(MAX_STEPS):
                     steps.append({"label": "Soạn câu trả lời", "detail": ""})
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
-                    data = await call_llm(msgs)
+                    allow_tools = step_idx < MAX_STEPS - 1 and tools_used < 3
+                    data = await call_llm(msgs, allow_tools=allow_tools)
                     steps.pop()
                     u = data.get("usage", {})
                     p_tok += u.get("prompt_tokens", 0)
                     c_tok += u.get("completion_tokens", 0)
                     msg = data["choices"][0]["message"]
                     calls = msg.get("tool_calls") or []
-                    if not calls or tools_used >= 3:
+                    if not calls:
                         answer = unmask_pii(msg.get("content") or "", mapping)
                         break
                     msgs.append({"role": "assistant", "content": msg.get("content"), "tool_calls": calls})
@@ -217,7 +222,18 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             args = {}
                         label = {"search_tools": "Tìm hàm truy vấn dữ liệu", "execute_readonly": "Truy vấn dữ liệu (chỉ đọc)",
                                  "draft_service_request": "Tạo phiếu nháp chờ duyệt"}.get(name, name)
-                        if name != "draft_service_request" and not body.use_enterprise_data:
+                        if name == "search_tools":
+                            search_calls += 1
+                            if search_calls > 1:
+                                result, d = json.dumps({
+                                    "ok": True,
+                                    "note": "Danh sách hàm đã được cung cấp ở lượt trước (api.searchGmail, api.listInbox, api.listCustomers, api.listApprovals, api.getBoardPack, api.searchKnowledge). Hãy gọi ngay execute_readonly hoặc tổng hợp câu trả lời.",
+                                }, ensure_ascii=False), None
+                            elif not body.use_enterprise_data:
+                                result, d = json.dumps({"ok": False, "error": "Người dùng đã tắt dữ liệu doanh nghiệp"}), None
+                            else:
+                                result, d = await run_tool(name, args, sess, cookie, thread_id)
+                        elif name != "draft_service_request" and not body.use_enterprise_data:
                             result, d = json.dumps({"ok": False, "error": "Người dùng đã tắt dữ liệu doanh nghiệp"}), None
                         else:
                             result, d = await run_tool(name, args, sess, cookie, thread_id)
