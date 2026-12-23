@@ -20,7 +20,7 @@ from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import AgentProfile, ChatMessage, ChatThread, ServiceRequest, TokenUsageLog, WorkTask
 from ..pii import mask_pii, unmask_pii
-from ..rag import extract_sections, hybrid_search
+from ..rag import extract_sections, hybrid_search, readable_documents
 from .workspace import RESTRICTED, RequestBody, create_request, normalize
 
 router = APIRouter()
@@ -776,6 +776,15 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     tool_snippets: list[str] = []
                     parsed_customers: list[dict] = []
 
+                    if any(k in nm for k in ("tai lieu gi", "nhung tai lieu", "danh sach tai lieu", "kho tri thuc co gi", "tra cuu duoc gi", "co tai lieu nao")):
+                        async with SessionLocal() as db_docs:
+                            docs_list = await readable_documents(db_docs, sess)
+                        if docs_list:
+                            titles = [f"- **{d.title}** ({d.category or 'Tài liệu'})" for d in docs_list[:15]]
+                            tool_snippets.append(
+                                f"[danh sách {len(docs_list)} tài liệu hiện có trong Kho tri thức]:\n" + "\n".join(titles)
+                            )
+
                     if body.use_enterprise_data:
                         for tgt in _select_local_targets(nm):
                             yield sse("step", {"label": f"Tra cứu dữ liệu ({tgt})", "state": "running"})
@@ -827,7 +836,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
 
                     mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                     sys_parts = [
-                        f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt tự nhiên, chính xác, ngắn gọn (3-5 câu).",
+                        f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt tự nhiên, chính xác, trình bày Markdown rõ ràng (**in đậm** ý chính hoặc số liệu, dùng danh sách `1.`, `2.` hoặc `-` khi liệt kê).",
                         "Mọi bước tra cứu dữ liệu và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng. Hãy nêu ngay kết quả thực tế.",
                         "Dùng thông tin từ 'Tài liệu liên quan' và ghi trích dẫn [1] tương ứng." if citations else "KHÔNG viết ký hiệu [1] vì không có tài liệu trích dẫn.",
                     ]

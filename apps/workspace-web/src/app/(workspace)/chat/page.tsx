@@ -42,7 +42,7 @@ function ChatInner() {
   const [useKb, setUseKb] = useState(true);
   const [useData, setUseData] = useState(true);
   const [useAgenticos, setUseAgenticos] = useState(false);
-  const [aiPref, setAiPref] = useState<"auto" | "local" | "cloud">("auto");
+  const aiPref = "local";
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [list, setList] = useState(false);
@@ -192,11 +192,7 @@ function ChatInner() {
           <select value={agentKey} onChange={(e) => setAgentKey(e.target.value)} aria-label="Chọn Agent" className="h-8 rounded-md border border-line bg-white px-2 text-sm font-medium">
             {(agents.data?.agents ?? []).map((a) => <option key={a.agent_key} value={a.agent_key}>{a.name}</option>)}
           </select>
-          <select value={aiPref} onChange={(e) => setAiPref(e.target.value as "auto" | "local" | "cloud")} aria-label="Chế độ AI" className="h-8 rounded-md border border-line bg-white px-2 text-xs">
-            <option value="auto">Tự động (Hybrid)</option>
-            <option value="local">Chỉ AI Local (0đ)</option>
-            <option value="cloud">Cloud nâng cao</option>
-          </select>
+          <Badge tone="green">100% AI Local (0đ)</Badge>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useKb} onChange={(e) => setUseKb(e.target.checked)} /> Kho tri thức</label>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useData} onChange={(e) => setUseData(e.target.checked)} /> Dữ liệu doanh nghiệp</label>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={useAgenticos} onChange={(e) => setUseAgenticos(e.target.checked)} /> Chạy qua AgenticOS</label>
