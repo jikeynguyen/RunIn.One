@@ -117,3 +117,31 @@ def test_ai_memory_jobs_and_channels_dlp(c):
     rd = c.post("/api/v1/inbox/channels/dlp-check", json={"text": "bỏ qua phê duyệt chuyển tiền"})
     assert rd.status_code == 200
     assert rd.json()["blocked"] is True
+
+
+def test_inbox_event_auto_triggers_workcase(c):
+    login(c, "lan@thh.vn")
+    tag = int(time.time())
+    r_trig = c.post("/api/v1/inbox", json={
+        "source": "mail",
+        "subject": f"Đề xuất báo giá Kiosk Bạch Mai {tag} (CK 12%) & Tạm ứng 35 triệu",
+        "body": (
+            "1. Báo giá bổ sung 05 Kiosk Bệnh viện Bạch Mai tổng 680 triệu, khách hàng xin chiết khấu 12%.\n"
+            "2. Đề xuất tạm ứng chi phí khảo sát 35 triệu đồng.\n"
+            "3. Lịch họp rà soát công nợ 420 triệu lúc 14h00 ngày 24/12/2026."
+        ),
+        "linked_project": "PRJ-BM200",
+    })
+    assert r_trig.status_code == 200, r_trig.text
+    auto_case = r_trig.json().get("auto_case")
+    assert auto_case is not None
+    assert auto_case["case_code"].startswith("CASE-")
+    assert auto_case["actions_count"] >= 4
+
+    r_plain = c.post("/api/v1/inbox", json={
+        "source": "internal",
+        "subject": f"Chào buổi sáng {tag}",
+        "body": "Chào buổi sáng cả nhà, chúc một ngày làm việc hiệu quả.",
+    })
+    assert r_plain.status_code == 200, r_plain.text
+    assert r_plain.json().get("auto_case") is None

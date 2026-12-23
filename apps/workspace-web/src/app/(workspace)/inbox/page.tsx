@@ -262,7 +262,23 @@ function DirectInboxView() {
         </Card>
       </div>
 
-      {creating && <ComposeDialog onClose={() => setCreating(false)} onDone={async () => { setCreating(false); await reload(); }} />}
+      {creating && (
+        <ComposeDialog
+          onClose={() => setCreating(false)}
+          onDone={async (res) => {
+            setCreating(false);
+            await reload();
+            setSelectedId(res.id);
+            if (res.auto_case) {
+              setActionBanner({
+                text: `⚡ Event Trigger: Tự động khởi tạo hồ sơ ${res.auto_case.case_code} (Kiểm 4 lớp · ${res.auto_case.actions_count} hành động tách việc)`,
+                href: "/today",
+                linkLabel: "Mở WorkCase trên Hôm nay →",
+              });
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -402,15 +418,88 @@ function TeamChannelsView() {
   );
 }
 
-function ComposeDialog({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<void> }) {
-  const [f, setF] = useState({ source: "internal", subject: "", body: "", linked_project: "" });
+interface ComposeResult {
+  id: number;
+  subject: string;
+  auto_case?: { id: number; case_code: string; risk_level: string; actions_count: number } | null;
+}
+
+const COMPOSE_TEMPLATES = [
+  {
+    id: "kiosk-bach-mai",
+    label: "Báo giá Kiosk 680tr & Tạm ứng",
+    source: "mail",
+    linked_project: "PRJ-BM200",
+    subject: "Đề xuất báo giá Kiosk BV Bạch Mai 680 triệu (CK 12%) & Tạm ứng 35 triệu",
+    body: [
+      "Kính gửi Trưởng bộ phận Kinh doanh,",
+      "",
+      "1. Báo giá bổ sung 05 Kiosk y tế Bệnh viện Bạch Mai tổng 680 triệu đồng, khách hàng xin chiết khấu 12% (vượt trần 3% cần trình Ban Giám đốc). Tồn kho hiện còn 04 bộ, cần đặt gấp 01 bộ.",
+      "2. Đề xuất tạm ứng chi phí khảo sát & triển khai đợt 1 là 35 triệu đồng cho đội kỹ thuật (trong hạn mức Trưởng phòng duyệt).",
+      "3. Lịch họp rà soát công nợ quá hạn 420 triệu & tiến độ giao hàng lúc 14h00 ngày 24/12/2026.",
+    ].join("\n"),
+  },
+  {
+    id: "stem-purchase",
+    label: "Mua sắm thiết bị STEM khẩn",
+    source: "internal",
+    linked_project: "PRJ-STEM01",
+    subject: "[KHẨN] Đề nghị phê duyệt mua sắm 20 bộ thiết bị STEM Quý 4",
+    body: [
+      "Kính gửi Ban Giám đốc & Phòng Mua sắm,",
+      "",
+      "1. Đề nghị mua bổ sung 20 bộ kit thực hành STEM phục vụ bàn giao trường THPT Sao Khuê tổng dự toán 240 triệu đồng.",
+      "2. Lịch họp nghiệm thu kỹ thuật & chốt tiến độ lắp đặt lúc 09h30 ngày 25/12/2026.",
+    ].join("\n"),
+  },
+  {
+    id: "anlinh-meeting",
+    label: "Họp xử lý sự cố & công nợ",
+    source: "mail",
+    linked_project: "PRJ-ANLINH",
+    subject: "Lịch họp rà soát sự cố triển khai & đối soát công nợ Trường An Linh",
+    body: [
+      "Kính gửi các bộ phận liên quan,",
+      "",
+      "1. Lịch họp rà soát công nợ quá hạn & phương án xử lý sự cố hệ thống tại Trường An Linh lúc 15h00 ngày 24/12/2026.",
+      "2. Đề xuất tạm ứng 18 triệu đồng chi phí thay thế vật tư bảo hành khẩn cấp trong tuần này.",
+    ].join("\n"),
+  },
+] as const;
+
+function ComposeDialog({ onClose, onDone }: { onClose: () => void; onDone: (res: ComposeResult) => Promise<void> }) {
+  const firstTpl = COMPOSE_TEMPLATES[0];
+  const [tplId, setTplId] = useState<string>(firstTpl.id);
+  const [f, setF] = useState({
+    source: firstTpl.source as string,
+    subject: firstTpl.subject as string,
+    body: firstTpl.body as string,
+    linked_project: firstTpl.linked_project as string,
+    auto_trigger: true,
+  });
   const [busy, setBusy] = useState(false);
+
+  function applyTemplate(tpl: (typeof COMPOSE_TEMPLATES)[number]) {
+    setTplId(tpl.id);
+    setF((prev) => ({
+      ...prev,
+      source: tpl.source,
+      subject: tpl.subject,
+      body: tpl.body,
+      linked_project: tpl.linked_project,
+    }));
+  }
+
+  function clearForm() {
+    setTplId("");
+    setF((prev) => ({ ...prev, subject: "", body: "", linked_project: "" }));
+  }
 
   async function submit() {
     setBusy(true);
     try {
-      await api("/inbox", { method: "POST", json: f });
-      await onDone();
+      const res = await api<ComposeResult>("/inbox", { method: "POST", json: f });
+      await onDone(res);
     } finally {
       setBusy(false);
     }
@@ -418,12 +507,49 @@ function ComposeDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent title="Soạn tin nội bộ" description="Gửi thông báo hoặc ghi chú vào Hộp thư của tổ chức.">
+      <DialogContent title="Soạn tin nội bộ" description="Tự động gợi ý kịch bản nghiệp vụ & kích hoạt WorkCase theo sự kiện.">
         <div className="space-y-3">
-          <div><Label htmlFor="ib-src">Kênh</Label><Select id="ib-src" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}><option value="internal">Nội bộ</option><option value="mail">Email</option></Select></div>
+          <div className="rounded-md border border-brand-100 bg-brand-50/60 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-brand">✨ Gợi ý nhanh theo kịch bản:</span>
+              <button type="button" onClick={clearForm} className="text-[11px] font-medium text-ink-muted hover:text-ink underline">
+                Xóa trắng
+              </button>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {COMPOSE_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className={
+                    "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors " +
+                    (tplId === tpl.id
+                      ? "border-brand bg-brand text-white"
+                      : "border-line bg-white text-slate-700 hover:bg-slate-50")
+                  }
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div><Label htmlFor="ib-src">Kênh</Label><Select id="ib-src" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}><option value="internal">Nội bộ</option><option value="mail">Email</option></Select></div>
+            <div><Label htmlFor="ib-prj">Mã dự án (nếu có)</Label><Input id="ib-prj" value={f.linked_project} onChange={(e) => setF({ ...f, linked_project: e.target.value })} placeholder="VD: PRJ-BM200" /></div>
+          </div>
           <div><Label htmlFor="ib-sub">Tiêu đề</Label><Input id="ib-sub" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></div>
-          <div><Label htmlFor="ib-prj">Mã dự án (nếu có)</Label><Input id="ib-prj" value={f.linked_project} onChange={(e) => setF({ ...f, linked_project: e.target.value })} placeholder="VD: PRJ-BM200" /></div>
-          <div><Label htmlFor="ib-body">Nội dung</Label><Textarea id="ib-body" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></div>
+          <div><Label htmlFor="ib-body">Nội dung</Label><Textarea id="ib-body" rows={5} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></div>
+          <label className="flex cursor-pointer items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs text-emerald-900">
+            <input
+              type="checkbox"
+              checked={f.auto_trigger}
+              onChange={(e) => setF({ ...f, auto_trigger: e.target.checked })}
+              className="h-3.5 w-3.5 accent-emerald-600"
+            />
+            <span>⚡ Tự động kích hoạt WorkCase khi phát hiện nghiệp vụ (Event Trigger)</span>
+          </label>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={onClose}>Hủy</Button>
             <Button disabled={busy || f.subject.trim().length < 2} onClick={() => void submit()}>Gửi vào Hộp thư</Button>

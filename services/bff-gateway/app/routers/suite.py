@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import Session, get_session, require_roles
@@ -103,6 +103,13 @@ class InboxCreate(BaseModel):
     subject: str = Field(min_length=2, max_length=300)
     body: str = Field(min_length=2, max_length=4000)
     linked_project: str = ""
+    auto_trigger: bool = True
+
+
+_EVENT_TRIGGER_KEYWORDS = (
+    "bao gia", "chiet khau", "tam ung", "lich hop", "hop ",
+    "phe duyet", "khan", "gap", "khieu nai", "hop dong", "ton kho",
+)
 
 
 class InboxPatch(BaseModel):
@@ -130,9 +137,36 @@ async def create_inbox(body: InboxCreate, sess: Session = Depends(get_session), 
         body=body.body.strip(), is_unread=True, linked_project=body.linked_project.strip(),
     )
     db.add(m)
+    await db.flush()
+
+    auto_case_payload = None
+    norm_txt = normalize(f"{m.subject} {m.body}")
+    if body.auto_trigger and any(k in norm_txt for k in _EVENT_TRIGGER_KEYWORDS):
+        from .cases import analyze_and_build_case
+        src_ch = "gmail" if m.source == "mail" else m.source
+        case = await analyze_and_build_case(
+            db, sess,
+            source_channel=src_ch,
+            external_thread_id=f"inbox:{m.id}",
+            sender_name=m.sender_name,
+            subject=m.subject,
+            body=m.body,
+        )
+        act_cnt = (
+            await db.execute(
+                select(func.count()).select_from(CaseAction).where(CaseAction.case_id == case.id)
+            )
+        ).scalar_one()
+        auto_case_payload = {
+            "id": case.id,
+            "case_code": case.case_code,
+            "risk_level": case.risk_level,
+            "actions_count": act_cnt,
+        }
+
     await db.commit()
     await db.refresh(m)
-    return {"id": m.id, "subject": m.subject}
+    return {"id": m.id, "subject": m.subject, "auto_case": auto_case_payload}
 
 
 @router.patch("/inbox/{msg_id}")
