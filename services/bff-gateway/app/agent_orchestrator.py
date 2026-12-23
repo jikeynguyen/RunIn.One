@@ -276,8 +276,8 @@ async def orchestrate_workflow(db: AsyncSession, sess: Session, wf) -> dict:
     job = AiJobRun(
         organization_id=sess.org.id,
         user_id=sess.user.id,
-        job_type=f"Workflow · {wf.name[:60]}",
-        model_label=settings.llm_model_label,
+        job_type=f"Workflow · {wf.name}"[:48],
+        model_label=settings.llm_model_label[:48],
         prompt=steps_txt[:500],
         status="done",
         result_text=summary[:2000],
@@ -347,8 +347,8 @@ async def orchestrate_routine(db: AsyncSession, sess: Session, rt) -> dict:
     job = AiJobRun(
         organization_id=sess.org.id,
         user_id=sess.user.id,
-        job_type=f"Routine · {rt.name[:60]}",
-        model_label=settings.llm_model_label,
+        job_type=f"Routine · {rt.name}"[:48],
+        model_label=settings.llm_model_label[:48],
         prompt=rt.prompt[:500],
         status="done",
         result_text=summary[:2000],
