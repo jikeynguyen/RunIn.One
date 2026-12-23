@@ -780,7 +780,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         async with SessionLocal() as db_docs:
                             docs_list = await readable_documents(db_docs, sess)
                         if docs_list:
-                            titles = [f"- **{d.title}** ({d.category or 'Tài liệu'})" for d in docs_list[:15]]
+                            titles = [f"- **{d.title}** ({d.issuer or d.scope or 'Nội bộ'})" for d in docs_list[:15]]
                             tool_snippets.append(
                                 f"[danh sách {len(docs_list)} tài liệu hiện có trong Kho tri thức]:\n" + "\n".join(titles)
                             )
