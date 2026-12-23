@@ -51,12 +51,20 @@ function ChatInner() {
   const [list, setList] = useState(false);
   const [activeArtifact, setActiveArtifact] = useState<ChatArtifact | null>(null);
   const [canvasOpen, setCanvasOpen] = useState(false);
+  const [isLg, setIsLg] = useState(true);
   const [err, setErr] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs]);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsLg(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -302,7 +310,7 @@ function ChatInner() {
         </aside>
       )}
 
-      <D.Root open={canvasOpen && !!activeArtifact} onOpenChange={setCanvasOpen}>
+      <D.Root open={canvasOpen && !!activeArtifact && !isLg} onOpenChange={setCanvasOpen}>
         <SheetContent title={activeArtifact?.title ?? "Canvas"} side="right" className="lg:hidden w-full max-w-md p-0">
           {activeArtifact && (
             <WorkspaceCanvas
