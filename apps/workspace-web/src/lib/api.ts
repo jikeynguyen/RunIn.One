@@ -207,6 +207,9 @@ export interface SyncNocoBaseResult {
 export interface InboxItem {
   id: number; source: string; sender_name: string; sender_title: string; subject: string; body: string;
   is_unread: boolean; is_pinned: boolean; linked_project: string; created_at: string | null;
+  ai_category?: string; ai_category_label?: string; ai_priority?: string; ai_priority_label?: string;
+  ai_agent_key?: string; ai_agent_label?: string; ai_intent_summary?: string;
+  ai_suggested_action?: string; ai_risk_reasons?: string[]; is_promotional?: boolean;
 }
 export interface ProjectItem {
   id: number; code: string; name: string; department: string; owner_name: string; status: string;

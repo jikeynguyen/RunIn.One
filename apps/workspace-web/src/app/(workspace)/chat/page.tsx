@@ -51,8 +51,15 @@ function ChatInner() {
   const [err, setErr] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs]);
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+  }, [input]);
 
   const open = useCallback(async (id: number) => {
     const r = await api<{ thread: { id: number; agent_key: string }; messages: (ChatMsg & { steps: ChatStep[]; citations: CitationHit[]; draft: ChatDraft | null })[] }>(`/chat/threads/${id}/messages`);
@@ -187,12 +194,12 @@ function ChatInner() {
   );
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] min-h-0">
+    <div className="flex h-[calc(100dvh-3rem)] min-h-0 overflow-hidden">
       <aside className="hidden w-64 shrink-0 border-r border-line bg-white md:block">{threadList}</aside>
       <D.Root open={list} onOpenChange={setList}><SheetContent title="Lịch sử trò chuyện" side="left">{threadList}</SheetContent></D.Root>
 
-      <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2.5">
+      <section className="flex min-w-0 flex-1 flex-col min-h-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2.5">
           <Button variant="outline" size="sm" className="md:hidden" onClick={() => setList(true)}>Lịch sử</Button>
           <select value={agentKey} onChange={(e) => setAgentKey(e.target.value)} aria-label="Chọn Agent" className="h-8 rounded-md border border-line bg-white px-2 text-sm font-medium">
             {(agents.data?.agents ?? []).map((a) => <option key={a.agent_key} value={a.agent_key}>{a.name}</option>)}
@@ -221,7 +228,7 @@ function ChatInner() {
           )}
         </div>
 
-        <div className="border-t border-line bg-white px-3 py-3 sm:px-6">
+        <div className="shrink-0 border-t border-line bg-white px-3 py-3 sm:px-6">
           {err && <p role="alert" className="mx-auto mb-2 max-w-3xl rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>}
           {attachments.length > 0 && (
             <div className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-1.5">
@@ -243,19 +250,20 @@ function ChatInner() {
               className="hidden"
               onChange={(e) => void onPickFiles(e)}
             />
-            <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading || busy} aria-label="Đính kèm tệp" title="Đính kèm PDF, Word, Excel, Ảnh">
+            <Button type="button" variant="outline" className="h-[42px] shrink-0" onClick={() => fileRef.current?.click()} disabled={uploading || busy} aria-label="Đính kèm tệp" title="Đính kèm PDF, Word, Excel, Ảnh">
               {uploading ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
             </Button>
             <textarea
+              ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
               rows={1}
               placeholder="Nhập câu hỏi hoặc yêu cầu lập phiếu… (Enter để gửi)"
               aria-label="Câu hỏi"
-              className="max-h-32 min-h-9 w-full resize-none rounded-md border border-line px-3 py-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20"
+              className="max-h-[168px] min-h-[42px] w-full resize-none overflow-y-auto rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm leading-5 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20"
             />
-            <Button type="submit" disabled={busy || !input.trim()} aria-label="Gửi">{busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}</Button>
+            <Button type="submit" className="h-[42px] shrink-0" disabled={busy || !input.trim()} aria-label="Gửi">{busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}</Button>
           </form>
         </div>
       </section>

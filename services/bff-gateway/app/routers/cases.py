@@ -50,14 +50,16 @@ def _extract_email(raw: str) -> str:
 
 
 _PROMO_SENDERS = (
-    "udemy", "mobbin", "pinterest", "noreply", "no-reply", "newsletter",
+    "udemy", "e.udemymail", "mobbin", "pinterest", "discover.pinterest", "inspire.pinterest",
+    "noreply", "no-reply", "updates-noreply", "newsletter",
     "marketing", "mailer-daemon", "notifications@", "digest@", "promo",
     "substack", "medium.com", "linkedin.com", "facebookmail", "quora.com",
     "canva.com", "figma.com",
 )
 _PROMO_CUES = (
     "unsubscribe", "huy dang ky", "% off", "flash sale", "weekly digest",
-    "new pins", "khuyen mai", "uu dai doc quyen",
+    "new pins", "khuyen mai", "uu dai doc quyen", "holiday sale",
+    "a small sales challenge", "merry christmas",
 )
 _WORKCASE_BIZ_CUES = (
     "bao gia", "hop dong", "cong no", "thanh toan", "tam ung", "kiosk",
@@ -72,10 +74,12 @@ _CRM_GENERIC_TOKENS = {
 
 def is_promotional_email(sender_name: str, sender_email: str, subject: str, body: str) -> bool:
     """Return True if an email looks like automated marketing/newsletter noise rather than a business WorkCase."""
-    norm_all = normalize(f"{sender_name} {sender_email} {subject} {body[:600]}")
-    if any(k in norm_all for k in _WORKCASE_BIZ_CUES):
-        return False
     snd = f"{sender_name} {sender_email}".lower()
+    norm_all = normalize(f"{sender_name} {sender_email} {subject} {body[:600]}")
+    if any(p in snd for p in ("udemy", "e.udemymail", "mobbin", "pinterest", "linkedin.com", "facebookmail", "quora.com", "canva.com", "figma.com", "substack")):
+        return True
+    if any(re.search(rf"\b{re.escape(k)}\b", norm_all) for k in _WORKCASE_BIZ_CUES):
+        return False
     if any(p in snd for p in _PROMO_SENDERS):
         return True
     if any(c in norm_all for c in _PROMO_CUES):

@@ -4,19 +4,45 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Bot, CheckSquare, FilePlus2, Inbox, Mail, MessagesSquare, Pin, PinOff,
-  Plus, Radio, Send, ShieldAlert, Sparkles,
+  AlertTriangle, Bot, CheckSquare, Clock, FilePlus2, Inbox, Loader2, Mail, MessagesSquare, Pin, PinOff,
+  Plus, Radio, Send, ShieldAlert, Sparkles, Tag,
 } from "lucide-react";
 import { api, type InboxItem } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
+import { useSession } from "@/lib/session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { fmtDate } from "@/lib/utils";
 
 const SRC_LABEL: Record<string, string> = { mail: "Email", internal: "Nội bộ", zalo: "Zalo", telegram: "Telegram", channel: "Kênh nhóm" };
+const PRIO_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+const CAT_TONE: Record<string, "red" | "blue" | "amber" | "green" | "gray"> = {
+  exception: "red",
+  sales_quote: "blue",
+  finance: "amber",
+  ai_notice: "green",
+  work: "blue",
+  promo: "gray",
+};
+
+function cleanEmailBody(raw: string): string {
+  let s = (raw || "").replace(/\r\n/g, "\n").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  s = s.replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<script[\s\S]*?<\/script>/gi, "");
+  if (/<[a-z][\s\S]*>/i.test(s)) {
+    s = s.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n").replace(/<[^>]+>/g, " ");
+  }
+  s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return s || "(Không có nội dung chi tiết)";
+}
+
+function cleanSnippet(raw: string): string {
+  return cleanEmailBody(raw).replace(/[*#`>_]/g, "").replace(/\s+/g, " ").trim();
+}
 
 interface ChannelDef { id: string; group: string; name: string; members: number; agents: number }
 interface ChannelMsg { id: number; sender_name: string; body: string; is_unread: boolean; created_at: string | null }
@@ -75,17 +101,39 @@ function InboxInner() {
 }
 
 function DirectInboxView() {
+  const { refresh: refreshSession } = useSession();
   const router = useRouter();
   const { data, loading, reload } = useFetch<{ messages: InboxItem[] }>("/inbox");
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState("actionable");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [summary, setSummary] = useState<string>("");
+  const [summarizing, setSummarizing] = useState(false);
   const [actionBanner, setActionBanner] = useState<{ text: string; href?: string; linkLabel?: string } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const all = (data?.messages ?? []).filter((m) => m.source !== "channel");
-  const rows = all.filter((m) => (tab === "all" ? true : tab === "unread" ? m.is_unread : m.source === tab));
+  const actionable = all.filter((m) => !m.is_promotional);
+  const promo = all.filter((m) => m.is_promotional);
+  const unreadActionable = actionable.filter((m) => m.is_unread);
+
+  const rows = all
+    .filter((m) => {
+      if (tab === "actionable") return !m.is_promotional;
+      if (tab === "promo") return Boolean(m.is_promotional);
+      if (tab === "unread") return m.is_unread && !m.is_promotional;
+      if (tab === "all") return true;
+      return m.source === tab && !m.is_promotional;
+    })
+    .sort((a, b) => {
+      if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+      if (tab === "actionable") {
+        const pa = PRIO_RANK[a.ai_priority ?? "normal"] ?? 2;
+        const pb = PRIO_RANK[b.ai_priority ?? "normal"] ?? 2;
+        if (pa !== pb) return pa - pb;
+      }
+      return b.id - a.id;
+    });
   const active = rows.find((m) => m.id === selectedId) ?? rows[0] ?? null;
 
   async function selectMsg(m: InboxItem) {
@@ -94,7 +142,7 @@ function DirectInboxView() {
     setActionBanner(null);
     if (m.is_unread) {
       await api(`/inbox/${m.id}`, { method: "PATCH", json: { is_unread: false } });
-      await reload();
+      await Promise.all([reload(), refreshSession()]);
     }
   }
 
@@ -104,8 +152,13 @@ function DirectInboxView() {
   }
 
   async function summarize(m: InboxItem) {
-    const res = await api<{ summary: string; suggested_action: string }>(`/inbox/${m.id}/summarize`, { method: "POST" });
-    setSummary(`${res.summary}\nĐề xuất: ${res.suggested_action}`);
+    setSummarizing(true);
+    try {
+      const res = await api<{ summary: string; suggested_action: string }>(`/inbox/${m.id}/summarize`, { method: "POST" });
+      setSummary(`${res.summary}\n\n**Đề xuất hành động:** ${res.suggested_action}`);
+    } finally {
+      setSummarizing(false);
+    }
   }
 
   async function pushToWorkCase(m: InboxItem) {
@@ -166,12 +219,14 @@ function DirectInboxView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
-            <TabsTrigger value="all">Tất cả ({all.length})</TabsTrigger>
-            <TabsTrigger value="unread">Chưa đọc ({all.filter((m) => m.is_unread).length})</TabsTrigger>
+          <TabsList className="flex-wrap">
+            <TabsTrigger value="actionable">Cần xử lý ({actionable.length})</TabsTrigger>
+            <TabsTrigger value="unread">Chưa đọc ({unreadActionable.length})</TabsTrigger>
             <TabsTrigger value="mail">Email</TabsTrigger>
             <TabsTrigger value="telegram">Telegram</TabsTrigger>
             <TabsTrigger value="internal">Nội bộ</TabsTrigger>
+            <TabsTrigger value="promo">Quảng cáo / Bản tin ({promo.length})</TabsTrigger>
+            <TabsTrigger value="all">Tất cả ({all.length})</TabsTrigger>
           </TabsList>
         </Tabs>
         <Button onClick={() => setCreating(true)}><Plus size={15} /> Soạn tin nội bộ</Button>
@@ -180,7 +235,7 @@ function DirectInboxView() {
       {loading && <p className="text-sm text-ink-muted">Đang tải hộp thư…</p>}
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="divide-y divide-line overflow-hidden lg:col-span-5">
+        <Card className="divide-y divide-line overflow-hidden lg:col-span-5 max-h-[calc(100dvh-15rem)] overflow-y-auto scroll-thin">
           {rows.length === 0 && <p className="p-4 text-sm text-ink-muted">Không có thư nào trong mục này.</p>}
           {rows.map((m) => (
             <button
@@ -189,13 +244,26 @@ function DirectInboxView() {
               onClick={() => void selectMsg(m)}
               className={"flex w-full items-start gap-2.5 p-3 text-left transition-colors hover:bg-slate-50 " + (active?.id === m.id ? "bg-brand-50/70" : "")}
             >
-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-600"><Mail size={15} /></span>
-              <div className="min-w-0 flex-1">
+              <span className={"mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-md " + (m.ai_category === "exception" ? "bg-red-100 text-red-700" : m.source === "telegram" ? "bg-sky-100 text-sky-700" : m.source === "internal" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600")}>
+                {m.source === "telegram" ? <MessagesSquare size={15} /> : m.source === "internal" ? <Bot size={15} /> : <Mail size={15} />}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <span className={"truncate text-sm " + (m.is_unread ? "font-semibold text-ink" : "font-medium text-slate-700")}>{m.subject}</span>
                   {m.is_unread && <Badge tone="blue">Mới</Badge>}
                 </div>
-                <p className="truncate text-xs text-ink-muted">{m.sender_name} · {SRC_LABEL[m.source] ?? m.source}</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                  <span className="truncate max-w-[160px] font-medium text-slate-700">{m.sender_name}</span>
+                  <span>· {SRC_LABEL[m.source] ?? m.source}</span>
+                  {m.created_at && <span>· {fmtDate(m.created_at)}</span>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {m.ai_category_label && (
+                    <Badge tone={CAT_TONE[m.ai_category ?? "work"] ?? "gray"}>{m.ai_category_label}</Badge>
+                  )}
+                  {m.ai_priority === "urgent" && <Badge tone="red">Ưu tiên khẩn</Badge>}
+                </div>
+                <p className="truncate text-xs text-slate-500">{cleanSnippet(m.body)}</p>
               </div>
               {m.is_pinned && <Pin size={13} className="mt-1 shrink-0 text-brand" />}
             </button>
@@ -207,21 +275,56 @@ function DirectInboxView() {
             <div className="grid place-items-center py-12 text-sm text-ink-muted"><Inbox size={24} className="mb-2 text-slate-300" /> Chọn một thư để xem nội dung.</div>
           ) : (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-3">
-                <div>
-                  <h2 className="text-base font-semibold">{active.subject}</h2>
-                  <p className="text-xs text-ink-muted">{active.sender_name} {active.sender_title ? `· ${active.sender_title}` : ""}</p>
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand">
+                    {active.sender_name.split(" ").filter(Boolean).slice(-2).map((w) => w[0]?.toUpperCase() || "").join("") || "M"}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-ink leading-snug">{active.subject}</h2>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
+                      <span className="font-medium text-slate-700">{active.sender_name}</span>
+                      {active.sender_title && <span>· {active.sender_title}</span>}
+                      <Badge tone="gray">{SRC_LABEL[active.source] ?? active.source}</Badge>
+                      {active.created_at && <span className="inline-flex items-center gap-1"><Clock size={11} /> {fmtDate(active.created_at)}</span>}
+                    </div>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {active.linked_project && <Badge tone="blue">{active.linked_project}</Badge>}
                   <Button size="sm" variant="outline" onClick={() => void togglePin(active)}>
                     {active.is_pinned ? <><PinOff size={13} /> Bỏ ghim</> : <><Pin size={13} /> Ghim</>}
                   </Button>
-                  <Button size="sm" variant="soft" onClick={() => void summarize(active)}>
-                    <Sparkles size={13} /> Tóm tắt nhanh
+                  <Button size="sm" variant="soft" disabled={summarizing} onClick={() => void summarize(active)}>
+                    {summarizing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Tóm tắt sâu (AI Local)
                   </Button>
                 </div>
               </div>
+
+              {active.ai_intent_summary && (
+                <div className={"rounded-lg border p-3 text-xs space-y-2 " + (active.ai_category === "exception" ? "border-red-200 bg-red-50/70 text-red-950" : active.is_promotional ? "border-slate-200 bg-slate-50 text-slate-700" : "border-brand-200 bg-brand-50/50 text-slate-800")}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                      <Bot size={14} className="text-brand" /> Phân tích Agent: {active.ai_agent_label || "Agent Điều phối"}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {active.ai_category_label && <Badge tone={CAT_TONE[active.ai_category ?? "work"] ?? "gray"}><Tag size={10} /> {active.ai_category_label}</Badge>}
+                      {active.ai_priority_label && <Badge tone={active.ai_priority === "urgent" ? "red" : active.ai_priority === "high" ? "amber" : "gray"}>{active.ai_priority_label}</Badge>}
+                    </div>
+                  </div>
+                  <p className="leading-relaxed">{active.ai_intent_summary}</p>
+                  {active.ai_risk_reasons && active.ai_risk_reasons.length > 0 && (
+                    <ul className="space-y-0.5 rounded border border-red-200 bg-white/80 px-2.5 py-1.5 text-red-800">
+                      {active.ai_risk_reasons.map((r, idx) => (
+                        <li key={idx} className="flex items-start gap-1.5"><AlertTriangle size={12} className="mt-0.5 shrink-0" /> <span>{r}</span></li>
+                      ))}
+                    </ul>
+                  )}
+                  {active.ai_suggested_action && (
+                    <p className="text-[11px] font-medium text-brand-800">Đề xuất: {active.ai_suggested_action}</p>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-slate-50/80 p-2.5">
                 <Button size="sm" disabled={busyAction} onClick={() => void pushToWorkCase(active)}>
@@ -251,12 +354,15 @@ function DirectInboxView() {
               )}
 
               {summary && (
-                <div className="whitespace-pre-line rounded-md border border-brand-100 bg-brand-50 p-3 text-xs text-brand">
-                  <p className="font-semibold">Tóm tắt &amp; Cảnh báo thẩm quyền</p>
-                  <p className="mt-1">{summary}</p>
+                <div className="rounded-md border border-brand-200 bg-brand-50/70 p-3 text-xs text-slate-800 space-y-1">
+                  <p className="font-semibold text-brand">Tóm tắt &amp; Cảnh báo thẩm quyền (AI Local)</p>
+                  <MarkdownContent text={summary} className="text-xs" />
                 </div>
               )}
-              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{active.body}</p>
+
+              <div className="rounded-lg border border-line bg-slate-50/40 p-4">
+                <MarkdownContent text={cleanEmailBody(active.body)} />
+              </div>
             </div>
           )}
         </Card>
@@ -267,7 +373,7 @@ function DirectInboxView() {
           onClose={() => setCreating(false)}
           onDone={async (res) => {
             setCreating(false);
-            await reload();
+            await Promise.all([reload(), refreshSession()]);
             setSelectedId(res.id);
             if (res.auto_case) {
               setActionBanner({

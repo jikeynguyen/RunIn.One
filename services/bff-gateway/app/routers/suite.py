@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent_orchestrator import (
     call_local_agent, orchestrate_inbox_summary, orchestrate_inbox_triage_task,
-    orchestrate_routine, orchestrate_workflow,
+    orchestrate_routine, orchestrate_workflow, pick_specialist_agent,
 )
 from ..auth import Session, get_session, require_roles
 from ..clients import agenticos as agenticos_client
@@ -124,6 +124,94 @@ class InboxPatch(BaseModel):
     is_pinned: bool | None = None
 
 
+def _triage_inbox_message(m: InboxMessage, org_settings: dict | None) -> dict:
+    from .cases import is_promotional_email
+
+    if m.source == "mail" and is_promotional_email(m.sender_name, "", m.subject, m.body):
+        return {
+            "ai_category": "promo",
+            "ai_category_label": "Quảng cáo / Bản tin",
+            "ai_priority": "low",
+            "ai_priority_label": "Thấp",
+            "ai_agent_key": "exec_brief",
+            "ai_agent_label": "Bộ lọc AI tự động",
+            "ai_intent_summary": "Email bản tin / tiếp thị tự động — Agent đã tách khỏi hộp thư công việc ưu tiên.",
+            "ai_suggested_action": "Bỏ qua hoặc lưu trữ",
+            "ai_risk_reasons": [],
+            "is_promotional": True,
+        }
+
+    full_txt = f"{m.subject}\n{m.body}"
+    norm_txt = normalize(full_txt)
+    exc = evaluate_exception("quote", full_txt, None, org_settings)
+    agent_key, agent_label = pick_specialist_agent(full_txt)
+
+    if exc:
+        return {
+            "ai_category": "exception",
+            "ai_category_label": "Ngoại lệ BGĐ",
+            "ai_priority": "urgent",
+            "ai_priority_label": "Khẩn · Vượt ngưỡng",
+            "ai_agent_key": agent_key,
+            "ai_agent_label": agent_label,
+            "ai_intent_summary": f"Phát hiện vượt ngưỡng {exc['rule_ref']}: {'; '.join(exc['reasons'])}",
+            "ai_suggested_action": "Xử lý qua WorkCase hoặc Tạo phiếu duyệt trình BGĐ",
+            "ai_risk_reasons": exc["reasons"],
+            "is_promotional": False,
+        }
+    if "nhac viec ai" in normalize(m.subject) or "ai agent" in normalize(m.sender_name):
+        return {
+            "ai_category": "ai_notice",
+            "ai_category_label": "Nhắc việc AI",
+            "ai_priority": "normal",
+            "ai_priority_label": "Trung bình",
+            "ai_agent_key": "exec_brief",
+            "ai_agent_label": "Agent Điều phối & BGĐ",
+            "ai_intent_summary": "Bản tổng hợp nhắc việc tự động từ Agent điều phối — cần rà soát tiến độ các đầu việc đến hạn.",
+            "ai_suggested_action": "Kiểm tra tiến độ hoặc tạo công việc mới",
+            "ai_risk_reasons": [],
+            "is_promotional": False,
+        }
+    if any(k in norm_txt for k in ("bao gia", "kiosk", "khach hang", "chot", "don hang")):
+        return {
+            "ai_category": "sales_quote",
+            "ai_category_label": "Báo giá & Kinh doanh",
+            "ai_priority": "high",
+            "ai_priority_label": "Cao",
+            "ai_agent_key": agent_key,
+            "ai_agent_label": agent_label,
+            "ai_intent_summary": f"Yêu cầu kinh doanh / báo giá cần {agent_label} đối chiếu tồn kho, giá & quy chế.",
+            "ai_suggested_action": "Xử lý qua WorkCase hoặc Tạo phiếu duyệt",
+            "ai_risk_reasons": [],
+            "is_promotional": False,
+        }
+    if any(k in norm_txt for k in ("tam ung", "cong no", "hoa don", "thanh toan", "chi phi")):
+        return {
+            "ai_category": "finance",
+            "ai_category_label": "Tài chính & Công nợ",
+            "ai_priority": "high",
+            "ai_priority_label": "Cao",
+            "ai_agent_key": agent_key,
+            "ai_agent_label": agent_label,
+            "ai_intent_summary": f"Nội dung liên quan tài chính/công nợ cần {agent_label} kiểm tra chứng từ.",
+            "ai_suggested_action": "Tạo phiếu duyệt hoặc đối chiếu MISA",
+            "ai_risk_reasons": [],
+            "is_promotional": False,
+        }
+    return {
+        "ai_category": "work",
+        "ai_category_label": "Công việc",
+        "ai_priority": "normal",
+        "ai_priority_label": "Trung bình",
+        "ai_agent_key": agent_key,
+        "ai_agent_label": agent_label,
+        "ai_intent_summary": f"Trao đổi công việc đã được gán cho {agent_label} theo dõi.",
+        "ai_suggested_action": "Xử lý qua WorkCase hoặc Tạo công việc",
+        "ai_risk_reasons": [],
+        "is_promotional": False,
+    }
+
+
 @router.get("/inbox")
 async def list_inbox(sess: Session = Depends(get_session), db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(select(InboxMessage).where(InboxMessage.organization_id == sess.org.id)
@@ -131,7 +219,8 @@ async def list_inbox(sess: Session = Depends(get_session), db: AsyncSession = De
     return {"messages": [
         {"id": m.id, "source": m.source, "sender_name": m.sender_name, "sender_title": m.sender_title,
          "subject": m.subject, "body": m.body, "is_unread": m.is_unread, "is_pinned": m.is_pinned,
-         "linked_project": m.linked_project, "created_at": _iso(m.created_at)} for m in rows
+         "linked_project": m.linked_project, "created_at": _iso(m.created_at),
+         **_triage_inbox_message(m, sess.org.settings_json)} for m in rows
     ]}
 
 

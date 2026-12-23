@@ -273,7 +273,7 @@ async def bootstrap(sess: Session = Depends(get_session), db: AsyncSession = Dep
     listen_waiting = (await db.execute(select(func.count()).select_from(ListeningConversation).where(
         ListeningConversation.organization_id == sess.org.id, ListeningConversation.status == "waiting_approval"))).scalar_one()
     inbox_unread = (await db.execute(select(func.count()).select_from(InboxMessage).where(
-        InboxMessage.organization_id == sess.org.id, InboxMessage.is_unread == True))).scalar_one()
+        InboxMessage.organization_id == sess.org.id, InboxMessage.source != "channel", InboxMessage.is_unread == True))).scalar_one()
     watch_new = (await db.execute(select(func.count()).select_from(WatchNotice).where(
         WatchNotice.organization_id == sess.org.id, WatchNotice.status == "new"))).scalar_one()
     total_learn = (await db.execute(select(func.count()).select_from(LearningModule).where(
