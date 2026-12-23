@@ -169,7 +169,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://valkey:6379/0
       JWT_SECRET: ${JWT_SECRET}
-      COOKIE_SECURE: "true"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
       LITELLM_URL: http://litellm:4000
       AGENTICOS_URL: http://agenticos-app:8000
       AGENTICOS_PUBLIC_URL: ""
@@ -177,9 +177,9 @@ services:
       AGENTICOS_ADMIN_EMAIL: ${AGENTICOS_ADMIN_EMAIL:-admin@runin.one}
       AGENTICOS_ADMIN_PASSWORD: ${AGENTICOS_ADMIN_PASSWORD:-}
       NOCOBASE_URL: http://nocobase:13000/main
-      NOCOBASE_PUBLIC_URL: https://runin.one/main
+      NOCOBASE_PUBLIC_URL: ${NOCOBASE_PUBLIC_URL:-https://runin.one/main}
       RUNIN_NOCOBASE_KEY: ${RUNIN_NOCOBASE_KEY}
-      CORS_ORIGINS: https://runin.one,https://www.runin.one
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://runin.one,https://www.runin.one}
       S3_ENDPOINT: http://object-store:9000
       S3_ACCESS_KEY: ${MINIO_ROOT_USER}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
@@ -187,7 +187,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       LOCAL_EMBED_MODEL: intfloat/multilingual-e5-small
       ASSETS_DIR: /srv/assets
-      PUBLIC_BASE_URL: https://runin.one
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://runin.one}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       MCP_GATEWAY_URL: http://mcp-gateway:8200
     volumes:
