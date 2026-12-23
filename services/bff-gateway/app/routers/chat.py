@@ -999,6 +999,12 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
     ]
     org_memory = await load_org_memory(db, sess.org.id)
     thread_id, agent_name, agent_prompt, agent_key, agenticos_id = t.id, agent.name, agent.system_prompt, agent.agent_key, agent.agenticos_agent_id
+    if len(team) == 1:
+        persona_name = f"{team[0]['name']} ({team[0]['tag']})"
+    elif len(team) >= 2:
+        persona_name = f"RunIn AI — điều phối {', '.join(m['tag'] for m in team[:4])}"
+    else:
+        persona_name = "RunIn AI — Trợ lý AI tổng hợp"
     cookie = f"runin_session={_cookie_value(sess)}"
     nm_msg = normalize(body.message)
     has_attachments = bool(body.attachments)
@@ -1080,10 +1086,12 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 masked, mapping = mask_pii(body.message)
                 if is_smalltalk:
                     sys_local = (
-                        f"Bạn là trợ lý AI chuyên trách '{agent_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
+                        f"Bạn là '{persona_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
                         "Hãy trả lời bằng tiếng Việt tự nhiên, thân thiện, ngắn gọn (2-4 câu). "
-                        "Nếu người dùng chào hoặc hỏi bạn là ai / làm được gì, hãy giới thiệu rõ vai trò của mình và nêu 3-4 việc bạn làm được ngay: "
-                        "tra cứu Kho tri thức & quy chế nội bộ, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, tạo phiếu nháp chờ duyệt, và giao việc. "
+                        "Nếu người dùng chào hoặc hỏi bạn là ai / làm được gì, hãy tự giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
+                        f"{sess.org.name} (không tự nhận chỉ làm một mảng hẹp trừ khi được gọi đúng @Agent) và nêu các việc bạn làm được ngay: "
+                        "tra cứu Kho tri thức & quy chế nội bộ, tìm kiếm Internet kèm link nguồn, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, "
+                        "tạo phiếu nháp chờ duyệt, giao việc và điều phối các @Agent chuyên trách khi người dùng gõ @. "
                         "TUYỆT ĐỐI không bịa số liệu khách hàng, không viết ký hiệu [1], và không nhắc tới mã phiếu nháp."
                     )
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
@@ -1098,7 +1106,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             yield sse("delta", {"text": txt_piece})
                         elif ev[0] == "usage":
                             p_tok, c_tok = ev[1], ev[2]
-                    answer = "".join(chunks).strip() or f"Xin chào {sess.user.full_name}, mình là trợ lý {agent_name} của {sess.org.name}. Mình có thể hỗ trợ tra cứu quy chế, kiểm tra khách hàng/công nợ, tạo phiếu nháp chờ duyệt hoặc giao việc ngay tại đây."
+                    answer = "".join(chunks).strip() or f"Xin chào {sess.user.full_name}, mình là {persona_name} của {sess.org.name}. Mình có thể hỗ trợ tra cứu quy chế nội bộ, tìm kiếm Internet, kiểm tra khách hàng/công nợ, tạo phiếu nháp chờ duyệt hoặc điều phối các @Agent chuyên trách."
                     already_streamed = True
                 else:
                     nm = nm_msg
@@ -1268,10 +1276,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
 
                     mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                     sys_parts = [
-                        f"Bạn là {agent_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt chuyên sâu, mạch lạc, trình bày Markdown rõ ràng (dùng tiêu đề `###`, **in đậm** ý chính hoặc số liệu, danh sách `1.`, `2.` hoặc `-`).",
+                        f"Bạn là {persona_name} của {sess.org.name} (đang hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt chuyên sâu, mạch lạc, trình bày Markdown rõ ràng (dùng tiêu đề `###`, **in đậm** ý chính hoặc số liệu, danh sách `1.`, `2.` hoặc `-`).",
                         "Mọi bước tra cứu dữ liệu, kiểm tra chuyên trách và tạo phiếu ĐÃ HOÀN TẤT xong. TUYỆT ĐỐI không viết 'tôi sẽ tra cứu' hay lặp lại yêu cầu của người dùng.",
                         "Lớp 1 — Căn cứ nội bộ: Nếu có 'Tài liệu liên quan' hoặc 'Dữ liệu hệ thống', bám sát đúng số liệu thật và ghi trích dẫn [1]..[4] tương ứng; tuyệt đối không bịa số liệu nội bộ THH." if citations else "KHÔNG tự bịa ký hiệu trích dẫn [1] khi không có tài liệu trích dẫn.",
-                        f"Lớp 2 — Chuyên môn sâu: Khi câu hỏi mở rộng vượt ra ngoài dữ liệu mẫu có sẵn (ví dụ: chiến lược kinh doanh, phân tích rủi ro pháp lý/hợp đồng, tài chính doanh nghiệp, quản trị dự án, kỹ thuật CNTT/STEM, soạn thảo điều khoản/văn bản...), TUYỆT ĐỐI KHÔNG từ chối hay trả lời cộc lốc 'tôi không biết'. Hãy vận dụng kiến thức chuyên môn sâu của vai trò {agent_name} để phân tích đầy đủ, có cấu trúc: (1) Phân tích bản chất & rủi ro, (2) Giải pháp/điều khoản đề xuất cụ thể, (3) Checklist hành động thực tế.",
+                        f"Lớp 2 — Chuyên môn sâu: Khi câu hỏi mở rộng vượt ra ngoài dữ liệu mẫu có sẵn (ví dụ: chiến lược kinh doanh, phân tích rủi ro pháp lý/hợp đồng, tài chính doanh nghiệp, quản trị dự án, kỹ thuật CNTT/STEM, soạn thảo điều khoản/văn bản...), TUYỆT ĐỐI KHÔNG từ chối hay trả lời cộc lốc 'tôi không biết'. Hãy vận dụng kiến thức chuyên môn sâu của vai trò {persona_name} để phân tích đầy đủ, có cấu trúc: (1) Phân tích bản chất & rủi ro, (2) Giải pháp/điều khoản đề xuất cụ thể, (3) Checklist hành động thực tế.",
                     ]
                     if web_hits:
                         sys_parts.append(

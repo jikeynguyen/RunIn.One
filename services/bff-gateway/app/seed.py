@@ -44,7 +44,7 @@ def category(key: str) -> str:
 
 
 AGENTS = [
-    ("sales_zalo", "Kinh doanh & Zalo", "Kinh doanh", "Tiếp nhận tin Zalo, tra tồn kho, soạn báo giá nháp có dẫn nguồn.",
+    ("sales_zalo", "Kinh doanh", "Kinh doanh", "Tiếp nhận yêu cầu khách hàng, tra tồn kho, soạn báo giá nháp có dẫn nguồn.",
      "Bạn là trợ lý Kinh doanh. Luôn tra tồn kho và giá trước khi trả lời. Không tự chốt giảm giá, không gửi khi chưa được duyệt.", "C", "B", ["inventory.lookup", "quote.draft", "zalo.draft_reply"]),
     ("finance_misa", "Kế toán & Công nợ", "Tài chính", "Đối soát công nợ và chứng từ MISA theo quyền người hỏi.",
      "Bạn là trợ lý Kế toán. Chỉ trả số dư khi người hỏi có quyền tài chính. Luôn nêu mã chứng từ.", "B", "B", ["debt.lookup", "misa.vouchers"]),

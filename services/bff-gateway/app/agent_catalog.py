@@ -11,10 +11,10 @@ AGENT_META: dict[str, dict] = {
     "sales_zalo": {
         "tag": "@Sales",
         "short_name": "Kinh doanh",
-        "name": "Kinh doanh & Zalo",
+        "name": "Kinh doanh",
         "department": "Kinh doanh",
         "color": "blue",
-        "hint": "Báo giá, khách hàng 360°, đàm phán & Zalo",
+        "hint": "Báo giá, khách hàng 360°, đàm phán & chăm sóc khách hàng",
         "aliases": ["sales", "kinhdoanh", "kd", "baogia", "zalo"],
         "description": "Tiếp nhận tin Zalo, đối chiếu CRM 360°, soạn báo giá nháp và tư vấn điều khoản thương mại.",
         "system_prompt": "Bạn là trợ lý Kinh doanh (@Sales). Luôn đối chiếu khách hàng 360°, tồn kho và ma trận thẩm quyền COS-BOD-03 trước khi đề xuất báo giá.",
@@ -207,6 +207,9 @@ async def ensure_prototype_agents(db: AsyncSession) -> None:
         ).scalars().all()
     }
     added = False
+    if "sales_zalo" in existing and existing["sales_zalo"].name == "Kinh doanh & Zalo":
+        existing["sales_zalo"].name = "Kinh doanh"
+        added = True
     for key in CANONICAL_ORDER:
         if key in existing:
             continue
