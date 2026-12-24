@@ -1,33 +1,40 @@
 model_list:
   - model_name: runin-local
     litellm_params:
-      model: openai/qwen2.5:3b
-      api_base: http://ollama:11434/v1
+      model: openai/runin-gpu
+      api_base: http://host.docker.internal:11435/v1
       api_key: ollama
-      num_ctx: 4096
-      num_thread: 4
+      timeout: 60
+      num_ctx: 8192
   - model_name: runin-cloud
     litellm_params:
-      model: openai/qwen2.5:3b
-      api_base: http://ollama:11434/v1
+      model: openai/runin-gpu
+      api_base: http://host.docker.internal:11435/v1
       api_key: ollama
-      num_ctx: 4096
-      num_thread: 4
+      timeout: 60
+      num_ctx: 8192
   - model_name: runin-fast
     litellm_params:
-      model: openai/qwen2.5:3b
-      api_base: http://ollama:11434/v1
+      model: openai/runin-gpu
+      api_base: http://host.docker.internal:11435/v1
       api_key: ollama
-      num_ctx: 4096
-      num_thread: 4
+      timeout: 60
+      num_ctx: 8192
   - model_name: runin-balanced
     litellm_params:
-      model: openai/qwen2.5:3b
-      api_base: http://ollama:11434/v1
+      model: openai/runin-gpu
+      api_base: http://host.docker.internal:11435/v1
       api_key: ollama
-      num_ctx: 4096
-      num_thread: 4
+      timeout: 60
+      num_ctx: 8192
   - model_name: runin-deep
+    litellm_params:
+      model: openai/runin-gpu
+      api_base: http://host.docker.internal:11435/v1
+      api_key: ollama
+      timeout: 60
+      num_ctx: 8192
+  - model_name: runin-vps-fallback
     litellm_params:
       model: openai/qwen2.5:3b
       api_base: http://ollama:11434/v1
@@ -37,4 +44,11 @@ model_list:
 
 litellm_settings:
   drop_params: true
-  request_timeout: 120
+  request_timeout: 90
+  num_retries: 0
+  fallbacks:
+    - {"runin-local": ["runin-vps-fallback"]}
+    - {"runin-cloud": ["runin-vps-fallback"]}
+    - {"runin-fast": ["runin-vps-fallback"]}
+    - {"runin-balanced": ["runin-vps-fallback"]}
+    - {"runin-deep": ["runin-vps-fallback"]}

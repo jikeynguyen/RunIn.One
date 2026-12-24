@@ -14,6 +14,8 @@ services:
     networks: [runin_net]
 
   litellm:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./litellm/config.local.yaml:/app/config.yaml:ro
     depends_on:
