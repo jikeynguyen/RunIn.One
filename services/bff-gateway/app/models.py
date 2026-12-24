@@ -233,11 +233,30 @@ class ChatMessage(Base):
     steps_json: Mapped[list] = mapped_column(JSONB, default=list)
     citations_json: Mapped[list] = mapped_column(JSONB, default=list)
     draft_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    files_json: Mapped[list] = mapped_column(JSONB, default=list)
     model_used: Mapped[str] = mapped_column(String(80), default="")
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd_micros: Mapped[int] = mapped_column(BigInteger, default=0)
     route_type: Mapped[str] = mapped_column(String(12), default="direct")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChatExport(Base):
+    __tablename__ = "chat_exports"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    export_uid: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("chat_threads.id"), index=True)
+    message_id: Mapped[int | None] = mapped_column(ForeignKey("chat_messages.id"), nullable=True, index=True)
+    filename: Mapped[str] = mapped_column(String(240))
+    title: Mapped[str] = mapped_column(String(240))
+    file_format: Mapped[str] = mapped_column(String(16))
+    mime_type: Mapped[str] = mapped_column(String(120))
+    s3_key: Mapped[str] = mapped_column(String(400))
+    byte_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    summary: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -34,6 +34,43 @@ _CURRENT_PUBLIC_INFO_RE = re.compile(
     r"\b(gia vang|ty gia|chung khoan|vn-index|thoi tiet|tin tuc hom nay|luat dau thau|luat lao dong|luat dat dai|nghi dinh \d+|thong tu \d+)\b"
 )
 
+_HR_SALARY_RE = re.compile(
+    r"\b(luong giam doc|luong sep|luong cto|luong ceo|luong truong phong|bang luong|muc luong cua|thu nhap cua)\b"
+)
+
+_CALENDAR_CREATE_RE = re.compile(
+    r"\b(?:tao|dat|len|set\s*up|setup)\s+(?:giup\s+(?:toi|minh|em|anh|chi)\s+)?(?:mot\s+)?(?:lich hop|cuoc hop)\b"
+)
+
+_SHORT_FOLLOWUP_RE = re.compile(
+    r"^(?:co|dung|ok|oke|okay|u|uh|vang|tiep|tiep di|lam di|viet di|gui di|chuan|chinh xac|dong y|1|2|3|4|5)\b"
+)
+
+_EXPORT_TRIGGER_RE = re.compile(
+    r"\b(xuat file|tai file|tao file|xuat bao cao|xuat bang|lam.*file.*tai|file tai ve|export|download|"
+    r"xuat word|xuat excel|xuat pdf|xuat csv|xuat markdown|file word|file excel|file pdf|file csv|file md)\b"
+    r"|\.(?:xlsx|docx|pdf|csv|md)\b"
+)
+
+
+def _detect_export_formats(nm: str) -> list[str]:
+    if not _EXPORT_TRIGGER_RE.search(nm):
+        return []
+    fmts: list[str] = []
+    if any(k in nm for k in ("excel", "xlsx", "bang tinh")):
+        fmts.append("xlsx")
+    if any(k in nm for k in ("word", "docx", "van ban word")):
+        fmts.append("docx")
+    if "pdf" in nm:
+        fmts.append("pdf")
+    if "csv" in nm:
+        fmts.append("csv")
+    if any(k in nm for k in ("markdown", "file md", ".md")):
+        fmts.append("md")
+    if not fmts:
+        fmts.append("auto")
+    return fmts[:3]
+
 _AGENT_DEFAULT_CRM_TARGETS: dict[str, list[str]] = {
     "sales_zalo": ["customers"],
     "finance_misa": ["customers", "approvals"],
@@ -54,9 +91,12 @@ class RouteDecision(BaseModel):
     wants_draft: bool = False
     wants_task: bool = False
     wants_catalog: bool = False
+    wants_calendar_create: bool = False
+    export_formats: list[str] = Field(default_factory=list)
     is_smalltalk: bool = False
     is_rbac_confidential: bool = False
     is_rbac_debt: bool = False
+    is_rbac_hr_salary: bool = False
     max_tokens: int = 440
     temperature: float = 0.2
 
@@ -91,8 +131,13 @@ async def llm_classify_route(
 ) -> RouteDecision:
     nm = normalize(raw_msg)
     has_history = bool(history_msgs)
+    export_fmts = _detect_export_formats(nm)
+    wants_cal_create = bool(_CALENDAR_CREATE_RE.search(nm))
 
-    # 1. Deterministic RBAC & Multi-Agent fast paths (0ms)
+    # 1. Deterministic RBAC, Short Follow-up, Pure Export & Multi-Agent fast paths (0ms)
+    if _HR_SALARY_RE.search(nm):
+        return RouteDecision(intent="rbac_hr_salary", run_kb=False, run_web=False, is_rbac_hr_salary=True)
+
     if role == "staff" and STAFF_CONFIDENTIAL_RE.search(nm):
         return RouteDecision(intent="rbac_confidential", run_kb=False, run_web=False, is_rbac_confidential=True)
 
@@ -105,6 +150,28 @@ async def llm_classify_route(
             is_rbac_debt=True,
         )
 
+    if has_history and len(nm.split()) <= 3 and _SHORT_FOLLOWUP_RE.match(nm) and not export_fmts and not _DRAFT_RE.search(nm):
+        return RouteDecision(
+            intent="chat",
+            run_kb=False,
+            run_web=False,
+            is_smalltalk=True,
+            max_tokens=480,
+            temperature=0.25,
+        )
+
+    if export_fmts and has_history and len(nm.split()) <= 10 and not any(
+        k in nm for k in ("khach hang", "cong no", "ton kho", "quy che", "du an", "lich hop", "luat", "gia vang")
+    ):
+        return RouteDecision(
+            intent="export_previous",
+            run_kb=False,
+            run_web=False,
+            export_formats=export_fmts,
+            max_tokens=220,
+            temperature=0.15,
+        )
+
     if len(team) >= 2:
         return RouteDecision(
             intent="multi_agent",
@@ -112,6 +179,8 @@ async def llm_classify_route(
             run_web=False,
             run_db_targets=list(local_targets) if use_enterprise_data else [],
             wants_draft=bool(_DRAFT_RE.search(nm)),
+            wants_calendar_create=wants_cal_create,
+            export_formats=export_fmts,
             max_tokens=520,
             temperature=0.15,
         )
@@ -191,12 +260,14 @@ async def llm_classify_route(
         db_targets.append("calendar")
 
     if action == "chat" and not has_attachments:
-        is_clean_chat = not db_targets
+        is_clean_chat = not db_targets and not export_fmts and not wants_cal_create
         return RouteDecision(
             intent="chat",
             run_kb=False,
             run_web=False,
             run_db_targets=db_targets,
+            wants_calendar_create=wants_cal_create,
+            export_formats=export_fmts,
             is_smalltalk=is_clean_chat,
             max_tokens=380,
             temperature=0.3,
@@ -208,11 +279,15 @@ async def llm_classify_route(
             run_kb=False,
             run_web=bool(use_web_search),
             web_query=web_q or raw_msg,
+            export_formats=export_fmts,
             max_tokens=420,
             temperature=0.2,
         )
 
-    if action == "draft":
+    if action == "draft" and (
+        _DRAFT_RE.search(nm)
+        or any(k in nm for k in ("phieu", "de nghi", "don xin", "tam ung", "dieu xe", "nghi phep", "bao gia nhap"))
+    ):
         if "customers" not in db_targets and use_enterprise_data and any(k in nm for k in ("bao gia", "khach", "sao khue", "bach mai", "an phuc", "bac nam")):
             db_targets.append("customers")
         return RouteDecision(
@@ -221,17 +296,18 @@ async def llm_classify_route(
             run_web=False,
             run_db_targets=db_targets,
             wants_draft=True,
+            export_formats=export_fmts,
             max_tokens=420,
             temperature=0.15,
         )
 
     if action == "task":
-        return RouteDecision(intent="action_task", run_kb=False, run_web=False, wants_task=True, max_tokens=360, temperature=0.15)
+        return RouteDecision(intent="action_task", run_kb=False, run_web=False, wants_task=True, export_formats=export_fmts, max_tokens=360, temperature=0.15)
 
     if action == "catalog":
-        return RouteDecision(intent="catalog", run_kb=False, run_web=False, wants_catalog=True, max_tokens=420, temperature=0.15)
+        return RouteDecision(intent="catalog", run_kb=False, run_web=False, wants_catalog=True, export_formats=export_fmts, max_tokens=420, temperature=0.15)
 
-    if action == "crm" or db_targets or (single_key in _AGENT_DEFAULT_CRM_TARGETS and action not in ("chat", "draft", "task", "catalog", "web")):
+    if action == "crm" or db_targets or wants_cal_create or (single_key in _AGENT_DEFAULT_CRM_TARGETS and action not in ("chat", "draft", "task", "catalog", "web")):
         if not db_targets and use_enterprise_data:
             default_targets = _AGENT_DEFAULT_CRM_TARGETS.get(single_key)
             db_targets = list(default_targets) if default_targets else (list(local_targets) or ["customers"])
@@ -240,6 +316,8 @@ async def llm_classify_route(
             run_kb=bool(use_knowledge) and bool(_INTERNAL_KB_HINT_RE.search(nm)),
             run_web=False,
             run_db_targets=db_targets,
+            wants_calendar_create=wants_cal_create,
+            export_formats=export_fmts,
             max_tokens=440,
             temperature=0.15,
         )
@@ -250,6 +328,8 @@ async def llm_classify_route(
         run_kb=bool(use_knowledge),
         run_web=False,
         run_db_targets=db_targets,
+        wants_calendar_create=wants_cal_create,
+        export_formats=export_fmts,
         max_tokens=420,
         temperature=0.15,
     )

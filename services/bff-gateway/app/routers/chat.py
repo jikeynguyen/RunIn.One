@@ -4,11 +4,13 @@ import io
 import json
 import re
 import time
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 import redis.asyncio as aioredis
 from sqlalchemy import func, select, text
@@ -24,9 +26,10 @@ from ..clients import agenticos as agenticos_client
 from ..clients import nocobase as nocobase_client
 from ..config import settings
 from ..db import SessionLocal, get_db
+from ..file_export import MIME_TYPES, build_export_file
 from ..models import (
-    AgentProfile, AgentRunTrace, ApprovalRecord, ChatMessage, ChatThread, Customer,
-    ListeningConversation, Quote, ServiceRequest, TokenUsageLog, WorkProject, WorkTask,
+    AgentProfile, AgentRunTrace, ApprovalRecord, AuditLog, CalendarEvent, ChatExport, ChatMessage, ChatThread,
+    Customer, ListeningConversation, Quote, ServiceRequest, TokenUsageLog, WorkProject, WorkTask,
 )
 from ..pii import mask_pii, unmask_pii
 from ..rag import extract_sections, get_embedder_info, hybrid_search, readable_documents
@@ -131,7 +134,7 @@ async def upload_chat_attachment(file: UploadFile = File(...), sess: Session = D
 
     att_id = hashlib.sha1(f"{sess.user.id}|{filename}|{len(data)}".encode()).hexdigest()[:16]
     try:
-        storage.put_bytes(f"chat_attachments/{sess.org.id}/{att_id}_{filename}", data, file.content_type or "application/octet-stream")
+        await storage.put_bytes(f"chat_attachments/{sess.org.id}/{att_id}_{filename}", data, file.content_type or "application/octet-stream")
     except Exception:
         pass
     return {
@@ -158,7 +161,112 @@ async def thread_messages(thread_id: int, sess: Session = Depends(get_session), 
     msgs = (await db.execute(select(ChatMessage).where(ChatMessage.thread_id == t.id).order_by(ChatMessage.id))).scalars().all()
     return {"thread": {"id": t.id, "title": t.title, "agent_key": t.agent_key},
             "messages": [{"id": m.id, "role": m.role, "content": m.content, "steps": m.steps_json, "citations": m.citations_json, "draft": m.draft_json,
-                          "model_used": m.model_used, "tokens": m.prompt_tokens + m.completion_tokens, "route_type": m.route_type} for m in msgs]}
+                          "files": m.files_json or [], "model_used": m.model_used, "tokens": m.prompt_tokens + m.completion_tokens, "route_type": m.route_type} for m in msgs]}
+
+
+class ExportBody(BaseModel):
+    format: str = "docx"
+    title: str | None = None
+
+
+@router.get("/chat/exports/{export_uid}/download")
+async def download_chat_export(export_uid: str, sess: Session = Depends(get_session), db=Depends(get_db)):
+    exp = (await db.execute(select(ChatExport).where(ChatExport.export_uid == export_uid))).scalar_one_or_none()
+    if not exp or exp.organization_id != sess.org.id:
+        raise HTTPException(404, "Không tìm thấy tệp xuất")
+    if exp.user_id != sess.user.id and sess.role not in ("admin", "ceo"):
+        raise HTTPException(403, "Không có quyền tải tệp này")
+    data = await storage.get_bytes(exp.s3_key)
+    db.add(AuditLog(organization_id=sess.org.id, user_id=sess.user.id, action="chat_export.download", resource_type="chat_export", resource_id=exp.export_uid))
+    await db.commit()
+    return Response(
+        content=data,
+        media_type=exp.mime_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(exp.filename)}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/chat/messages/{message_id}/export")
+async def export_chat_message(message_id: int, body: ExportBody, sess: Session = Depends(get_session), db=Depends(get_db)):
+    msg = await db.get(ChatMessage, message_id)
+    if not msg or msg.organization_id != sess.org.id or msg.role != "assistant":
+        raise HTTPException(404, "Không tìm thấy tin nhắn")
+    th = await db.get(ChatThread, msg.thread_id)
+    if not th or (th.user_id != sess.user.id and sess.role not in ("admin", "ceo")):
+        raise HTTPException(403, "Không có quyền xuất tin nhắn này")
+    fmt = (body.format or "docx").lower().strip()
+    if fmt not in MIME_TYPES:
+        raise HTTPException(400, "Định dạng không hỗ trợ (chọn docx, xlsx, pdf, csv hoặc md)")
+
+    existing = (
+        await db.execute(
+            select(ChatExport).where(
+                ChatExport.message_id == msg.id,
+                ChatExport.file_format == fmt,
+                ChatExport.organization_id == sess.org.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing:
+        meta = {
+            "export_uid": existing.export_uid,
+            "title": existing.title,
+            "filename": existing.filename,
+            "format": existing.file_format,
+            "mime_type": existing.mime_type,
+            "byte_size": existing.byte_size,
+            "summary": existing.summary,
+            "download_url": f"/api/v1/chat/exports/{existing.export_uid}/download",
+            "created_at": existing.created_at.isoformat() if existing.created_at else None,
+        }
+        return {"file": meta, "files": msg.files_json or [meta]}
+
+    title = (body.title or th.title or "Báo cáo RunIn.One").strip()[:120]
+    data_bytes, filename, mime_type, summary = build_export_file(
+        fmt,
+        title=title,
+        answer=msg.content or "",
+        org_name=sess.org.name,
+        author=sess.user.full_name,
+        customers=None,
+        draft=msg.draft_json,
+        citations=msg.citations_json or [],
+    )
+    uid = uuid.uuid4().hex[:16]
+    s3_key = f"chat_exports/{sess.org.id}/{th.id}/{uid}.{fmt}"
+    await storage.put_bytes(s3_key, data_bytes, mime_type)
+    exp = ChatExport(
+        export_uid=uid,
+        organization_id=sess.org.id,
+        user_id=sess.user.id,
+        thread_id=th.id,
+        message_id=msg.id,
+        filename=filename,
+        title=title,
+        file_format=fmt,
+        mime_type=mime_type,
+        s3_key=s3_key,
+        byte_size=len(data_bytes),
+        summary=summary,
+    )
+    db.add(exp)
+    meta = {
+        "export_uid": uid,
+        "title": title,
+        "filename": filename,
+        "format": fmt,
+        "mime_type": mime_type,
+        "byte_size": len(data_bytes),
+        "summary": summary,
+        "download_url": f"/api/v1/chat/exports/{uid}/download",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    msg.files_json = [*(msg.files_json or []), meta]
+    await db.commit()
+    return {"file": meta, "files": msg.files_json}
 
 
 async def mcp_post(path: str, body: dict, cookie: str) -> dict:
@@ -417,15 +525,11 @@ def _format_tool_for_local(target: str, res_txt: str) -> str:
         )
 
     if target == "calendar":
-        if not inner.get("connected"):
-            return "Chưa kết nối Google Calendar."
-        events = inner.get("events", [])[:5]
-        if not events:
-            return "Không có lịch họp sắp tới."
-        return "\n".join(
-            f"- {ev.get('summary')} ({ev.get('start')})"
-            for ev in events
-        )
+        lines_cal: list[str] = []
+        if inner.get("connected"):
+            for ev in inner.get("events", [])[:5]:
+                lines_cal.append(f"- [Google Calendar] {ev.get('summary')} ({ev.get('start')})")
+        return "\n".join(lines_cal) if lines_cal else "Chưa có lịch họp ngoài Google Calendar."
 
     if target == "listening":
         convs = inner.get("conversations", [])[:5]
@@ -938,8 +1042,18 @@ async def _run_specialist_check(
         return " · ".join(highlights[:2]), highlights, extra_custs, draft_out
 
     if key == "meeting":
-        res_txt, _ = await run_tool("query_enterprise_data", {"target": "calendar"}, sess, cookie, thread_id)
-        highlights.append(_format_tool_for_local("calendar", res_txt)[:180])
+        async with SessionLocal() as db2:
+            evs = (
+                await db2.execute(
+                    select(CalendarEvent).where(CalendarEvent.organization_id == sess.org.id).order_by(CalendarEvent.id.desc()).limit(4)
+                )
+            ).scalars().all()
+        if evs:
+            for ev in evs[:3]:
+                highlights.append(f"{ev.event_date} {ev.time_range}: {ev.title} ({ev.location or 'Phòng họp THH'})")
+        else:
+            res_txt, _ = await run_tool("query_enterprise_data", {"target": "calendar"}, sess, cookie, thread_id)
+            highlights.append(_format_tool_for_local("calendar", res_txt)[:180])
         highlights.append("Áp dụng chuẩn biên bản cuộc họp HC-05: rõ người chủ trì, kết luận & hạn hoàn thành.")
         return highlights[0], highlights, extra_custs, None
 
@@ -996,6 +1110,61 @@ async def _run_specialist_check(
     res_txt, _ = await run_tool("query_enterprise_data", {"target": "board_pack"}, sess, cookie, thread_id)
     highlights.append(_format_tool_for_local("board_pack", res_txt)[:200])
     return highlights[0], highlights, extra_custs, None
+
+
+async def _create_internal_calendar_event(
+    sess: Session,
+    raw_msg: str,
+    parsed_customers: list[dict],
+) -> dict:
+    nm = normalize(raw_msg)
+    now = datetime.now(timezone.utc)
+    if "ngay mai" in nm:
+        ev_date = (now + timedelta(days=1)).strftime("%d/%m/%Y")
+    elif "hom nay" in nm:
+        ev_date = now.strftime("%d/%m/%Y")
+    else:
+        m_d = re.search(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?)\b", raw_msg)
+        ev_date = m_d.group(1) if m_d else (now + timedelta(days=1)).strftime("%d/%m/%Y")
+
+    m_t = re.search(r"\b(\d{1,2})(?::(\d{2})|h(\d{2})?)\b", nm)
+    if m_t:
+        hh = min(23, max(0, int(m_t.group(1))))
+        mm = int(m_t.group(2) or m_t.group(3) or 0)
+        end_hh = min(23, hh + 1)
+        time_range = f"{hh:02d}:{mm:02d} – {end_hh:02d}:{mm:02d}"
+    else:
+        time_range = "14:00 – 15:00"
+
+    matched_cust = _match_crm_customer(nm, parsed_customers) if parsed_customers else None
+    cust_name = matched_cust.get("name") if matched_cust else ""
+    title = f"Họp với {cust_name}" if cust_name else "Cuộc họp điều hành THH Holdings"
+    attendees = [sess.user.full_name]
+    if cust_name:
+        attendees.append(cust_name)
+
+    async with SessionLocal() as db2:
+        ev = CalendarEvent(
+            organization_id=sess.org.id,
+            title=title[:240],
+            event_date=ev_date[:24],
+            time_range=time_range[:48],
+            location="Phòng họp A · Tầng 3",
+            attendees=attendees,
+            note=raw_msg[:300],
+            created_by_id=sess.user.id,
+        )
+        db2.add(ev)
+        await db2.commit()
+        await db2.refresh(ev)
+        return {
+            "id": ev.id,
+            "title": ev.title,
+            "event_date": ev.event_date,
+            "time_range": ev.time_range,
+            "location": ev.location,
+            "attendees": attendees,
+        }
 
 
 @router.post("/chat/stream")
@@ -1197,7 +1366,19 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     already_streamed = True
                 else:
                     nm = nm_msg
-                    if sess.role == "staff" and STAFF_CONFIDENTIAL_RE.search(nm):
+                    if route_decision.is_rbac_hr_salary:
+                        yield sse("step", {"label": "Kiểm tra phân quyền RBAC", "detail": "Thông tin lương Mật (HR)"})
+                        rbac_msg = (
+                            "Theo quy định bảo mật Nhân sự & phân quyền **RBAC** của THH Holdings, thông tin **mức lương cá nhân, bảng lương và thu nhập Ban Giám đốc** "
+                            "thuộc nhóm dữ liệu **Mật** — trợ lý AI không có quyền tra cứu hay tiết lộ.\n\n"
+                            "Nếu bạn cần tìm hiểu chính sách khung lương chung hoặc chế độ phúc lợi công khai, vui lòng liên hệ trực tiếp **Phòng Nhân sự**."
+                        )
+                        for i in range(0, len(rbac_msg), 48):
+                            yield sse("delta", {"text": rbac_msg[i:i + 48]})
+                            await asyncio.sleep(0)
+                        answer = rbac_msg
+                        already_streamed = True
+                    elif sess.role == "staff" and STAFF_CONFIDENTIAL_RE.search(nm):
                         yield sse("step", {"label": "Kiểm tra phân quyền RBAC", "detail": "Tài liệu Mật (Confidential)"})
                         rbac_msg = (
                             "Theo phân quyền bảo mật **RBAC** của THH Holdings, tài liệu **Bảng khung giá vốn & biên lợi nhuận** "
@@ -1240,9 +1421,11 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         tool_snippets: list[str] = []
                         parsed_customers: list[dict] = []
                         docs_catalog: list[dict] = []
+                        export_source_override: str | None = None
                         wants_catalog = route_decision.wants_catalog
                         wants_draft = route_decision.wants_draft
                         wants_task = route_decision.wants_task
+                        wants_cal_create = route_decision.wants_calendar_create
                         local_targets = route_decision.run_db_targets
                         is_multi_agent = len(team) >= 2
                         wants_web = route_decision.run_web
@@ -1294,6 +1477,24 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                 steps.append(step_obj)
                                 yield sse("step", step_obj)
                                 tool_snippets.append(f"[{tgt}]:\n{_format_tool_for_local(tgt, res_txt)}")
+                                if tgt == "calendar":
+                                    async with SessionLocal() as db_cal:
+                                        cal_rows = (
+                                            await db_cal.execute(
+                                                select(CalendarEvent)
+                                                .where(CalendarEvent.organization_id == sess.org.id)
+                                                .order_by(CalendarEvent.id.desc())
+                                                .limit(5)
+                                            )
+                                        ).scalars().all()
+                                    if cal_rows:
+                                        tool_snippets.append(
+                                            "[Lịch họp nội bộ RunIn.One]:\n"
+                                            + "\n".join(
+                                                f"- {ev.event_date} {ev.time_range}: {ev.title} ({ev.location or 'Phòng họp THH'})"
+                                                for ev in cal_rows
+                                            )
+                                        )
                             tracer.record_ms("db_ms", int((time.perf_counter() - t_db0) * 1000))
 
                         guard_txt = build_deterministic_guardrail(body.message, sess.org.settings_json)
@@ -1378,7 +1579,12 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                 + "\n".join(f"- {h}" for h in m_highlights)
                             )
 
-                        if wants_draft and not draft:
+                        if route_decision.intent == "export_previous" and history_msgs:
+                            prev_assist = [m["content"] for m in reversed(history_msgs) if m.get("role") == "assistant" and m.get("content")]
+                            export_source_override = prev_assist[0] if prev_assist else ""
+                            answer = "Tôi đã đóng gói nội dung báo cáo vừa rồi thành tệp tải xuống bên dưới — bạn bấm nút **Tải xuống** để lưu về máy nhé!"
+                            already_streamed = False
+                        elif wants_draft and not draft:
                             app_key = _pick_local_draft_app(nm)
                             d_title, d_text, d_fields = _build_structured_draft(app_key, body.message, sess, parsed_customers, citations, history_msgs)
                             res_txt, d = await run_tool(
@@ -1403,6 +1609,19 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                     f"[phiếu nháp vừa tạo]: Mã {d['request_code']} | Tiêu đề: {d['title']} | Trạng thái: chờ phê duyệt"
                                 )
 
+                        if wants_cal_create:
+                            cal_ev = await _create_internal_calendar_event(sess, body.message, parsed_customers)
+                            step_obj = {
+                                "label": "Đã tạo lịch họp nội bộ",
+                                "detail": f"{cal_ev['title']} · {cal_ev['event_date']} {cal_ev['time_range']}",
+                            }
+                            steps.append(step_obj)
+                            yield sse("step", step_obj)
+                            tool_snippets.append(
+                                f"[Lịch họp vừa tạo thành công trong RunIn.One Calendar (/calendar)]: "
+                                f"{cal_ev['title']} vào {cal_ev['event_date']} ({cal_ev['time_range']}) tại {cal_ev['location']}."
+                            )
+
                         if any(k in nm for k in ("tao viec", "giao viec", "tao cong viec", "them viec")):
                             res_txt, _ = await run_tool(
                                 "create_work_task",
@@ -1426,7 +1645,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                 else []
                             ),
                             "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào.",
+                            f"Hồ sơ {sess.org.name}: Doanh nghiệp công nghệ cung cấp giải pháp chuyển đổi số, thiết bị phòng lab STEM (robot ST-01), hệ thống Kiosk y tế cho bệnh viện và triển khai dự án công nghệ cho khối Giáo dục & Y tế.",
                             "ƯU TIÊN SỐ 1: Trả lời ĐÚNG trọng tâm câu hỏi hiện tại của người dùng; KHÔNG tự ý liệt kê dữ liệu cũ nếu không liên quan.",
+                            "TRUNG THỰC TUYỆT ĐỐI: Nếu Kho tri thức/Dữ liệu hệ thống KHÔNG có thông tin cụ thể (như ngày trả lương, lịch nghỉ lễ nội bộ, báo cáo doanh thu quá khứ), phải nói thẳng là chưa có dữ liệu chính thức trong hệ thống và gợi ý liên hệ phòng ban liên quan — TUYỆT ĐỐI KHÔNG tự bịa số liệu, ngày tháng hay cộng bừa con số rời rạc.",
                             "Bám sát 'Tài liệu liên quan' / 'Dữ liệu hệ thống' và ghi trích dẫn [1]..[3], tuyệt đối không bịa số nội bộ." if citations else "Không tự bịa ký hiệu [1] nếu không có nguồn trích dẫn.",
                             f"Với câu hỏi chuyên môn hoặc đời sống ngoài dữ liệu mẫu, vận dụng kiến thức sâu của {persona_name} để trả lời hữu ích, có cấu trúc; không từ chối cộc lốc 'tôi không biết'.",
                         ]
@@ -1465,33 +1686,34 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             user_local += "Dữ liệu hệ thống & kết quả các Agent vừa tải:\n" + "\n".join(tool_snippets) + "\n\n"
                         user_local += f"Câu hỏi: {masked}"
 
-                        yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
-                        chunks = []
-                        local_temp = route_decision.temperature
-                        local_max_tok = min(route_decision.max_tokens + 320, 900) if gpu_live else route_decision.max_tokens
-                        t_llm0 = time.perf_counter()
-                        ttft_recorded = False
-                        async for ev in stream_llm_local(
-                            [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
-                            max_tokens=local_max_tok,
-                            temperature=local_temp,
-                            model_alias="runin-local",
-                        ):
-                            if ev[0] == "delta":
-                                if not ttft_recorded:
-                                    tracer.record_ms("llm_ttft_ms", int((time.perf_counter() - t_llm0) * 1000))
-                                    ttft_recorded = True
-                                txt_piece = unmask_pii(ev[1], mapping)
-                                chunks.append(txt_piece)
-                                yield sse("delta", {"text": txt_piece})
-                            elif ev[0] == "usage":
-                                p_tok, c_tok = ev[1], ev[2]
-                        tracer.record_ms("llm_total_ms", int((time.perf_counter() - t_llm0) * 1000))
-                        answer = "".join(chunks).strip()
-                        if not answer:
-                            answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
-                        else:
-                            already_streamed = True
+                        if export_source_override is None:
+                            yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
+                            chunks = []
+                            local_temp = route_decision.temperature
+                            local_max_tok = min(route_decision.max_tokens + 320, 900) if gpu_live else route_decision.max_tokens
+                            t_llm0 = time.perf_counter()
+                            ttft_recorded = False
+                            async for ev in stream_llm_local(
+                                [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": user_local}],
+                                max_tokens=local_max_tok,
+                                temperature=local_temp,
+                                model_alias="runin-local",
+                            ):
+                                if ev[0] == "delta":
+                                    if not ttft_recorded:
+                                        tracer.record_ms("llm_ttft_ms", int((time.perf_counter() - t_llm0) * 1000))
+                                        ttft_recorded = True
+                                    txt_piece = unmask_pii(ev[1], mapping)
+                                    chunks.append(txt_piece)
+                                    yield sse("delta", {"text": txt_piece})
+                                elif ev[0] == "usage":
+                                    p_tok, c_tok = ev[1], ev[2]
+                            tracer.record_ms("llm_total_ms", int((time.perf_counter() - t_llm0) * 1000))
+                            answer = "".join(chunks).strip()
+                            if not answer:
+                                answer = grounded or "Đã hoàn tất tra cứu dữ liệu."
+                            else:
+                                already_streamed = True
             else:
                 route = "cloud"
                 model = settings.cloud_model_label
@@ -1605,16 +1827,113 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         answer = eval_res.sanitized_answer
         tracer.record_ms("eval_ms", int((time.perf_counter() - t_eval0) * 1000))
 
+        # Bulletproof Layer-2 Anti-Chinese Guard
+        if re.search(r"[\u4e00-\u9fff]", answer):
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as cl_fix:
+                    r_fix = await cl_fix.post(
+                        settings.litellm_url + "/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+                        json={
+                            "model": "runin-local",
+                            "messages": [
+                                {"role": "system", "content": "Viết lại nguyên văn nội dung sau sang 100% tiếng Việt chuẩn, giữ nguyên định dạng Markdown và mọi số liệu, tuyệt đối không để lại bất kỳ ký tự tiếng Trung/Hán tự nào."},
+                                {"role": "user", "content": answer},
+                            ],
+                            "max_tokens": 900,
+                            "temperature": 0.1,
+                        },
+                    )
+                if r_fix.status_code == 200:
+                    rewritten = (((r_fix.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+                    if rewritten:
+                        answer = rewritten
+            except Exception:
+                pass
+            answer = re.sub(r"[\u4e00-\u9fff]+", "", answer).strip()
+            if already_streamed:
+                yield sse("replace", {"text": answer})
+
         if not already_streamed:
             for i in range(0, len(answer), 48):
                 yield sse("delta", {"text": answer[i:i + 48]})
                 await asyncio.sleep(0)
+
+        # Real downloadable file exports (.xlsx, .docx, .pdf, .csv, .md)
+        files_meta: list[dict] = []
+        pending_exports: list[ChatExport] = []
+        export_fmts = list(route_decision.export_formats or [])
+        if export_fmts:
+            src_text = locals().get("export_source_override") or answer
+            resolved_fmts: list[str] = []
+            for ef in export_fmts[:3]:
+                if ef == "auto":
+                    has_table_or_cust = bool(parsed_customers_for_mem) or ("|" in src_text and "---" in src_text)
+                    resolved_fmts.append("xlsx" if has_table_or_cust else "docx")
+                elif ef not in resolved_fmts:
+                    resolved_fmts.append(ef)
+            yield sse("step", {"label": "Tạo tệp tải xuống", "state": "running"})
+            exp_title = body.message[:90] if route_decision.intent != "export_previous" else "Báo cáo RunIn.One"
+            for ef in resolved_fmts:
+                try:
+                    data_bytes, fname, mtype, summary = build_export_file(
+                        ef,
+                        title=exp_title,
+                        answer=src_text,
+                        org_name=sess.org.name,
+                        author=sess.user.full_name,
+                        customers=parsed_customers_for_mem,
+                        draft=draft,
+                        citations=citations,
+                    )
+                    uid = uuid.uuid4().hex[:16]
+                    s3_key = f"chat_exports/{sess.org.id}/{thread_id}/{uid}.{ef}"
+                    await storage.put_bytes(s3_key, data_bytes, mtype)
+                    pending_exports.append(
+                        ChatExport(
+                            export_uid=uid,
+                            organization_id=sess.org.id,
+                            user_id=sess.user.id,
+                            thread_id=thread_id,
+                            message_id=None,
+                            filename=fname,
+                            title=exp_title,
+                            file_format=ef,
+                            mime_type=mtype,
+                            s3_key=s3_key,
+                            byte_size=len(data_bytes),
+                            summary=summary,
+                        )
+                    )
+                    files_meta.append({
+                        "export_uid": uid,
+                        "title": exp_title,
+                        "filename": fname,
+                        "format": ef,
+                        "mime_type": mtype,
+                        "byte_size": len(data_bytes),
+                        "summary": summary,
+                        "download_url": f"/api/v1/chat/exports/{uid}/download",
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                except Exception:
+                    pass
+            if files_meta:
+                step_exp = {"label": "Tạo tệp tải xuống", "detail": ", ".join(f["filename"] for f in files_meta)}
+                steps.append(step_exp)
+                yield sse("step", step_exp)
+                yield sse("files", {"files": files_meta})
+
         cost = 0 if route == "local" else cost_micros(p_tok, c_tok)
         async with SessionLocal() as db3:
             m = ChatMessage(organization_id=sess.org.id, thread_id=thread_id, role="assistant", content=answer, steps_json=steps,
-                            citations_json=citations, draft_json=draft, model_used=model, prompt_tokens=p_tok, completion_tokens=c_tok,
+                            citations_json=citations, draft_json=draft, files_json=files_meta, model_used=model, prompt_tokens=p_tok, completion_tokens=c_tok,
                             cost_usd_micros=cost, route_type=route)
             db3.add(m)
+            await db3.flush()
+            for pe in pending_exports:
+                pe.message_id = m.id
+                db3.add(pe)
             db3.add(TokenUsageLog(organization_id=sess.org.id, user_id=sess.user.id, department=sess.user.department, agent_key=agent_key,
                                   model=model, route_type=route, prompt_tokens=p_tok, completion_tokens=c_tok, cost_usd_micros=cost))
             await extract_and_save_thread_memory(
@@ -1653,7 +1972,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
         yield sse("done", {
             "thread_id": thread_id, "message_id": mid, "model_used": model, "prompt_tokens": p_tok,
             "completion_tokens": c_tok, "cost_usd_micros": cost, "route_type": route,
-            "agenticos_run_id": agenticos_run_id,
+            "agenticos_run_id": agenticos_run_id, "files": files_meta,
             "trace_id": tracer.trace_id, "intent": route_decision.intent,
             "eval_score": eval_res.score, "eval_flags": eval_res.flags, "spans": tracer.spans_ms,
         })

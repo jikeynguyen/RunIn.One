@@ -205,7 +205,7 @@ export function AgentComposer({
           role="listbox"
           aria-label="Chọn Agent bằng @"
           className={cn(
-            "absolute left-0 right-0 z-30 max-h-72 overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-lg",
+            "absolute left-0 right-0 z-30 max-h-72 overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-popover",
             popupPosition === "top" ? "bottom-full mb-2" : "top-full mt-2"
           )}
         >
@@ -312,7 +312,7 @@ export function AgentComposer({
           e.preventDefault();
           if (value.trim() && !busy) onSubmit(value);
         }}
-        className="rounded-2xl border border-line bg-white px-3.5 py-2.5 shadow-sm focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15"
+        className="rounded-2xl border border-line-strong/90 bg-white px-4 py-3 shadow-composer transition-all focus-within:border-brand-400 focus-within:shadow-composer-focus"
       >
         {(selectedAgents.length > 0 || attachments.length > 0) && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -372,19 +372,19 @@ export function AgentComposer({
           className="max-h-[168px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent py-1 text-sm leading-5 text-ink placeholder:text-ink-muted focus:outline-none"
         />
 
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowAddMenu((v) => !v)}
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-line bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface-subtle/90 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover hover:text-brand-700"
             >
               <Plus size={13} /> Thêm Agent
             </button>
             <button
               type="button"
               onClick={triggerAtButton}
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-line bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface-subtle/90 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover hover:text-brand-700"
               title="Gõ @ để gọi Agent"
             >
               <AtSign size={13} /> Gọi @Agent
@@ -393,7 +393,7 @@ export function AgentComposer({
               type="button"
               onClick={onPickFiles}
               disabled={uploading || busy}
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-line bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface-subtle/90 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover hover:text-brand-700 disabled:opacity-50"
               title="Đính kèm PDF, Word, Excel, Ảnh"
             >
               {uploading ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
@@ -404,7 +404,7 @@ export function AgentComposer({
             type="submit"
             disabled={busy || !value.trim()}
             aria-label="Gửi"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand px-4 text-xs font-semibold text-white shadow-xs transition-all hover:bg-brand-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy ? <Loader2 size={14} className="animate-spin" /> : <ArrowUp size={14} />}
             <span>{busy ? "Đang xử lý…" : "Gửi"}</span>

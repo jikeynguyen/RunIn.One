@@ -216,7 +216,8 @@ export interface ChatAgentCard {
   highlights?: string[];
 }
 export interface ChatMsg {
-  id: number | string; role: "user" | "assistant"; content: string; steps?: ChatStep[]; citations?: CitationHit[]; draft?: ChatDraft | null;
+  id: number | string; db_id?: number; role: "user" | "assistant"; content: string; steps?: ChatStep[]; citations?: CitationHit[]; draft?: ChatDraft | null;
+  files?: ChatExportFile[];
   plan?: ChatPlanStep[]; artifact?: ChatArtifact | null; team?: ChatTeamMember[]; agent_cards?: ChatAgentCard[];
   model_used?: string; tokens?: number; route_type?: string; agenticos_run_id?: string; streaming?: boolean;
 }
@@ -334,6 +335,19 @@ export interface BoardPack {
   authority_matrix: AuthorityMatrix;
   cutoff_note: string;
 }
+export type ExportFileFormat = "docx" | "xlsx" | "pdf" | "csv" | "md";
+export interface ChatExportFile {
+  export_uid: string;
+  title: string;
+  filename: string;
+  format: ExportFileFormat;
+  mime_type: string;
+  byte_size: number;
+  summary?: string;
+  download_url: string;
+  created_at?: string;
+}
+
 export interface AgenticMcpConn {
   id: string; name: string; label?: string | null; url: string; catalog_key?: string | null;
   is_enabled?: boolean; last_status?: string | null;

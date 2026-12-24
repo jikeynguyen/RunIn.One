@@ -62,16 +62,22 @@ function NavLink({ it, collapsed, active, nested, onNavigate }: { it: MenuItem; 
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm transition-colors",
+        "relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors",
         nested && !collapsed && "pl-2.5",
         collapsed && "justify-center px-0",
-        active ? "bg-brand-50 font-medium text-brand" : "text-slate-700 hover:bg-slate-100",
+        active
+          ? "bg-brand-100/90 font-semibold text-brand-700 shadow-nav-active"
+          : "text-ink/85 hover:bg-surface-hover/80 hover:text-ink-strong",
       )}
     >
-      <AppIcon name={it.icon} size={15} className="shrink-0" />
+      <AppIcon name={it.icon} size={15} className={cn("shrink-0", active ? "text-brand-600" : "text-ink-muted")} />
       {!collapsed && <span className="min-w-0 flex-1 truncate">{it.label}</span>}
       {it.badge ? (
-        collapsed ? <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-gold" /> : <Badge tone="blue">{it.badge}</Badge>
+        collapsed ? (
+          <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-gold" />
+        ) : (
+          <Badge tone={it.key === "approvals" || it.href.includes("approvals") ? "amber" : "blue"}>{it.badge}</Badge>
+        )
       ) : null}
     </Link>
   );
@@ -432,7 +438,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setAccountOpen(true)}
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-100"
                 >
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-[11px] font-semibold text-emerald-800">{initials}</span>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#d7efee] text-[11px] font-semibold text-[#175c57] ring-1 ring-black/5">{initials}</span>
                   <div className="min-w-0 flex-1 leading-tight">
                     <p className="truncate text-xs font-medium text-ink">{me.user.full_name}</p>
                     <p className="truncate text-[10px] text-ink-muted">{ROLE_LABEL[boot.role]}</p>
@@ -474,8 +480,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           </SheetContent>
         </D.Root>
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-4">
+        <div className="flex min-w-0 flex-1 flex-col bg-surface-page">
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-white/90 px-3 backdrop-blur-md sm:px-5">
             <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobile(true)} aria-label="Mở menu"><Menu size={18} /></Button>
             <Tooltip label="Mở ngăn Trò chuyện & Agent" side="bottom">
               <Button variant="ghost" size="icon" onClick={() => setStreamOpen(true)} aria-label="Mở ngăn Trò chuyện và Agent">
@@ -485,16 +491,16 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <HeaderTitle flat={flat} path={path} fallback={pageTitle} />
             <button
               onClick={() => setCmd(true)}
-              className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-slate-50 px-3 text-left text-xs text-slate-500 hover:bg-slate-100 sm:ml-2 sm:max-w-xs"
+              className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface-page/90 px-3 text-left text-xs text-ink-muted shadow-2xs transition-colors hover:border-line-strong hover:bg-white sm:ml-2 sm:max-w-xs"
             >
               <Command size={14} /> <span className="truncate">Tìm chức năng…</span>
-              <kbd className="ml-auto hidden rounded border border-line bg-white px-1.5 text-2xs sm:inline">⌘K</kbd>
+              <kbd className="ml-auto hidden rounded border border-line bg-white px-1.5 py-0.5 text-2xs text-ink-subtle sm:inline">⌘K</kbd>
             </button>
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              <Link href="/settings/connections" className="hidden rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 md:inline-flex">
+              <Link href="/settings/connections" className="hidden rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink shadow-2xs transition-colors hover:border-line-strong hover:bg-surface-page md:inline-flex">
                 Kết nối cá nhân
               </Link>
-              <Button size="sm" variant="outline" onClick={() => setAssistOpen(true)}>
+              <Button size="sm" variant="soft" onClick={() => setAssistOpen(true)}>
                 <Bot size={14} /> Nhờ Agent
               </Button>
               <Tooltip label="Đăng xuất" side="bottom">

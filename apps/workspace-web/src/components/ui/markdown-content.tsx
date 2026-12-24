@@ -193,22 +193,22 @@ export function MarkdownContent({
         i++;
       }
       blocks.push(
-        <div key={`tbl-${blocks.length}`} className="my-2 overflow-x-auto rounded-lg border border-line">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-ink-muted">
+        <div key={`tbl-${blocks.length}`} className="my-2.5 overflow-x-auto rounded-xl border border-line shadow-2xs">
+          <table className="w-full text-left text-xs tabular-nums">
+            <thead className="bg-surface-page text-ink-muted">
               <tr>
                 {headers.map((h, hi) => (
-                  <th key={hi} className="px-3 py-2 font-semibold">
+                  <th key={hi} className="px-3.5 py-2.5 font-semibold">
                     {renderInline(h, citations, `th-${blocks.length}-${hi}`)}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-line bg-white">
+            <tbody className="divide-y divide-line-subtle bg-white">
               {rows.map((r, ri) => (
-                <tr key={ri}>
+                <tr key={ri} className="transition-colors hover:bg-surface-page/70">
                   {headers.map((_, ci) => (
-                    <td key={ci} className="px-3 py-2 text-slate-700">
+                    <td key={ci} className="px-3.5 py-2.5 text-ink">
                       {renderInline(r[ci] ?? "", citations, `td-${blocks.length}-${ri}-${ci}`)}
                     </td>
                   ))}
@@ -250,7 +250,7 @@ export function MarkdownContent({
       blocks.push(
         <blockquote
           key={`bq-${blocks.length}`}
-          className="my-1.5 rounded-r-md border-l-2 border-brand/50 bg-brand-50/40 py-1.5 pl-3 pr-2 text-slate-700"
+          className="my-2 rounded-r-lg border-l-[3px] border-brand-500 bg-brand-50/50 py-2 pl-3.5 pr-3 text-ink"
         >
           {renderInline(qLines.join(" "), citations, `bq-${blocks.length}`)}
         </blockquote>,
@@ -332,5 +332,5 @@ export function MarkdownContent({
     );
   }
 
-  return <div className={cn("space-y-2 text-sm", className)}>{blocks}</div>;
+  return <div className={cn("space-y-2.5 text-[14px] leading-[1.65] text-ink", className)}>{blocks}</div>;
 }

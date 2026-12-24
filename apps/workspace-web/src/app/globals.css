@@ -2,31 +2,49 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  --ri-paper: #f7f9fc;
+  --ri-sidebar: #f5f7fc;
+  --ri-ink: #1a2b46;
+  --ri-navy: #193c83;
+  --ri-accent: #2155c4;
+  --ri-line: #dfe5ef;
+}
 
 html, body { height: 100%; }
 body {
   margin: 0;
-  background: #ffffff;
-  color: #111827;
-  font-size: 13px;
-  line-height: 20px;
+  background: var(--ri-paper);
+  color: var(--ri-ink);
+  font-size: 13.5px;
+  line-height: 1.52;
+  letter-spacing: -0.008em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 * { box-sizing: border-box; }
-::selection { background: #dbe6f6; }
-:focus-visible { outline: 2px solid #193c83; outline-offset: 2px; }
+::selection { background: #d2e4ff; color: #132d5d; }
+:focus-visible { outline: 2px solid #2155c4; outline-offset: 2px; }
+
+@keyframes riFadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
 @layer components {
-  .page { @apply mx-auto w-full max-w-[1200px] px-4 py-5 sm:px-6; }
-  .page-title { @apply text-title font-semibold text-ink; }
+  .page { @apply mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-7; }
+  .page-title { @apply text-title font-semibold tracking-tight text-ink-strong; }
   .page-sub { @apply mt-1 text-sm text-ink-muted; }
-  .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
-  .scroll-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+  .ri-fade-up { animation: riFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+  .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+  .scroll-thin::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 }

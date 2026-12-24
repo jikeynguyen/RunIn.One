@@ -50,10 +50,10 @@ export default function TodayPage() {
     : lastWord.charAt(0).toUpperCase() + lastWord.slice(1);
 
   const kpis = [
-    { label: "Việc của tôi", value: data?.my_tasks.length ?? 0, icon: Inbox },
-    { label: "Cần tôi xử lý", value: data?.needs_action.length ?? 0, icon: CheckCheck },
-    { label: "Đang chờ", value: data?.waiting.length ?? 0, icon: Clock },
-    { label: "Agent sẵn có", value: data?.agents.length ?? 0, icon: Bot },
+    { label: "Việc của tôi", value: data?.my_tasks.length ?? 0, icon: Inbox, tone: "bg-brand-50 text-brand-600 ring-brand-200/70" },
+    { label: "Cần tôi xử lý", value: data?.needs_action.length ?? 0, icon: CheckCheck, tone: "bg-amber-50 text-amber-700 ring-amber-200/70" },
+    { label: "Đang chờ", value: data?.waiting.length ?? 0, icon: Clock, tone: "bg-violet-50 text-violet-700 ring-violet-200/70" },
+    { label: "Agent sẵn có", value: data?.agents.length ?? 0, icon: Bot, tone: "bg-emerald-50 text-emerald-700 ring-emerald-200/70" },
   ];
 
   async function triggerTask(k: BoardKpiItem) {
@@ -98,12 +98,12 @@ export default function TodayPage() {
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (
-          <Card key={k.label}>
-            <CardBody className="flex items-center gap-3 py-3">
-              <span className="grid h-9 w-9 place-items-center rounded-md bg-brand-50 text-brand"><k.icon size={18} /></span>
+          <Card key={k.label} className="hover:border-line-strong hover:shadow-card-hover">
+            <CardBody className="flex items-center gap-3.5 py-3.5">
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ring-1 ring-inset ${k.tone}`}><k.icon size={18} /></span>
               <div className="min-w-0">
-                <p className="text-title font-semibold leading-none"><NumberTicker value={k.value} /></p>
-                <p className="mt-1 truncate text-xs text-ink-muted">{k.label}</p>
+                <p className="text-[24px] font-semibold leading-none tracking-tight tabular-nums text-ink-strong"><NumberTicker value={k.value} /></p>
+                <p className="mt-1.5 truncate text-xs text-ink-muted">{k.label}</p>
               </div>
             </CardBody>
           </Card>

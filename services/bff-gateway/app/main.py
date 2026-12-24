@@ -83,6 +83,7 @@ async def lifespan(_: FastAPI):
         await conn.execute(text("ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS customer_id INTEGER REFERENCES customers(id)"))
         await conn.execute(text("ALTER TABLE approval_records ADD COLUMN IF NOT EXISTS payload_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb"))
         await conn.execute(text("ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS agenticos_agent_id VARCHAR(64) NOT NULL DEFAULT ''"))
+        await conn.execute(text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS files_json JSONB NOT NULL DEFAULT '[]'::jsonb"))
         await conn.execute(text(
             "UPDATE approval_records ar SET payload_snapshot = jsonb_build_object('title', sr.title, 'payload', sr.payload) "
             "FROM service_requests sr WHERE ar.request_id = sr.id AND (ar.payload_snapshot IS NULL OR ar.payload_snapshot = '{}'::jsonb)"

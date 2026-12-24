@@ -10,7 +10,7 @@ import {
 import * as D from "@radix-ui/react-dialog";
 import {
   api, type Agent, type ChatAgentCard, type ChatArtifact, type ChatAttachmentItem,
-  type ChatDraft, type ChatMsg, type ChatPlanStep, type ChatStep, type ChatTeamMember,
+  type ChatDraft, type ChatExportFile, type ChatMsg, type ChatPlanStep, type ChatStep, type ChatTeamMember,
   type ChatThread, type CitationHit,
 } from "@/lib/api";
 import { useFetch } from "@/lib/use-fetch";
@@ -23,6 +23,7 @@ import { MarkdownContent } from "@/components/ui/markdown-content";
 import { WorkspaceCanvas } from "@/components/chat/workspace-canvas";
 import { AgentComposer } from "@/components/chat/agent-composer";
 import { AgentFaceAvatar, AgentTagPill, getAgentColorStyle } from "@/components/chat/agent-badge";
+import { ExportActionMenu, ExportFileCards } from "@/components/chat/export-file-cards";
 import { GoalPlannerDialog } from "@/components/chat/goal-planner-dialog";
 import { BorderBeam } from "@/components/magic/border-beam";
 import { cn, fmtDate } from "@/lib/utils";
@@ -245,8 +246,15 @@ function ChatInner() {
               patch((x) => ({ ...x, draft: data }));
               void refreshSession();
             } else if (ev === "delta") patch((x) => ({ ...x, content: x.content + data.text }));
+            else if (ev === "replace") patch((x) => ({ ...x, content: data.text ?? x.content }));
+            else if (ev === "files") {
+              const nextFiles = (data.files ?? []) as ChatExportFile[];
+              patch((x) => ({ ...x, files: [...(x.files ?? []), ...nextFiles] }));
+            }
             else if (ev === "done") patch((x) => ({
               ...x, streaming: false, model_used: data.model_used,
+              db_id: data.message_id ?? x.db_id,
+              files: x.files && x.files.length > 0 ? x.files : (data.files ?? []),
               tokens: (data.prompt_tokens ?? 0) + (data.completion_tokens ?? 0),
               route_type: data.route_type, agenticos_run_id: data.agenticos_run_id,
               plan: x.plan?.map((ps) => ({ ...ps, status: ps.status === "running" ? "done" : ps.status })),
@@ -268,17 +276,31 @@ function ChatInner() {
     setMsgs((ms) => ms.map((x) => (x.id === msgId ? { ...x, draft: nextDraft } : x)));
   }
 
+  function updateFilesInMsg(msgId: number | string, nextFiles: ChatExportFile[]) {
+    setMsgs((ms) => ms.map((x) => (x.id === msgId ? { ...x, files: nextFiles } : x)));
+  }
+
   const allAgents = agents.data?.agents ?? [];
   const fullName = me?.user.full_name?.trim() || "";
   const firstName = fullName ? fullName.split(/\s+/).slice(-2).join(" ") : "Bạn";
 
   const threadList = (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-line p-3"><Button variant="outline" className="w-full" onClick={fresh}><MessageSquarePlus size={15} /> Trò chuyện mới</Button></div>
+    <div className="flex h-full flex-col bg-[#fbfcfe]">
+      <div className="border-b border-line p-3">
+        <Button variant="outline" className="w-full justify-center border-brand-200 text-brand-700 hover:bg-brand-50" onClick={fresh}>
+          <MessageSquarePlus size={15} /> Trò chuyện mới
+        </Button>
+      </div>
       <ul className="scroll-thin flex-1 space-y-0.5 overflow-y-auto p-2">
         {(threads.data?.threads ?? []).map((t) => (
           <li key={t.id}>
-            <button onClick={() => void open(t.id)} className={cn("w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-slate-100", threadId === t.id && "bg-brand-50 text-brand")}>
+            <button
+              onClick={() => void open(t.id)}
+              className={cn(
+                "w-full rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-surface-hover/80",
+                threadId === t.id && "bg-brand-50 text-brand-700 shadow-nav-active",
+              )}
+            >
               <span className="block truncate font-medium">{t.title}</span>
               <span className="text-2xs text-ink-muted">{fmtDate(t.updated_at)}</span>
             </button>
@@ -290,8 +312,8 @@ function ChatInner() {
   );
 
   return (
-    <div className="flex h-[calc(100dvh-3rem)] min-h-0 overflow-hidden">
-      <aside className="hidden w-64 shrink-0 border-r border-line bg-white md:block">{threadList}</aside>
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 overflow-hidden">
+      <aside className="hidden w-64 shrink-0 border-r border-line bg-[#fbfcfe] md:block">{threadList}</aside>
       <D.Root open={list} onOpenChange={setList}><SheetContent title="Lịch sử trò chuyện" side="left">{threadList}</SheetContent></D.Root>
 
       <input
@@ -303,8 +325,8 @@ function ChatInner() {
         onChange={(e) => void onPickFiles(e)}
       />
 
-      <section className="flex min-w-0 flex-1 flex-col min-h-0 bg-slate-50/40">
-        <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line bg-white px-4 py-2">
+      <section className="flex min-w-0 flex-1 flex-col min-h-0 bg-surface-page">
+        <div className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-white/95 px-4 backdrop-blur-sm">
           <div className="flex items-center gap-2.5 min-w-0">
             <Button variant="outline" size="sm" className="md:hidden" onClick={() => setList(true)}>Lịch sử</Button>
             <span className="text-sm font-semibold text-ink">RunIn AI</span>
@@ -346,13 +368,16 @@ function ChatInner() {
 
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
           {msgs.length === 0 ? (
-            <div className="mx-auto max-w-3xl pt-4 pb-8">
+            <div className="mx-auto flex min-h-full max-w-[780px] flex-col justify-center py-8 ri-fade-up">
               <div className="text-center">
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[11px] font-semibold text-brand-700">
+                  <Sparkles size={12} /> 11 @Agent chuyên trách · 100% AI Local
+                </span>
+                <h1 className="text-display font-semibold tracking-tight text-ink-strong">
                   {firstName} muốn giao việc gì?
                 </h1>
-                <p className="mt-1.5 text-sm text-ink-muted">
-                  Gõ <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800">@</span> để gọi một hay nhiều Agent chuyên trách phối hợp trên dữ liệu thật THH, hoặc hỏi chuyên sâu bất kỳ nghiệp vụ nào.
+                <p className="mt-2 text-sm text-ink-muted">
+                  Gõ <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200">@</span> để gọi một hay nhiều Agent phối hợp trên dữ liệu thật THH, hoặc yêu cầu xuất file Excel, Word, PDF tải về ngay.
                 </p>
               </div>
 
@@ -434,12 +459,13 @@ function ChatInner() {
               </div>
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl space-y-4">
+            <div className="mx-auto max-w-[820px] space-y-5 py-2">
               {msgs.map((m) => (
                 <Bubble
                   key={m.id}
                   m={m}
                   onDraftUpdated={(d) => updateDraftInMsg(m.id, d)}
+                  onFilesUpdated={(fs) => updateFilesInMsg(m.id, fs)}
                   onOpenArtifact={(art) => { setActiveArtifact(art); setCanvasOpen(true); }}
                 />
               ))}
@@ -511,10 +537,12 @@ function ChatInner() {
 function Bubble({
   m,
   onDraftUpdated,
+  onFilesUpdated,
   onOpenArtifact,
 }: {
   m: ChatMsg;
   onDraftUpdated: (d: ChatDraft) => void;
+  onFilesUpdated: (files: ChatExportFile[]) => void;
   onOpenArtifact: (a: ChatArtifact) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -553,12 +581,26 @@ function Bubble({
   }
 
   if (m.role === "user") {
-    return <div className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-brand px-4 py-2 text-sm text-white">{m.content}</p></div>;
+    return (
+      <div className="flex justify-end">
+        <p className="max-w-[82%] whitespace-pre-wrap rounded-2xl rounded-br-sm border border-brand-200/80 bg-[#edf2fa] px-4 py-2.5 text-[14px] leading-relaxed text-ink-strong shadow-2xs">
+          {m.content}
+        </p>
+      </div>
+    );
   }
+  const primaryTeam = m.team?.[0];
+  const msgDbId = m.db_id ?? (typeof m.id === "number" ? m.id : undefined);
   return (
-    <div className="flex gap-2.5">
-      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand"><Sparkles size={14} /></span>
-      <div className="relative min-w-0 max-w-[92%] flex-1 overflow-hidden rounded-2xl rounded-tl-sm border border-line bg-white px-4 py-3">
+    <div className="flex gap-3">
+      {primaryTeam ? (
+        <AgentFaceAvatar color={primaryTeam.color} size="md" className="mt-0.5" />
+      ) : (
+        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[50%_50%_45%_46%] bg-brand-100 text-brand-700 ring-1 ring-inset ring-brand-200 shadow-2xs">
+          <Sparkles size={14} />
+        </span>
+      )}
+      <div className="relative min-w-0 max-w-[92%] flex-1 overflow-hidden rounded-2xl rounded-tl-sm border border-line bg-white px-5 py-4 shadow-card">
         {m.streaming && <BorderBeam />}
 
         {m.team && m.team.length > 0 && (
@@ -628,6 +670,7 @@ function Bubble({
         )}
         {m.streaming && !m.content && <p className="flex items-center gap-1.5 text-xs text-ink-muted"><Loader2 size={12} className="animate-spin" /> Đang tổng hợp kết quả chuyên sâu…</p>}
         {m.content && <MarkdownContent text={m.content} citations={m.citations} />}
+        <ExportFileCards files={m.files} />
         {m.draft && (
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-sm text-emerald-950">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -737,13 +780,20 @@ function Bubble({
             </button>
           </div>
         )}
-        {!m.streaming && m.model_used && (
-          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-muted">
-            <Badge>{m.model_used}</Badge>
-            {m.route_type === "local" && <Badge tone="green">Local 0đ</Badge>}
-            {m.route_type === "agenticos" && <Badge tone="green">AgenticOS</Badge>}
-            <span>{m.tokens ? `${m.tokens} token` : "tra cứu trực tiếp, 0 token"}</span>
-          </p>
+        {!m.streaming && (m.model_used || msgDbId) && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-2.5 text-2xs text-ink-muted">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {m.model_used && <Badge>{m.model_used}</Badge>}
+              {m.route_type === "local" && <Badge tone="green">Local 0đ</Badge>}
+              {m.route_type === "agenticos" && <Badge tone="green">AgenticOS</Badge>}
+              <span>{m.tokens ? `${m.tokens} token` : "tra cứu trực tiếp, 0 token"}</span>
+            </div>
+            <ExportActionMenu
+              messageDbId={msgDbId}
+              existingFiles={m.files}
+              onExported={(nextFiles) => onFilesUpdated(nextFiles)}
+            />
+          </div>
         )}
       </div>
     </div>
