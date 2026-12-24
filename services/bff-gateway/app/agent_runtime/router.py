@@ -30,6 +30,10 @@ _EXPLICIT_EXTERNAL_WEB_RE = re.compile(
     r"\b(internet|tren mang|google|tin tuc|bao chi|luat |nghi dinh|thong tu|gia vang|ty gia|thi truong|moi nhat|hom nay|thoi su|the gioi)\b"
 )
 
+_CURRENT_PUBLIC_INFO_RE = re.compile(
+    r"\b(gia vang|ty gia|chung khoan|vn-index|thoi tiet|tin tuc hom nay|luat dau thau|luat lao dong|luat dat dai|nghi dinh \d+|thong tu \d+)\b"
+)
+
 _AGENT_DEFAULT_CRM_TARGETS: dict[str, list[str]] = {
     "sales_zalo": ["customers"],
     "finance_misa": ["customers", "approvals"],
@@ -168,6 +172,15 @@ async def llm_classify_route(
     single_key = team[0]["agent_key"] if len(team) == 1 else ""
     if single_key and action == "web" and not _EXPLICIT_EXTERNAL_WEB_RE.search(nm):
         action = "crm" if single_key in _AGENT_DEFAULT_CRM_TARGETS else "kb"
+    elif (
+        not single_key
+        and use_web_search
+        and action in ("kb", "chat")
+        and _CURRENT_PUBLIC_INFO_RE.search(nm)
+        and not re.search(r"\b(thh|cos-bod|hc-\d+|tc-\d+|st-01|sao khue|bach mai|an phuc|bac nam|phuong dong|quy che)\b", nm)
+    ):
+        action = "web"
+        web_q = web_q or raw_msg
 
     db_targets: list[str] = []
     if crm_target in _VALID_CRM_TARGETS and use_enterprise_data:
@@ -178,15 +191,15 @@ async def llm_classify_route(
         db_targets.append("calendar")
 
     if action == "chat" and not has_attachments:
-        is_short_intro = len(nm.split()) <= 8 and not has_history and not db_targets
+        is_clean_chat = not db_targets
         return RouteDecision(
             intent="chat",
             run_kb=False,
             run_web=False,
             run_db_targets=db_targets,
-            is_smalltalk=is_short_intro,
-            max_tokens=240 if is_short_intro else 420,
-            temperature=0.25,
+            is_smalltalk=is_clean_chat,
+            max_tokens=380,
+            temperature=0.3,
         )
 
     if action == "web":

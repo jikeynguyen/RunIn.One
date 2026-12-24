@@ -1163,9 +1163,10 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 if is_smalltalk:
                     sys_local = (
                         f"Bạn là '{persona_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
-                        "Hãy trả lời bằng tiếng Việt tự nhiên, thân thiện, sắc sảo như một trợ lý doanh nghiệp thực thụ (không đọc thuộc lòng danh sách khô cứng). "
-                        "Nếu người dùng chào hoặc hỏi bạn là ai / làm được gì, hãy tự giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
-                        f"{sess.org.name} (không tự nhận chỉ làm một mảng hẹp trừ khi được gọi đúng @Agent) và nêu các việc bạn làm được ngay: "
+                        "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào. "
+                        "ƯU TIÊN SỐ 1: Trả lời đúng câu hỏi hiện tại của người dùng. Nếu người dùng hỏi bạn là ai / giới thiệu bản thân / biết làm gì, hãy tự giới thiệu tự nhiên, ngắn gọn, thông minh (KHÔNG tự ý lôi dữ liệu công nợ/khách hàng từ tin nhắn cũ ra liệt kê lại). "
+                        "Nếu cần nêu năng lực, hãy giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
+                        f"{sess.org.name} (không tự nhận chỉ làm một mảng hẹp trừ khi được gọi đúng @Agent), có thể: "
                         "tra cứu Kho tri thức & quy chế nội bộ, tìm kiếm Internet kèm link nguồn, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, "
                         "tạo phiếu nháp chờ duyệt, giao việc và điều phối các @Agent chuyên trách khi người dùng gõ @. "
                         "TUYỆT ĐỐI không bịa số liệu khách hàng, không viết ký hiệu [1], và không nhắc tới mã phiếu nháp."
@@ -1173,8 +1174,9 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
                     chunks: list[str] = []
                     async for ev in stream_llm_local(
-                        [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": masked}],
-                        max_tokens=360 if gpu_live else 220,
+                        [{"role": "system", "content": sys_local}, *history_msgs[-4:], {"role": "user", "content": masked}],
+                        max_tokens=420 if gpu_live else 240,
+                        temperature=0.3,
                     ):
                         if ev[0] == "delta":
                             txt_piece = unmask_pii(ev[1], mapping)
@@ -1397,10 +1399,13 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                         sys_parts = [
                             f"Bạn là {persona_name} của {sess.org.name} (hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt rõ ràng, Markdown gọn (tiêu đề `###`, **in đậm** số liệu/ý chính, danh sách `1.`, `-`), không lặp lại câu hỏi và KHÔNG chép lại tiêu đề nội bộ như 'Dữ liệu hệ thống & kết quả các Agent vừa tải:'.",
-                            "Khi có dữ liệu khách hàng/công việc, hãy tổng hợp mạch lạc theo thứ tự ưu tiên hoặc rủi ro nổi bật và gợi ý 1-2 hành động tiếp theo thực tế.",
+                            "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào.",
+                            "ƯU TIÊN SỐ 1: Trả lời ĐÚNG trọng tâm câu hỏi hiện tại của người dùng; KHÔNG tự ý liệt kê dữ liệu cũ nếu không liên quan.",
                             "Bám sát 'Tài liệu liên quan' / 'Dữ liệu hệ thống' và ghi trích dẫn [1]..[3], tuyệt đối không bịa số nội bộ." if citations else "Không tự bịa ký hiệu [1] nếu không có nguồn trích dẫn.",
                             f"Với câu hỏi chuyên môn hoặc đời sống ngoài dữ liệu mẫu, vận dụng kiến thức sâu của {persona_name} để trả lời hữu ích, có cấu trúc; không từ chối cộc lốc 'tôi không biết'.",
                         ]
+                        if tool_snippets:
+                            sys_parts.append("Khi có dữ liệu khách hàng/công việc, hãy tổng hợp mạch lạc theo thứ tự ưu tiên hoặc rủi ro nổi bật và gợi ý 1-2 hành động tiếp theo thực tế.")
                         if web_hits:
                             sys_parts.append("Tổng hợp chính xác từ 'Kết quả tìm kiếm Internet' bên dưới, giữ đúng số liệu và gắn [n] hoặc [Nguồn](URL).")
                         if is_multi_agent:
@@ -1422,8 +1427,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                             yield sse("artifact", artifact)
 
                         user_local = ""
-                        if thread_memory:
-                            user_local += f"[Trí nhớ hội thoại đã ghi nhận]:\n{thread_memory}\n\n"
+                        if thread_memory and route_decision.intent != "chat":
+                            user_local += f"[Bối cảnh đã trao đổi trước đó — chỉ tham khảo nếu câu hỏi hiện tại liên quan]:\n{thread_memory}\n\n"
                         if context:
                             user_local += f"Tài liệu liên quan:\n{context}\n\n"
                         if web_context:
