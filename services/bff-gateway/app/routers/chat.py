@@ -16,7 +16,7 @@ from sqlalchemy import func, select, text
 from .. import storage
 from ..agent_catalog import AGENT_META, agent_meta
 from ..agent_runtime import (
-    RunTracer, classify_route, evaluate_response, extract_and_save_thread_memory, load_thread_memory,
+    RunTracer, classify_route, evaluate_response, extract_and_save_thread_memory, llm_classify_route, load_thread_memory,
 )
 from ..auth import Session, get_session
 from ..agent_orchestrator import load_org_memory
@@ -1029,21 +1029,34 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
     cookie = f"runin_session={_cookie_value(sess)}"
     nm_msg = normalize(body.message)
     has_attachments = bool(body.attachments)
-    is_smalltalk = (settings.ai_mode in ("local", "hybrid")) and _is_conversational_only(nm_msg) and not has_attachments
     tracer = RunTracer()
     t_route0 = time.perf_counter()
-    route_decision = classify_route(
-        body.message,
-        role=sess.role,
-        team=team,
-        is_smalltalk=is_smalltalk,
-        local_targets=_select_local_targets(nm_msg),
-        use_knowledge=body.use_knowledge,
-        use_enterprise_data=body.use_enterprise_data,
-        use_web_search=body.use_web_search,
-        has_attachments=has_attachments,
-        has_history=bool(history_msgs),
-    )
+    if settings.ai_mode in ("local", "hybrid"):
+        route_decision = await llm_classify_route(
+            body.message,
+            role=sess.role,
+            team=team,
+            history_msgs=history_msgs,
+            local_targets=_select_local_targets(nm_msg),
+            use_knowledge=body.use_knowledge,
+            use_enterprise_data=body.use_enterprise_data,
+            use_web_search=body.use_web_search,
+            has_attachments=has_attachments,
+        )
+    else:
+        route_decision = classify_route(
+            body.message,
+            role=sess.role,
+            team=team,
+            is_smalltalk=_is_conversational_only(nm_msg),
+            local_targets=_select_local_targets(nm_msg),
+            use_knowledge=body.use_knowledge,
+            use_enterprise_data=body.use_enterprise_data,
+            use_web_search=body.use_web_search,
+            has_attachments=has_attachments,
+            has_history=bool(history_msgs),
+        )
+    is_smalltalk = route_decision.is_smalltalk
     tracer.record_ms("route_ms", int((time.perf_counter() - t_route0) * 1000))
     att_block = ""
     if body.attachments:
@@ -1256,7 +1269,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         if wants_web:
                             t_web0 = time.perf_counter()
                             yield sse("step", {"label": "Tìm kiếm Internet", "state": "running"})
-                            web_hits = await search_internet(body.message, max_results=3)
+                            web_hits = await search_internet(route_decision.web_query or body.message, max_results=3)
                             web_hits_count = len(web_hits)
                             tracer.record_ms("web_ms", int((time.perf_counter() - t_web0) * 1000))
                             if web_hits:

@@ -1,9 +1,12 @@
 """Anthropic Routing Pattern: classify intent before running RAG, DB, Web, or LLM."""
 from __future__ import annotations
 
+import json
 import re
+import httpx
 from pydantic import BaseModel, Field
 
+from ..config import settings
 from ..routers.workspace import STAFF_CONFIDENTIAL_RE, normalize
 from ..web_search import should_auto_search_web
 
@@ -27,6 +30,7 @@ class RouteDecision(BaseModel):
     intent: str = "general_expertise"
     run_kb: bool = True
     run_web: bool = False
+    web_query: str = ""
     run_db_targets: list[str] = Field(default_factory=list)
     wants_draft: bool = False
     wants_task: bool = False
@@ -36,6 +40,187 @@ class RouteDecision(BaseModel):
     is_rbac_debt: bool = False
     max_tokens: int = 440
     temperature: float = 0.2
+
+
+_VALID_CRM_TARGETS = {"customers", "approvals", "requests", "inbox", "cases", "board_pack", "gmail", "calendar", "listening"}
+
+_ROUTER_SYSTEM = (
+    "Phân loại ý định câu hỏi của nhân viên THH Holdings và trả về DUY NHẤT 1 JSON hợp lệ (không giải thích thêm):\n"
+    '{"action":"chat|kb|crm|web|draft|task|catalog","crm_target":"customers|approvals|cases|inbox|calendar|board_pack|none","web_query":""}\n'
+    "Quy tắc:\n"
+    '- "chat": chào hỏi, hỏi bạn là ai/biết làm gì/có chức năng gì, trò chuyện thông thường, dịch thuật, viết lại/rút gọn văn bản trước đó, câu đố, đời sống, hoặc hỏi kiến thức chung không cần tin mới.\n'
+    '- "kb": hỏi quy chế, nội quy, quy định nội bộ THH (công tác phí, HC-05, HC-19, COS-BOD, tài sản, khảo sát STEM, giá vốn, hợp đồng mẫu).\n'
+    '- "crm": hỏi dữ liệu vận hành công ty (khách hàng, công nợ, báo giá mở, hồ sơ chờ duyệt, lịch họp, hộp thư, WorkCase, KPI BGĐ).\n'
+    '- "web": cần tra cứu tin tức mới nhất, luật/nghị định mới, giá vàng/tỷ giá/thị trường, hoặc thông tin công ty/sự kiện bên ngoài Internet; điền từ khóa tìm kiếm ngắn gọn vào web_query.\n'
+    '- "draft": yêu cầu lập/tạo/làm phiếu đề nghị (tạm ứng, điều xe, mua hàng, nghỉ phép, báo giá nháp).\n'
+    '- "task": yêu cầu giao việc / tạo công việc mới.\n'
+    '- "catalog": hỏi trong Kho tri thức có những tài liệu nào.'
+)
+
+
+async def llm_classify_route(
+    raw_msg: str,
+    *,
+    role: str,
+    team: list[dict],
+    history_msgs: list[dict],
+    local_targets: list[str],
+    use_knowledge: bool,
+    use_enterprise_data: bool,
+    use_web_search: bool,
+    has_attachments: bool,
+) -> RouteDecision:
+    nm = normalize(raw_msg)
+    has_history = bool(history_msgs)
+
+    # 1. Deterministic RBAC & Multi-Agent fast paths (0ms)
+    if role == "staff" and STAFF_CONFIDENTIAL_RE.search(nm):
+        return RouteDecision(intent="rbac_confidential", run_kb=False, run_web=False, is_rbac_confidential=True)
+
+    if role == "staff" and any(k in nm for k in ("cong no", "no qua han", "misa", "chung tu", "so du no", "thu hoi no")):
+        return RouteDecision(
+            intent="rbac_debt",
+            run_kb=False,
+            run_web=False,
+            run_db_targets=["customers"] if use_enterprise_data else [],
+            is_rbac_debt=True,
+        )
+
+    if len(team) >= 2:
+        return RouteDecision(
+            intent="multi_agent",
+            run_kb=bool(use_knowledge),
+            run_web=False,
+            run_db_targets=list(local_targets) if use_enterprise_data else [],
+            wants_draft=bool(_DRAFT_RE.search(nm)),
+            max_tokens=520,
+            temperature=0.15,
+        )
+
+    # 2. Ask Local Qwen to classify natural Vietnamese intent (~2s, $0)
+    hist_ctx = ""
+    if history_msgs:
+        last_two = [f"{m['role']}: {(m.get('content') or '')[:140]}" for m in history_msgs[-2:]]
+        hist_ctx = "Ngữ cảnh gần nhất:\n" + "\n".join(last_two) + "\n\n"
+    router_user = f"{hist_ctx}Câu hỏi hiện tại: {raw_msg[:500]}"
+
+    parsed: dict | None = None
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as cl:
+            r = await cl.post(
+                settings.litellm_url + "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {settings.litellm_master_key}"},
+                json={
+                    "model": "runin-local",
+                    "messages": [
+                        {"role": "system", "content": _ROUTER_SYSTEM},
+                        {"role": "user", "content": router_user},
+                    ],
+                    "max_tokens": 75,
+                    "temperature": 0.0,
+                },
+            )
+        if r.status_code == 200:
+            raw_out = (((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+            m_json = re.search(r"\{[\s\S]*\}", raw_out)
+            if m_json:
+                obj = json.loads(m_json.group(0))
+                if isinstance(obj, dict):
+                    parsed = obj
+    except Exception:
+        parsed = None
+
+    if not parsed:
+        # Graceful fallback to heuristic classifier
+        return classify_route(
+            raw_msg,
+            role=role,
+            team=team,
+            is_smalltalk=False,
+            local_targets=local_targets,
+            use_knowledge=use_knowledge,
+            use_enterprise_data=use_enterprise_data,
+            use_web_search=use_web_search,
+            has_attachments=has_attachments,
+            has_history=has_history,
+        )
+
+    action = str(parsed.get("action") or "chat").lower().strip()
+    crm_target = str(parsed.get("crm_target") or "none").lower().strip()
+    web_q = str(parsed.get("web_query") or "").strip()
+
+    # Single explicit @Agent enrichment
+    single_key = team[0]["agent_key"] if len(team) == 1 else ""
+    db_targets: list[str] = []
+    if crm_target in _VALID_CRM_TARGETS and use_enterprise_data:
+        db_targets.append(crm_target)
+    if single_key == "exec_brief" and "board_pack" not in db_targets and use_enterprise_data:
+        db_targets.append("board_pack")
+    elif single_key == "meeting" and "calendar" not in db_targets and use_enterprise_data:
+        db_targets.append("calendar")
+
+    if action == "chat" and not has_attachments:
+        is_short_intro = len(nm.split()) <= 8 and not has_history and not db_targets
+        return RouteDecision(
+            intent="chat",
+            run_kb=False,
+            run_web=False,
+            run_db_targets=db_targets,
+            is_smalltalk=is_short_intro,
+            max_tokens=240 if is_short_intro else 420,
+            temperature=0.25,
+        )
+
+    if action == "web":
+        return RouteDecision(
+            intent="external_web",
+            run_kb=False,
+            run_web=bool(use_web_search),
+            web_query=web_q or raw_msg,
+            max_tokens=420,
+            temperature=0.2,
+        )
+
+    if action == "draft":
+        if "customers" not in db_targets and use_enterprise_data and any(k in nm for k in ("bao gia", "khach", "sao khue", "bach mai", "an phuc", "bac nam")):
+            db_targets.append("customers")
+        return RouteDecision(
+            intent="action_draft",
+            run_kb=bool(use_knowledge),
+            run_web=False,
+            run_db_targets=db_targets,
+            wants_draft=True,
+            max_tokens=420,
+            temperature=0.15,
+        )
+
+    if action == "task":
+        return RouteDecision(intent="action_task", run_kb=False, run_web=False, wants_task=True, max_tokens=360, temperature=0.15)
+
+    if action == "catalog":
+        return RouteDecision(intent="catalog", run_kb=False, run_web=False, wants_catalog=True, max_tokens=420, temperature=0.15)
+
+    if action == "crm" or db_targets:
+        if not db_targets and use_enterprise_data:
+            db_targets = list(local_targets) or ["customers"]
+        return RouteDecision(
+            intent="quote_simulation" if any(k in nm for k in ("mo phong", "cos-bod")) else "enterprise_crm",
+            run_kb=bool(use_knowledge),
+            run_web=False,
+            run_db_targets=db_targets,
+            max_tokens=440,
+            temperature=0.15,
+        )
+
+    # Default: "kb"
+    return RouteDecision(
+        intent="internal_kb",
+        run_kb=bool(use_knowledge),
+        run_web=False,
+        run_db_targets=db_targets,
+        max_tokens=420,
+        temperature=0.15,
+    )
 
 
 def classify_route(
