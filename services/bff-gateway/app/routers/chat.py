@@ -299,7 +299,7 @@ def _is_conversational_only(norm_msg: str) -> bool:
 
 def _select_local_targets(norm_msg: str) -> list[str]:
     targets: list[str] = []
-    if any(k in norm_msg for k in ("khach hang", "bach mai", "sao khue", "cong no", "no qua han", "bao gia", "kiosk", "an linh", "bac nam", "crm", "doanh thu", "hop dong")):
+    if any(k in norm_msg for k in ("khach hang", "bach mai", "sao khue", "cong no", "no qua han", "bao gia", "kiosk", "an linh", "bac nam", "crm", "doanh thu", "hop dong", "deal", "co hoi", "pipeline")):
         targets.append("customers")
     if any(k in norm_msg for k in ("duyet", "phieu", "phe duyet", "chiet khau", "ngoai le", "cho duyet", "tam ung")):
         targets.append("approvals")

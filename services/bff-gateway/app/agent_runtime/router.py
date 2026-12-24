@@ -22,8 +22,23 @@ _CREATIVE_OR_OFFTOPIC_RE = re.compile(
 _INTERNAL_KB_HINT_RE = re.compile(
     r"\b(quy che|quy dinh|noi quy|cong tac phi|hc-\d+|tc-\d+|cos-bod|bmdt|st-01|thh|tai san|dan tem|"
     r"khao sat|sao khue|bach mai|an linh|an phuc|bac nam|phuong dong|kho tri thuc|tai lieu|bieu mau|hop dong|dau thau|"
-    r"bien ban|phe duyet|ho so|du an|phong lab|stem|bao mat|iso 27001|nghi phep|tam ung|dieu xe|gia von|bien loi nhuan)\b"
+    r"bien ban|phe duyet|ho so|du an|phong lab|stem|bao mat|iso 27001|nghi phep|tam ung|dieu xe|gia von|bien loi nhuan|"
+    r"chiet khau|bao gia|dieu kien|muc chi|dinh muc)\b"
 )
+
+_EXPLICIT_EXTERNAL_WEB_RE = re.compile(
+    r"\b(internet|tren mang|google|tin tuc|bao chi|luat |nghi dinh|thong tu|gia vang|ty gia|thi truong|moi nhat|hom nay|thoi su|the gioi)\b"
+)
+
+_AGENT_DEFAULT_CRM_TARGETS: dict[str, list[str]] = {
+    "sales_zalo": ["customers"],
+    "finance_misa": ["customers", "approvals"],
+    "tender_docs": ["approvals", "requests"],
+    "exec_brief": ["board_pack", "approvals"],
+    "meeting": ["calendar"],
+    "hr_admin": ["inbox", "requests"],
+    "project": ["cases"],
+}
 
 
 class RouteDecision(BaseModel):
@@ -50,8 +65,8 @@ _ROUTER_SYSTEM = (
     "Quy tắc:\n"
     '- "chat": chào hỏi, hỏi bạn là ai/biết làm gì/có chức năng gì, trò chuyện thông thường, dịch thuật, viết lại/rút gọn văn bản trước đó, câu đố, đời sống, hoặc hỏi kiến thức chung không cần tin mới.\n'
     '- "kb": hỏi quy chế, nội quy, quy định nội bộ THH (công tác phí, HC-05, HC-19, COS-BOD, tài sản, khảo sát STEM, giá vốn, hợp đồng mẫu).\n'
-    '- "crm": hỏi dữ liệu vận hành công ty (khách hàng, công nợ, báo giá mở, hồ sơ chờ duyệt, lịch họp, hộp thư, WorkCase, KPI BGĐ).\n'
-    '- "web": cần tra cứu tin tức mới nhất, luật/nghị định mới, giá vàng/tỷ giá/thị trường, hoặc thông tin công ty/sự kiện bên ngoài Internet; điền từ khóa tìm kiếm ngắn gọn vào web_query.\n'
+    '- "crm": hỏi dữ liệu vận hành công ty (deal, cơ hội bán hàng, pipeline, khách hàng, công nợ, báo giá mở, hồ sơ chờ duyệt, lịch họp, hộp thư, WorkCase, KPI BGĐ).\n'
+    '- "web": CHỈ dùng khi cần tra cứu tin tức công khai, luật/nghị định mới, giá vàng/tỷ giá/thị trường hoặc sự kiện bên ngoài Internet — KHÔNG dùng cho các từ B2B nội bộ như "deal", "tìm deal", "khách hàng", hoặc câu gọi @Sales/@Kho/@TaiChinh/@HoSo/@DuAn/@BOD trừ khi người dùng nói rõ tìm trên Internet/tin tức/luật; điền từ khóa ngắn gọn vào web_query.\n'
     '- "draft": yêu cầu lập/tạo/làm phiếu đề nghị (tạm ứng, điều xe, mua hàng, nghỉ phép, báo giá nháp).\n'
     '- "task": yêu cầu giao việc / tạo công việc mới.\n'
     '- "catalog": hỏi trong Kho tri thức có những tài liệu nào.'
@@ -149,8 +164,11 @@ async def llm_classify_route(
     crm_target = str(parsed.get("crm_target") or "none").lower().strip()
     web_q = str(parsed.get("web_query") or "").strip()
 
-    # Single explicit @Agent enrichment
+    # Single explicit @Agent enrichment & B2B grounding
     single_key = team[0]["agent_key"] if len(team) == 1 else ""
+    if single_key and action == "web" and not _EXPLICIT_EXTERNAL_WEB_RE.search(nm):
+        action = "crm" if single_key in _AGENT_DEFAULT_CRM_TARGETS else "kb"
+
     db_targets: list[str] = []
     if crm_target in _VALID_CRM_TARGETS and use_enterprise_data:
         db_targets.append(crm_target)
@@ -200,12 +218,13 @@ async def llm_classify_route(
     if action == "catalog":
         return RouteDecision(intent="catalog", run_kb=False, run_web=False, wants_catalog=True, max_tokens=420, temperature=0.15)
 
-    if action == "crm" or db_targets:
+    if action == "crm" or db_targets or (single_key in _AGENT_DEFAULT_CRM_TARGETS and action not in ("chat", "draft", "task", "catalog", "web")):
         if not db_targets and use_enterprise_data:
-            db_targets = list(local_targets) or ["customers"]
+            default_targets = _AGENT_DEFAULT_CRM_TARGETS.get(single_key)
+            db_targets = list(default_targets) if default_targets else (list(local_targets) or ["customers"])
         return RouteDecision(
             intent="quote_simulation" if any(k in nm for k in ("mo phong", "cos-bod")) else "enterprise_crm",
-            run_kb=bool(use_knowledge),
+            run_kb=bool(use_knowledge) and bool(_INTERNAL_KB_HINT_RE.search(nm)),
             run_web=False,
             run_db_targets=db_targets,
             max_tokens=440,
