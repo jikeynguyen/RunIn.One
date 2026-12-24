@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 const ACCOUNTS = [
   { email: "minh@thh.vn", name: "Nguyễn Minh", role: "Chuyên viên Kinh doanh" },
   { email: "lan@thh.vn", name: "Trần Phương Lan", role: "Trưởng phòng Kinh doanh" },
-  { email: "dang@thh.vn", name: "Lê Công Đăng", role: "Giám đốc điều hành" },
+  { email: "dang@thh.vn", name: "Lê Công Đăng", role: "Giám đốc Công nghệ" },
   { email: "admin@thh.vn", name: "Quản trị Hệ thống", role: "Quản trị viên CNTT" },
 ];
 

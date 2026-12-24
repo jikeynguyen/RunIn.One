@@ -81,7 +81,7 @@ async def seed(db: AsyncSession) -> None:
     people = {
         "minh": User(email="minh@thh.vn", full_name="Nguyễn Minh", title="Chuyên viên Kinh doanh", department="Kinh doanh", password_hash=pw),
         "lan": User(email="lan@thh.vn", full_name="Trần Phương Lan", title="Trưởng phòng Kinh doanh", department="Kinh doanh", password_hash=pw),
-        "dang": User(email="dang@thh.vn", full_name="Lê Công Đăng", title="Giám đốc điều hành", department="Ban Giám đốc", password_hash=pw),
+        "dang": User(email="dang@thh.vn", full_name="Lê Công Đăng", title="Giám đốc Công nghệ", department="Ban Giám đốc", password_hash=pw),
         "admin": User(email="admin@thh.vn", full_name="Quản trị Hệ thống", title="Quản trị viên CNTT", department="Công nghệ", password_hash=pw),
     }
     db.add_all(people.values())

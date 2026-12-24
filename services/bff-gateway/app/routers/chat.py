@@ -986,7 +986,9 @@ async def _run_specialist_check(
         return highlights[1], highlights, extra_custs, None
 
     if key == "it_security":
-        highlights.append(f"Hạ tầng AI: 100% Local ({settings.local_model_label}), 0đ chi phí Cloud, PII Masking bật.")
+        gpu_live, _ = await _probe_gpu_llm()
+        active_label = settings.gpu_model_label if gpu_live else settings.local_model_label
+        highlights.append(f"Hạ tầng AI: 100% Local ({active_label}), 0đ chi phí Cloud, PII Masking bật.")
         highlights.append("Tuân thủ RBAC theo vai trò và tiêu chuẩn an toàn thông tin ISO 27001.")
         return highlights[0], highlights, extra_custs, None
 
@@ -1161,16 +1163,23 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 model = settings.gpu_model_label if gpu_live else settings.local_model_label
                 masked, mapping = mask_pii(body.message)
                 if is_smalltalk:
-                    sys_local = (
-                        f"Bạn là '{persona_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
-                        "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào. "
-                        "ƯU TIÊN SỐ 1: Trả lời đúng câu hỏi hiện tại của người dùng. Nếu người dùng hỏi bạn là ai / giới thiệu bản thân / biết làm gì, hãy tự giới thiệu tự nhiên, ngắn gọn, thông minh (KHÔNG tự ý lôi dữ liệu công nợ/khách hàng từ tin nhắn cũ ra liệt kê lại). "
-                        "Nếu cần nêu năng lực, hãy giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
-                        f"{sess.org.name} (không tự nhận chỉ làm một mảng hẹp trừ khi được gọi đúng @Agent), có thể: "
-                        "tra cứu Kho tri thức & quy chế nội bộ, tìm kiếm Internet kèm link nguồn, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, "
-                        "tạo phiếu nháp chờ duyệt, giao việc và điều phối các @Agent chuyên trách khi người dùng gõ @. "
-                        "TUYỆT ĐỐI không bịa số liệu khách hàng, không viết ký hiệu [1], và không nhắc tới mã phiếu nháp."
-                    )
+                    if len(team) == 1:
+                        sys_local = (
+                            f"Bạn là **{persona_name}** của {sess.org.name}, đang trò chuyện trực tiếp với {sess.user.full_name}. "
+                            f"Định vị chuyên môn riêng của bạn: {agent_prompt} "
+                            "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT, RBAC, GPU); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào. "
+                            f"ƯU TIÊN SỐ 1: Hãy tự giới thiệu đúng vai trò **{persona_name}** (KHÔNG tự nhận là 'RunIn AI — trợ lý tổng hợp') với giọng văn đặc trưng của chuyên môn mình, nêu 2-3 việc cụ thể bạn xử lý tốt nhất và gợi ý 1-2 câu hỏi mẫu để người dùng thử ngay. KHÔNG tự ý liệt kê dữ liệu công nợ/khách hàng từ tin nhắn cũ."
+                        )
+                    else:
+                        sys_local = (
+                            f"Bạn là '{persona_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
+                            "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào. "
+                            "ƯU TIÊN SỐ 1: Trả lời đúng câu hỏi hiện tại của người dùng. Nếu người dùng hỏi bạn là ai / giới thiệu bản thân / biết làm gì, hãy tự giới thiệu tự nhiên, ngắn gọn, thông minh (KHÔNG tự ý lôi dữ liệu công nợ/khách hàng từ tin nhắn cũ ra liệt kê lại). "
+                            "Nếu cần nêu năng lực, hãy giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
+                            f"{sess.org.name}, có thể tra cứu Kho tri thức & quy chế nội bộ, tìm kiếm Internet kèm link nguồn, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, "
+                            "tạo phiếu nháp chờ duyệt, giao việc và điều phối 11 @Agent chuyên trách (@Sales, @Kho, @TaiChinh, @Hop, @TaiLieu, @DuAn, @STEM, @HoSo, @CaNhan, @CNTT, @BOD). "
+                            "TUYỆT ĐỐI không bịa số liệu khách hàng, không viết ký hiệu [1], và không nhắc tới mã phiếu nháp."
+                        )
                     yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
                     chunks: list[str] = []
                     async for ev in stream_llm_local(
@@ -1356,6 +1365,18 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                 if m_draft and not draft:
                                     draft = m_draft
                                     yield sse("draft", m_draft)
+                        elif len(team) == 1 and team[0]["agent_key"] in {"stock", "project", "stem", "it_security", "tender_docs", "meeting", "exec_brief"} and not wants_web and route_decision.intent not in ("chat", "external_web", "catalog", "action_task"):
+                            member = team[0]
+                            m_summary, m_highlights, parsed_customers, _ = await _run_specialist_check(
+                                member, body.message, sess, cookie, thread_id, parsed_customers, citations, guard_txt
+                            )
+                            step_obj = {"label": f"{member['tag']} · {member['name']}", "detail": m_summary[:100]}
+                            steps.append(step_obj)
+                            yield sse("step", step_obj)
+                            tool_snippets.append(
+                                f"[Dữ liệu chuyên trách từ {member['tag']} ({member['name']})]:\n"
+                                + "\n".join(f"- {h}" for h in m_highlights)
+                            )
 
                         if wants_draft and not draft:
                             app_key = _pick_local_draft_app(nm)
@@ -1399,6 +1420,11 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                         sys_parts = [
                             f"Bạn là {persona_name} của {sess.org.name} (hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt rõ ràng, Markdown gọn (tiêu đề `###`, **in đậm** số liệu/ý chính, danh sách `1.`, `-`), không lặp lại câu hỏi và KHÔNG chép lại tiêu đề nội bộ như 'Dữ liệu hệ thống & kết quả các Agent vừa tải:'.",
+                            *(
+                                [f"Chuyên môn & phong cách riêng của {persona_name}: {agent_prompt}"]
+                                if len(team) == 1 and agent_prompt
+                                else []
+                            ),
                             "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào.",
                             "ƯU TIÊN SỐ 1: Trả lời ĐÚNG trọng tâm câu hỏi hiện tại của người dùng; KHÔNG tự ý liệt kê dữ liệu cũ nếu không liên quan.",
                             "Bám sát 'Tài liệu liên quan' / 'Dữ liệu hệ thống' và ghi trích dẫn [1]..[3], tuyệt đối không bịa số nội bộ." if citations else "Không tự bịa ký hiệu [1] nếu không có nguồn trích dẫn.",
