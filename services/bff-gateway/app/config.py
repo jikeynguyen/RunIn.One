@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     local_model_label: str = "qwen2.5:3b (Local Ollama)"
     cloud_model_label: str = "gpt-4o-mini (Cloud + PII Mask)"
     local_llm_url: str = ""                 # e.g. http://ollama:11434
+    gpu_llm_url: str = ""                   # e.g. http://host.docker.internal:11435
+    gpu_model_label: str = "qwen2.5:7b · RTX 4060 Local GPU"
     llm_timeout_seconds: int = 120
     docling_serve_url: str = ""
     litellm_master_key: str = "sk-runin-dev-litellm"

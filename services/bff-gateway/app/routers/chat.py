@@ -619,6 +619,28 @@ def _build_structured_draft(
     return title, formatted_text, fields
 
 
+_GPU_PROBE_CACHE: dict = {"ts": 0.0, "ok": False, "models": []}
+
+
+async def _probe_gpu_llm() -> tuple[bool, list[str]]:
+    if not settings.gpu_llm_url:
+        return False, []
+    now = time.time()
+    if now - _GPU_PROBE_CACHE["ts"] < 10.0:
+        return bool(_GPU_PROBE_CACHE["ok"]), list(_GPU_PROBE_CACHE["models"])
+    ok, models = False, []
+    try:
+        async with httpx.AsyncClient(timeout=0.8) as cl:
+            r = await cl.get(settings.gpu_llm_url.rstrip("/") + "/api/tags")
+            if r.status_code == 200:
+                models = [m.get("name", "") for m in (r.json().get("models") or []) if m.get("name")]
+                ok = any(m.startswith("runin-gpu") for m in models)
+    except Exception:
+        ok, models = False, []
+    _GPU_PROBE_CACHE.update({"ts": now, "ok": ok, "models": models})
+    return ok, models
+
+
 def _pick_local_draft_app(norm_msg: str) -> str:
     if "tam ung" in norm_msg:
         return "advance"
@@ -1135,12 +1157,13 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 yield sse("step", steps[-1])
             elif use_local_route:
                 route = "local"
-                model = settings.local_model_label
+                gpu_live, _ = await _probe_gpu_llm()
+                model = settings.gpu_model_label if gpu_live else settings.local_model_label
                 masked, mapping = mask_pii(body.message)
                 if is_smalltalk:
                     sys_local = (
                         f"Bạn là '{persona_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
-                        "Hãy trả lời bằng tiếng Việt tự nhiên, thân thiện, ngắn gọn (2-4 câu). "
+                        "Hãy trả lời bằng tiếng Việt tự nhiên, thân thiện, sắc sảo như một trợ lý doanh nghiệp thực thụ (không đọc thuộc lòng danh sách khô cứng). "
                         "Nếu người dùng chào hoặc hỏi bạn là ai / làm được gì, hãy tự giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
                         f"{sess.org.name} (không tự nhận chỉ làm một mảng hẹp trừ khi được gọi đúng @Agent) và nêu các việc bạn làm được ngay: "
                         "tra cứu Kho tri thức & quy chế nội bộ, tìm kiếm Internet kèm link nguồn, kiểm tra dữ liệu khách hàng/công nợ/phê duyệt, "
@@ -1151,7 +1174,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                     chunks: list[str] = []
                     async for ev in stream_llm_local(
                         [{"role": "system", "content": sys_local}, *history_msgs, {"role": "user", "content": masked}],
-                        max_tokens=220,
+                        max_tokens=360 if gpu_live else 220,
                     ):
                         if ev[0] == "delta":
                             txt_piece = unmask_pii(ev[1], mapping)
@@ -1373,7 +1396,8 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
 
                         mem_short = "\n".join(org_memory.splitlines()[:4]) if (org_memory and (context or tool_snippets)) else ""
                         sys_parts = [
-                            f"Bạn là {persona_name} của {sess.org.name} (hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt rõ ràng, Markdown gọn (tiêu đề `###`, **in đậm** số liệu/ý chính, danh sách `1.`, `-`), không lặp lại câu hỏi.",
+                            f"Bạn là {persona_name} của {sess.org.name} (hỗ trợ {sess.user.full_name}). Trả lời trực tiếp bằng tiếng Việt rõ ràng, Markdown gọn (tiêu đề `###`, **in đậm** số liệu/ý chính, danh sách `1.`, `-`), không lặp lại câu hỏi và KHÔNG chép lại tiêu đề nội bộ như 'Dữ liệu hệ thống & kết quả các Agent vừa tải:'.",
+                            "Khi có dữ liệu khách hàng/công việc, hãy tổng hợp mạch lạc theo thứ tự ưu tiên hoặc rủi ro nổi bật và gợi ý 1-2 hành động tiếp theo thực tế.",
                             "Bám sát 'Tài liệu liên quan' / 'Dữ liệu hệ thống' và ghi trích dẫn [1]..[3], tuyệt đối không bịa số nội bộ." if citations else "Không tự bịa ký hiệu [1] nếu không có nguồn trích dẫn.",
                             f"Với câu hỏi chuyên môn hoặc đời sống ngoài dữ liệu mẫu, vận dụng kiến thức sâu của {persona_name} để trả lời hữu ích, có cấu trúc; không từ chối cộc lốc 'tôi không biết'.",
                         ]
@@ -1413,7 +1437,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                         yield sse("step", {"label": "Soạn câu trả lời", "state": "running"})
                         chunks = []
                         local_temp = route_decision.temperature
-                        local_max_tok = route_decision.max_tokens
+                        local_max_tok = min(route_decision.max_tokens + 320, 900) if gpu_live else route_decision.max_tokens
                         t_llm0 = time.perf_counter()
                         ttft_recorded = False
                         async for ev in stream_llm_local(
@@ -1663,6 +1687,14 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
         except Exception:
             pass
         ollama_info = {"online": ollama_ok, "models": ollama_models, "url": settings.local_llm_url}
+    gpu_ok, gpu_models = await _probe_gpu_llm()
+    if gpu_ok:
+        if ollama_info is None:
+            ollama_info = {"online": True, "models": gpu_models, "url": settings.gpu_llm_url}
+        else:
+            ollama_info["online"] = True
+            ollama_info["models"] = list(dict.fromkeys([*gpu_models, *ollama_info.get("models", [])]))
+    active_local_label = settings.gpu_model_label if gpu_ok else settings.local_model_label
     synced_agents = (await db.execute(select(func.count()).select_from(AgentProfile).where(
         AgentProfile.organization_id == sess.org.id, AgentProfile.agenticos_agent_id != ""))).scalar_one()
     total_agents = (await db.execute(select(func.count()).select_from(AgentProfile).where(
@@ -1708,11 +1740,12 @@ async def monitoring(sess: Session = Depends(get_session), db=Depends(get_db)):
         "agenticos": {"online": ag_ok, "url": settings.agenticos_public_url, "synced_agents": synced_agents, "total_agents": total_agents},
         "litellm": {
             "online": litellm_ok,
-            "model": settings.llm_model_label,
+            "model": active_local_label if settings.ai_mode in ("local", "hybrid") else settings.llm_model_label,
             "mode": settings.ai_mode,
-            "local_model": settings.local_model_label,
+            "local_model": active_local_label,
             "cloud_model": settings.cloud_model_label,
         },
+        "gpu": {"online": gpu_ok, "models": gpu_models, "label": settings.gpu_model_label},
     }
     if ollama_info is not None:
         cores_dict["ollama"] = ollama_info
