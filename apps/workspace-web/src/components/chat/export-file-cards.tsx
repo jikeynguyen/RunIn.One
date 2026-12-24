@@ -119,7 +119,7 @@ export function ExportActionMenu({
     try {
       const res = await api<{ file: ChatExportFile; files: ChatExportFile[] }>(
         `/chat/messages/${messageDbId}/export`,
-        { method: "POST", body: JSON.stringify({ format: fmt }) },
+        { method: "POST", json: { format: fmt } },
       );
       onExported(res.files || [res.file]);
       setOpen(false);

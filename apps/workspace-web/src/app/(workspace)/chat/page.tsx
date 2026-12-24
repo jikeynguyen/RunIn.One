@@ -368,7 +368,7 @@ function ChatInner() {
 
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
           {msgs.length === 0 ? (
-            <div className="mx-auto flex min-h-full max-w-[780px] flex-col justify-center py-8 ri-fade-up">
+            <div className="mx-auto flex min-h-full max-w-[780px] flex-col justify-center py-4 ri-fade-up">
               <div className="text-center">
                 <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[11px] font-semibold text-brand-700">
                   <Sparkles size={12} /> 11 @Agent chuyên trách · 100% AI Local
@@ -435,10 +435,10 @@ function ChatInner() {
                     className="group rounded-xl border border-line bg-white p-4 text-left shadow-2xs transition-all hover:border-brand/50 hover:shadow-sm"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                        <Users size={14} className="text-brand" /> {card.title}
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-900">
+                        <Users size={14} className="shrink-0 text-brand" /> {card.title}
                       </span>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{card.badge}</span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{card.badge}</span>
                     </div>
                     <div className="mt-2 flex items-center gap-1">
                       {card.agentKeys.map((k) => {

@@ -177,7 +177,7 @@ async def download_chat_export(export_uid: str, sess: Session = Depends(get_sess
     if exp.user_id != sess.user.id and sess.role not in ("admin", "ceo"):
         raise HTTPException(403, "Không có quyền tải tệp này")
     data = await storage.get_bytes(exp.s3_key)
-    db.add(AuditLog(organization_id=sess.org.id, user_id=sess.user.id, action="chat_export.download", resource_type="chat_export", resource_id=exp.export_uid))
+    db.add(AuditLog(organization_id=sess.org.id, actor_user_id=sess.user.id, actor_role=sess.role, action="chat_export.download", resource_type="chat_export", resource_id=exp.export_uid))
     await db.commit()
     return Response(
         content=data,
@@ -1332,16 +1332,22 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                 model = settings.gpu_model_label if gpu_live else settings.local_model_label
                 masked, mapping = mask_pii(body.message)
                 if is_smalltalk:
+                    thh_profile = (
+                        f"Hồ sơ {sess.org.name}: Doanh nghiệp công nghệ cung cấp giải pháp chuyển đổi số, thiết bị phòng lab STEM (robot ST-01), hệ thống Kiosk y tế cho bệnh viện và triển khai dự án công nghệ cho khối Giáo dục & Y tế. "
+                        "Nhân sự tiêu biểu: Lê Công Đăng (Giám đốc Công nghệ), Trần Phương Lan (Trưởng phòng Kinh doanh), Nguyễn Minh (Chuyên viên Kinh doanh). Tuyệt đối không bịa tên nhân sự khác hay ngành bất động sản."
+                    )
                     if len(team) == 1:
                         sys_local = (
                             f"Bạn là **{persona_name}** của {sess.org.name}, đang trò chuyện trực tiếp với {sess.user.full_name}. "
                             f"Định vị chuyên môn riêng của bạn: {agent_prompt} "
+                            f"{thh_profile} "
                             "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT, RBAC, GPU); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào. "
-                            f"ƯU TIÊN SỐ 1: Hãy tự giới thiệu đúng vai trò **{persona_name}** (KHÔNG tự nhận là 'RunIn AI — trợ lý tổng hợp') với giọng văn đặc trưng của chuyên môn mình, nêu 2-3 việc cụ thể bạn xử lý tốt nhất và gợi ý 1-2 câu hỏi mẫu để người dùng thử ngay. KHÔNG tự ý liệt kê dữ liệu công nợ/khách hàng từ tin nhắn cũ."
+                            f"ƯU TIÊN SỐ 1: Hãy trả lời đúng câu hỏi hiện tại của người dùng; nếu hỏi giới thiệu bản thân thì giới thiệu đúng vai trò **{persona_name}** (KHÔNG tự nhận là 'RunIn AI — trợ lý tổng hợp') với giọng văn đặc trưng của chuyên môn mình, nêu 2-3 việc cụ thể bạn xử lý tốt nhất và gợi ý 1-2 câu hỏi mẫu. KHÔNG tự ý liệt kê dữ liệu công nợ/khách hàng từ tin nhắn cũ."
                         )
                     else:
                         sys_local = (
                             f"Bạn là '{persona_name}' của {sess.org.name}, đang hỗ trợ trực tiếp cho {sess.user.full_name}. "
+                            f"{thh_profile} "
                             "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào. "
                             "ƯU TIÊN SỐ 1: Trả lời đúng câu hỏi hiện tại của người dùng. Nếu người dùng hỏi bạn là ai / giới thiệu bản thân / biết làm gì, hãy tự giới thiệu tự nhiên, ngắn gọn, thông minh (KHÔNG tự ý lôi dữ liệu công nợ/khách hàng từ tin nhắn cũ ra liệt kê lại). "
                             "Nếu cần nêu năng lực, hãy giới thiệu là RunIn AI — trợ lý AI tổng hợp của "
@@ -1645,7 +1651,7 @@ async def chat_stream(body: ChatBody, sess: Session = Depends(get_session), db=D
                                 else []
                             ),
                             "QUY TẮC NGÔN NGỮ BẮT BUỘC: Chỉ viết 100% tiếng Việt tự nhiên (được dùng thuật ngữ chuyên ngành tiếng Anh như CRM, KPI, Deal, VAT); TUYỆT ĐỐI KHÔNG xuất bất kỳ ký tự tiếng Trung/Hán tự nào.",
-                            f"Hồ sơ {sess.org.name}: Doanh nghiệp công nghệ cung cấp giải pháp chuyển đổi số, thiết bị phòng lab STEM (robot ST-01), hệ thống Kiosk y tế cho bệnh viện và triển khai dự án công nghệ cho khối Giáo dục & Y tế.",
+                            f"Hồ sơ {sess.org.name}: Doanh nghiệp công nghệ cung cấp giải pháp chuyển đổi số, thiết bị phòng lab STEM (robot ST-01), hệ thống Kiosk y tế cho bệnh viện và triển khai dự án công nghệ cho khối Giáo dục & Y tế. Nhân sự tiêu biểu: Lê Công Đăng (Giám đốc Công nghệ), Trần Phương Lan (Trưởng phòng Kinh doanh), Nguyễn Minh (Chuyên viên Kinh doanh). Tuyệt đối không bịa tên nhân sự khác.",
                             "ƯU TIÊN SỐ 1: Trả lời ĐÚNG trọng tâm câu hỏi hiện tại của người dùng; KHÔNG tự ý liệt kê dữ liệu cũ nếu không liên quan.",
                             "TRUNG THỰC TUYỆT ĐỐI: Nếu Kho tri thức/Dữ liệu hệ thống KHÔNG có thông tin cụ thể (như ngày trả lương, lịch nghỉ lễ nội bộ, báo cáo doanh thu quá khứ), phải nói thẳng là chưa có dữ liệu chính thức trong hệ thống và gợi ý liên hệ phòng ban liên quan — TUYỆT ĐỐI KHÔNG tự bịa số liệu, ngày tháng hay cộng bừa con số rời rạc.",
                             "Bám sát 'Tài liệu liên quan' / 'Dữ liệu hệ thống' và ghi trích dẫn [1]..[3], tuyệt đối không bịa số nội bộ." if citations else "Không tự bịa ký hiệu [1] nếu không có nguồn trích dẫn.",
